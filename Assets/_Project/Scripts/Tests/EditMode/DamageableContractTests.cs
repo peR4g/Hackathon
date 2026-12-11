@@ -84,6 +84,30 @@ namespace Hackathon.Tests.EditMode
             DamageableContract.AssertCoreContract(() => new PointTarget(Vector3.zero, MaxHp), MaxHp);
         }
 
+        [Test]
+        public void PointTarget_Constructor_RejectsNaNAndInfinityMaxHealth()
+        {
+            float[] invalidMaxHealths = { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity };
+            foreach (float invalid in invalidMaxHealths)
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => new PointTarget(Vector3.zero, invalid),
+                    $"PointTarget must reject MaxHealth={invalid}.");
+            }
+        }
+
+        [Test]
+        public void CombatUnit_Constructor_RejectsNaNAndInfinityMaxHealth()
+        {
+            CombatSystem system = new CombatSystem(CreateAsset<UnitDiedEvent>());
+            float[] invalidMaxHealths = { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity };
+            foreach (float invalid in invalidMaxHealths)
+            {
+                CombatUnitConfig config = CreateUnitConfig(maxHealth: invalid, damage: 5f);
+                Assert.Throws<ArgumentOutOfRangeException>(() => SpawnAlly(system, config),
+                    $"CombatUnit must reject MaxHealth={invalid}.");
+            }
+        }
+
         // ---------- Death handling stays with the owner ----------
 
         [Test]

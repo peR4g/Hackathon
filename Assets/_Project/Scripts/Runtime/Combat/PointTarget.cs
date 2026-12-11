@@ -14,7 +14,7 @@ namespace Hackathon.Combat
 
         public PointTarget(Vector3 position, float maxHealth)
         {
-            if (maxHealth <= 0f)
+            if (!DamageAmount.IsValid(maxHealth))
             {
                 throw new ArgumentOutOfRangeException(nameof(maxHealth));
             }

@@ -67,9 +67,9 @@ namespace Hackathon.Combat
                 throw new ArgumentNullException(nameof(pointTarget), "An enemy always needs a point to attack.");
             }
 
-            if (config.MaxHealth <= 0f)
+            if (!DamageAmount.IsValid(config.MaxHealth))
             {
-                throw new ArgumentOutOfRangeException(nameof(config), "MaxHealth must be positive.");
+                throw new ArgumentOutOfRangeException(nameof(config), "MaxHealth must be positive and finite.");
             }
 
             if (config.Damage <= 0f)
