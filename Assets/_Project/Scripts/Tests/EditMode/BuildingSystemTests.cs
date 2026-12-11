@@ -193,6 +193,357 @@ namespace Hackathon.Tests.EditMode
             Assert.That(building.OccupiedCells, Does.Contain(new Vector2Int(7, 7)));
         }
 
+        // ---------- Role configs (Stage 3) ----------
+        // IDamageable is not re-tested for roles: every role class inherits BuildingBase.TakeDamage unchanged.
+
+        [Test]
+        public void TryValidate_ValidBoosterConfig_ReturnsTrue()
+        {
+            ResourceBuildingConfig target = CreateConfig<ResourceBuildingConfig>(id: "farm");
+            BoosterBuildingConfig config = CreateBoosterConfig(radius: 2, bonusPercent: 20f, targets: new[] { target });
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.Radius, Is.EqualTo(2));
+            Assert.That(config.BonusPercent, Is.EqualTo(20f));
+            Assert.That(config.TargetConfigs, Is.EqualTo(new BuildingConfigBase[] { target }));
+            Assert.That(config.CanBoost(target), Is.True);
+        }
+
+        [Test]
+        public void TryValidate_BoosterZeroRadius_Fails()
+        {
+            BoosterBuildingConfig config = CreateBoosterConfig();
+            Modify(config, serialized => serialized.FindProperty("_radius").intValue = 0);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_radius"));
+        }
+
+        [TestCase(0f)]
+        [TestCase(-5f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void TryValidate_BoosterInvalidBonus_Fails(float bonusPercent)
+        {
+            BoosterBuildingConfig config = CreateBoosterConfig();
+            Modify(config, serialized => serialized.FindProperty("_bonusPercent").floatValue = bonusPercent);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_bonusPercent"));
+        }
+
+        [Test]
+        public void TryValidate_BoosterEmptyTargets_Fails()
+        {
+            BoosterBuildingConfig config = CreateBoosterConfig(targets: new BuildingConfigBase[0]);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_targetConfigs"));
+        }
+
+        [Test]
+        public void TryValidate_BoosterUnsetTargets_Fails()
+        {
+            BoosterBuildingConfig config = CreateConfig<BoosterBuildingConfig>(id: "booster");
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_targetConfigs"));
+        }
+
+        [Test]
+        public void TryValidate_BoosterNullTarget_Fails()
+        {
+            BoosterBuildingConfig config = CreateBoosterConfig(
+                targets: new BuildingConfigBase[] { CreateConfig<ResourceBuildingConfig>(id: "farm"), null });
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_targetConfigs"));
+        }
+
+        [Test]
+        public void TryValidate_BoosterDuplicateTarget_Fails()
+        {
+            ResourceBuildingConfig farm = CreateConfig<ResourceBuildingConfig>(id: "farm");
+            BoosterBuildingConfig config = CreateBoosterConfig(targets: new BuildingConfigBase[] { farm, farm });
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_targetConfigs"));
+        }
+
+        [Test]
+        public void TryValidate_BoosterSelfTarget_Fails()
+        {
+            BoosterBuildingConfig config = CreateConfig<BoosterBuildingConfig>(id: "mill");
+            SetBoosterData(config, radius: 1, bonusPercent: 25f, targets: new BuildingConfigBase[] { config });
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_targetConfigs"));
+        }
+
+        [Test]
+        public void TryValidate_ValidTownHallConfig_ReturnsTrue()
+        {
+            ResourceBuildingConfig house = CreateConfig<ResourceBuildingConfig>(id: "house");
+            TownHallBuildingConfig config = CreateConfig<TownHallBuildingConfig>(
+                id: "townHall",
+                footprint: new Vector2Int(3, 3));
+            SetBoosterData(config, radius: 1, bonusPercent: 25f, targets: new BuildingConfigBase[] { house });
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.Footprint, Is.EqualTo(new Vector2Int(3, 3)));
+        }
+
+        [Test]
+        public void TryValidate_TownHallConfig_UsesBoosterValidation()
+        {
+            TownHallBuildingConfig config = CreateConfig<TownHallBuildingConfig>(
+                id: "townHall",
+                footprint: new Vector2Int(3, 3));
+            SetBoosterData(
+                config,
+                radius: 1,
+                bonusPercent: float.NaN,
+                targets: new BuildingConfigBase[] { CreateConfig<ResourceBuildingConfig>(id: "house") });
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_bonusPercent"));
+        }
+
+        [Test]
+        public void TryValidate_ValidResourceConfig_ReturnsTrue()
+        {
+            ResourceBuildingConfig config = CreateResourceConfig(output: 8);
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.ProducedResource, Is.EqualTo(ResourceType.Food));
+            Assert.That(config.BaseOutputPerCycle, Is.EqualTo(8));
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void TryValidate_ResourceNonPositiveOutput_Fails(int output)
+        {
+            ResourceBuildingConfig config = CreateResourceConfig(output: output);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_baseOutputPerCycle"));
+        }
+
+        [Test]
+        public void TryValidate_ValidRecruitConfig_ReturnsTrue()
+        {
+            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxQueueSize: 3);
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.UnlockedUnitIds, Is.EqualTo(new[] { "melee", "ranged" }));
+            Assert.That(config.MaxQueueSize, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void TryValidate_RecruitEmptyIds_Fails()
+        {
+            RecruitBuildingConfig unset = CreateConfig<RecruitBuildingConfig>(id: "barracks");
+            RecruitBuildingConfig empty = CreateRecruitConfig(unitIds: new string[0]);
+
+            Assert.That(unset.TryValidate(out string unsetError), Is.False);
+            Assert.That(unsetError, Does.Contain("_unlockedUnitIds"));
+            Assert.That(empty.TryValidate(out string emptyError), Is.False);
+            Assert.That(emptyError, Does.Contain("_unlockedUnitIds"));
+        }
+
+        [Test]
+        public void TryValidate_RecruitBlankId_Fails()
+        {
+            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee", " " });
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_unlockedUnitIds"));
+        }
+
+        [Test]
+        public void TryValidate_RecruitDuplicateIds_Fails()
+        {
+            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee", "melee" });
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_unlockedUnitIds"));
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void TryValidate_RecruitNonPositiveQueue_Fails(int maxQueueSize)
+        {
+            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee" }, maxQueueSize: maxQueueSize);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_maxQueueSize"));
+        }
+
+        [Test]
+        public void TryValidate_ValidAttackConfig_ReturnsTrue()
+        {
+            AttackBuildingConfig config = CreateAttackConfig();
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.Damage, Is.EqualTo(8f));
+            Assert.That(config.Range, Is.EqualTo(6f));
+            Assert.That(config.AttackInterval, Is.EqualTo(1f));
+            Assert.That(config.AoeRadius, Is.EqualTo(0f));
+            Assert.That(config.IsAoe, Is.False);
+        }
+
+        [Test]
+        public void TryValidate_ValidAoeAttackConfig_ReturnsTrue()
+        {
+            AttackBuildingConfig config = CreateAttackConfig(aoeRadius: 2f);
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.IsAoe, Is.True);
+        }
+
+        [TestCase(0f)]
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void TryValidate_AttackInvalidDamage_Fails(float damage)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(damage: damage);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_damage"));
+        }
+
+        [TestCase(0f)]
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void TryValidate_AttackInvalidRange_Fails(float range)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(range: range);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_range"));
+        }
+
+        [TestCase(0f)]
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void TryValidate_AttackInvalidInterval_Fails(float attackInterval)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(attackInterval: attackInterval);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_attackInterval"));
+        }
+
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void TryValidate_AttackInvalidAoeRadius_Fails(float aoeRadius)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(aoeRadius: aoeRadius);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_aoeRadius"));
+        }
+
+        // ---------- Role factories ----------
+
+        [Test]
+        public void CreateBuilding_BoosterConfig_ReturnsBoosterBuildingDelegatingToConfig()
+        {
+            ResourceBuildingConfig farm = CreateResourceConfig();
+            BoosterBuildingConfig config = CreateBoosterConfig(radius: 2, bonusPercent: 20f, targets: new[] { farm });
+            BoosterBuilding building = CreateBuildingAs<BoosterBuilding>(config);
+
+            Assert.That(building.SourceConfig, Is.SameAs(config));
+            Assert.That(building.Radius, Is.EqualTo(2));
+            Assert.That(building.BonusPercent, Is.EqualTo(20f));
+            Assert.That(building.TargetConfigs, Is.EqualTo(new BuildingConfigBase[] { farm }));
+            Assert.That(building.CanBoost(farm), Is.True);
+        }
+
+        [Test]
+        public void CreateBuilding_BoosterCanBoost_MatchesByAssetNotByClass()
+        {
+            ResourceBuildingConfig farm = CreateResourceConfig();
+            ResourceBuildingConfig house = CreateConfig<ResourceBuildingConfig>(id: "house");
+            BoosterBuilding booster = CreateBuildingAs<BoosterBuilding>(CreateBoosterConfig(targets: new[] { farm }));
+
+            Assert.That(booster.CanBoost(farm), Is.True);
+            Assert.That(booster.CanBoost(house), Is.False, "A different asset of the same class is not a target.");
+            Assert.That(booster.CanBoost(null), Is.False);
+        }
+
+        [Test]
+        public void CreateBuilding_TownHallConfig_ReturnsNonDemolishableTownHallBuilding()
+        {
+            ResourceBuildingConfig house = CreateConfig<ResourceBuildingConfig>(id: "house");
+            TownHallBuildingConfig config = CreateConfig<TownHallBuildingConfig>(
+                id: "townHall",
+                footprint: new Vector2Int(3, 3));
+            SetBoosterData(config, radius: 1, bonusPercent: 25f, targets: new BuildingConfigBase[] { house });
+
+            TownHallBuilding building = CreateBuildingAs<TownHallBuilding>(config);
+
+            Assert.That(building, Is.InstanceOf<IAdjacencyBooster>());
+            Assert.That(building.CanDemolish, Is.False);
+            Assert.That(building.OccupiedCells.Count, Is.EqualTo(9));
+            Assert.That(building.SourceConfig, Is.SameAs(config));
+            Assert.That(building.Radius, Is.EqualTo(1));
+            Assert.That(building.BonusPercent, Is.EqualTo(25f));
+            Assert.That(building.TargetConfigs, Is.EqualTo(new BuildingConfigBase[] { house }));
+            Assert.That(building.CanBoost(house), Is.True);
+        }
+
+        [Test]
+        public void CreateBuilding_PlaceableRoles_CanBeDemolished()
+        {
+            BoosterBuilding booster = CreateBuildingAs<BoosterBuilding>(CreateBoosterConfig());
+            ResourceBuilding resource = CreateBuildingAs<ResourceBuilding>(CreateResourceConfig());
+            RecruitBuilding recruit = CreateBuildingAs<RecruitBuilding>(CreateRecruitConfig());
+            AttackBuilding attack = CreateBuildingAs<AttackBuilding>(CreateAttackConfig());
+
+            Assert.That(booster.CanDemolish, Is.True);
+            Assert.That(resource.CanDemolish, Is.True);
+            Assert.That(recruit.CanDemolish, Is.True);
+            Assert.That(attack.CanDemolish, Is.True);
+        }
+
+        [Test]
+        public void CreateBuilding_ResourceConfig_ReturnsResourceBuildingWithEffectiveOutput()
+        {
+            ResourceBuilding building = CreateBuildingAs<ResourceBuilding>(CreateResourceConfig(output: 8));
+
+            Assert.That(building.EffectiveOutput, Is.EqualTo(8f));
+        }
+
+        [Test]
+        public void CreateBuilding_RecruitConfig_ReturnsRecruitBuildingExposingIdsAndQueue()
+        {
+            RecruitBuilding building = CreateBuildingAs<RecruitBuilding>(
+                CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxQueueSize: 3));
+
+            Assert.That(building.UnlockedUnitIds, Is.EqualTo(new[] { "melee", "ranged" }));
+            Assert.That(building.MaxQueueSize, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void CreateBuilding_AttackConfig_ReturnsAttackBuilding()
+        {
+            AttackBuildingConfig config = CreateAttackConfig(aoeRadius: 1.5f);
+            AttackBuilding building = CreateBuildingAs<AttackBuilding>(config);
+
+            Assert.That(building.Config, Is.SameAs(config));
+            Assert.That(config.IsAoe, Is.True);
+        }
+
         // ---------- Placement ----------
 
         [Test]
@@ -592,6 +943,110 @@ namespace Hackathon.Tests.EditMode
                 element.FindPropertyRelative("_type").enumValueIndex = (int)costs[i].Type;
                 element.FindPropertyRelative("_amount").intValue = costs[i].Amount;
             }
+        }
+
+        private T CreateBuildingAs<T>(BuildingConfigBase config)
+            where T : BuildingBase
+        {
+            BuildingBase building = config.CreateBuilding(BuildableCell);
+            _disposables.Add(building);
+
+            Assert.That(building, Is.InstanceOf<T>());
+            Assert.That(building.Config, Is.SameAs(config));
+            Assert.That(building.OriginCell, Is.EqualTo(BuildableCell));
+            return (T)building;
+        }
+
+        private BoosterBuildingConfig CreateBoosterConfig(
+            int radius = 1,
+            float bonusPercent = 25f,
+            BuildingConfigBase[] targets = null)
+        {
+            BoosterBuildingConfig config = CreateConfig<BoosterBuildingConfig>(id: "booster");
+            SetBoosterData(
+                config,
+                radius,
+                bonusPercent,
+                targets ?? new BuildingConfigBase[] { CreateConfig<ResourceBuildingConfig>(id: "farm") });
+            return config;
+        }
+
+        private ResourceBuildingConfig CreateResourceConfig(int output = 8)
+        {
+            ResourceBuildingConfig config = CreateConfig<ResourceBuildingConfig>(id: "farm");
+            Modify(config, serialized =>
+            {
+                serialized.FindProperty("_producedResource").enumValueIndex = (int)ResourceType.Food;
+                serialized.FindProperty("_baseOutputPerCycle").intValue = output;
+            });
+            return config;
+        }
+
+        private RecruitBuildingConfig CreateRecruitConfig(string[] unitIds = null, int maxQueueSize = 5)
+        {
+            RecruitBuildingConfig config = CreateConfig<RecruitBuildingConfig>(id: "barracks");
+            Modify(config, serialized =>
+            {
+                SerializedProperty ids = serialized.FindProperty("_unlockedUnitIds");
+                ids.arraySize = unitIds == null ? 1 : unitIds.Length;
+                if (unitIds == null)
+                {
+                    ids.GetArrayElementAtIndex(0).stringValue = "melee";
+                }
+                else
+                {
+                    for (int i = 0; i < unitIds.Length; i++)
+                    {
+                        ids.GetArrayElementAtIndex(i).stringValue = unitIds[i];
+                    }
+                }
+
+                serialized.FindProperty("_maxQueueSize").intValue = maxQueueSize;
+            });
+            return config;
+        }
+
+        private AttackBuildingConfig CreateAttackConfig(
+            float damage = 8f,
+            float range = 6f,
+            float attackInterval = 1f,
+            float aoeRadius = 0f)
+        {
+            AttackBuildingConfig config = CreateConfig<AttackBuildingConfig>(id: "watchtower");
+            Modify(config, serialized =>
+            {
+                serialized.FindProperty("_damage").floatValue = damage;
+                serialized.FindProperty("_range").floatValue = range;
+                serialized.FindProperty("_attackInterval").floatValue = attackInterval;
+                serialized.FindProperty("_aoeRadius").floatValue = aoeRadius;
+            });
+            return config;
+        }
+
+        private static void SetBoosterData(
+            BuildingConfigBase config,
+            int radius,
+            float bonusPercent,
+            BuildingConfigBase[] targets)
+        {
+            Modify(config, serialized =>
+            {
+                serialized.FindProperty("_radius").intValue = radius;
+                serialized.FindProperty("_bonusPercent").floatValue = bonusPercent;
+                SerializedProperty targetProperty = serialized.FindProperty("_targetConfigs");
+                targetProperty.arraySize = targets.Length;
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    targetProperty.GetArrayElementAtIndex(i).objectReferenceValue = targets[i];
+                }
+            });
+        }
+
+        private static void Modify(BuildingConfigBase config, Action<SerializedObject> modify)
+        {
+            SerializedObject serialized = new SerializedObject(config);
+            modify(serialized);
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private sealed class FakeCostHandler : IResourceCostHandler

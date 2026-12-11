@@ -19,6 +19,9 @@ namespace Hackathon.Grid
         [SerializeField] private BuildingConfigBase[] _buildingPalette;
         [SerializeField] private BuildingEvent _buildingPlacedEvent;
         [SerializeField] private BuildingRemovedEvent _buildingRemovedEvent;
+        [SerializeField] private TownHallBuildingConfig _townHallConfig;
+        [SerializeField] private GameEvent _townHallDestroyedEvent;
+        [SerializeField] private BuildingEvent _buildingBonusChangedEvent;
         [SerializeField] private BuildingViewManager _buildingViewManager;
         [SerializeField] private BuildingPlacementView _buildingPlacementView;
         [SerializeField] private WallConfig _innerWallConfig;
@@ -80,6 +83,24 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (_townHallConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_townHallConfig)} is not assigned.");
+                return;
+            }
+
+            if (_townHallDestroyedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_townHallDestroyedEvent)} is not assigned.");
+                return;
+            }
+
+            if (_buildingBonusChangedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildingBonusChangedEvent)} is not assigned.");
+                return;
+            }
+
             if (_buildingViewManager == null)
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildingViewManager)} is not assigned.");
@@ -122,6 +143,20 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (!_townHallConfig.TryValidate(out string townHallError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(_townHallConfig)}. {townHallError}");
+                return;
+            }
+
+            // GridLayout builds TownHallRect from GridConfig.TownHallSize; the footprint is the data that must match it.
+            if (_townHallConfig.Footprint != _config.TownHallSize)
+            {
+                FailValidation(
+                    $"{nameof(GridBootstrapper)}: {nameof(_townHallConfig)} footprint {_townHallConfig.Footprint} must equal {nameof(GridConfig.TownHallSize)} {_config.TownHallSize}.");
+                return;
+            }
+
             if (!_innerWallConfig.TryValidate(out string innerWallError))
             {
                 FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(_innerWallConfig)}. {innerWallError}");
@@ -150,14 +185,17 @@ namespace Hackathon.Grid
                 _grid,
                 new FreeResourceCostHandler(),
                 _buildingPlacedEvent,
-                _buildingRemovedEvent);
+                _buildingRemovedEvent,
+                _townHallConfig,
+                _townHallDestroyedEvent,
+                _buildingBonusChangedEvent);
             _buildingViewManager.Initialize(_grid, _buildingSystem);
             _buildingPlacementView.Initialize(_grid, _selection, _buildingSystem, _buildingPalette);
             _wallSystem = new WallSystem(_grid, _innerWallConfig, _outerWallConfig);
             _wallViewManager.Initialize(_grid, _wallSystem);
             GameLog.Info(
                 LogCategory.Grid,
-                $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s).");
+                $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s).");
         }
 
         private void Update()
@@ -246,6 +284,12 @@ namespace Hackathon.Grid
                 if (!config.TryValidate(out string configError))
                 {
                     error = $"{nameof(_buildingPalette)}[{i}] is invalid: {configError}";
+                    return false;
+                }
+
+                if (config.Footprint != Vector2Int.one)
+                {
+                    error = $"{nameof(_buildingPalette)}[{i}] '{config.Id}' has footprint {config.Footprint}; only 1x1 buildings are placeable.";
                     return false;
                 }
 
