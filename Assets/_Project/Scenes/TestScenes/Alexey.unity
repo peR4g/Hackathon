@@ -257,6 +257,7 @@ GameObject:
   - component: {fileID: 1079848664}
   - component: {fileID: 1079848663}
   - component: {fileID: 1079848662}
+  - component: {fileID: 1079848666}
   m_Layer: 0
   m_Name: GridView
   m_TagString: Untagged
@@ -308,6 +309,8 @@ MonoBehaviour:
   _config: {fileID: 11400000, guid: 3bc21b9ed00fff9408a1aba942046136, type: 2}
   _floorView: {fileID: 1079848663}
   _debugView: {fileID: 1079848662}
+  _camera: {fileID: 1621758103}
+  _selectionView: {fileID: 1079848666}
 --- !u!4 &1079848665
 Transform:
   m_ObjectHideFlags: 0
@@ -324,6 +327,28 @@ Transform:
   - {fileID: 142172945}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1079848666
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1079848661}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 24307f5aecea11d4c9e0e8f78369051d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Grid.GridSelectionView
+  _highlightMaterial: {fileID: 2100000, guid: 13b1c8796e0096c4e84682e4a880efbd, type: 2}
+  _borderWidth: 0.14
+  _wallHeight: 0.7
+  _selectedWallHeightScale: 1.2
+  _hoverAvailableColor: {r: 1, g: 1, b: 1, a: 1}
+  _hoverUnavailableColor: {r: 1, g: 0.25, b: 0.25, a: 1}
+  _selectedAvailableColor: {r: 1, g: 1, b: 1, a: 1}
+  _selectedUnavailableColor: {r: 1, g: 0.2, b: 0.2, a: 1}
+  _hoverAlpha: 0.65
+  _selectedAlpha: 0.95
 --- !u!1 &1281541564
 GameObject:
   m_ObjectHideFlags: 0
@@ -527,8 +552,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1621758102}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.7071068, y: 0, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 0, y: 90, z: 0}
+  m_LocalRotation: {x: 0.5, y: 0, z: 0, w: 0.8660254}
+  m_LocalPosition: {x: 0, y: 105, z: -60.62178}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

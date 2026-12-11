@@ -9,8 +9,11 @@ namespace Hackathon.Grid
         [SerializeField] private GridConfig _config;
         [SerializeField] private GridFloorView _floorView;
         [SerializeField] private GridDebugView _debugView;
+        [SerializeField] private Camera _camera;
+        [SerializeField] private GridSelectionView _selectionView;
 
         private GridSystem _grid;
+        private GridSelectionService _selection;
 
         private void Awake()
         {
@@ -32,6 +35,18 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (_camera == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_camera)} is not assigned.");
+                return;
+            }
+
+            if (_selectionView == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_selectionView)} is not assigned.");
+                return;
+            }
+
             if (!_config.TryValidate(out string error))
             {
                 FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(GridConfig)}. {error}");
@@ -41,12 +56,36 @@ namespace Hackathon.Grid
             _grid = new GridSystem(_config);
             _floorView.Initialize(_grid.WorldWidth, _grid.WorldHeight);
             _debugView.Initialize(_grid);
+            _selection = new GridSelectionService(_grid);
+            _selectionView.Initialize(_grid, _selection, _camera);
+        }
+
+        private void Update()
+        {
+            if (_selectionView != null)
+            {
+                _selectionView.Tick();
+            }
         }
 
         private void OnDestroy()
         {
-            _grid?.Dispose();
-            _grid = null;
+            if (_selectionView != null)
+            {
+                _selectionView.Dispose();
+            }
+
+            if (_selection != null)
+            {
+                _selection.Dispose();
+                _selection = null;
+            }
+
+            if (_grid != null)
+            {
+                _grid.Dispose();
+                _grid = null;
+            }
         }
 
         private void FailValidation(string message)

@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3eb189848021a154483bbac3e0d135bc, type: 3}
   m_Name: DefaultGridConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Grid.GridConfig
-  _width: 101
-  _height: 101
+  _width: 111
+  _height: 111
   _cellSize: 1
   _townHallSize: {x: 3, y: 3}
   _innerZoneSize: {x: 25, y: 25}
