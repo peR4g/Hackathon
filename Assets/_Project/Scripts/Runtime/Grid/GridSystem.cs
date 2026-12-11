@@ -55,6 +55,8 @@ namespace Hackathon.Grid
 
         public Vector2Int CenterCell => _layout.CenterCell;
 
+        public GridLayout Layout => _layout;
+
         public IReadOnlyList<Vector2Int> EnemySpawnCells => _enemySpawnCells;
 
         public bool IsInBounds(Vector2Int cell)

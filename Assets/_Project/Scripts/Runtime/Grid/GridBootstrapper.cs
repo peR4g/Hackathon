@@ -1,5 +1,8 @@
+using System.Collections.Generic;
+using Hackathon.Buildings;
 using Hackathon.CameraControl;
 using Hackathon.Core;
+using Hackathon.Walls;
 using UnityEngine;
 
 namespace Hackathon.Grid
@@ -13,9 +16,19 @@ namespace Hackathon.Grid
         [SerializeField] private Camera _camera;
         [SerializeField] private CameraController _cameraController;
         [SerializeField] private GridSelectionView _selectionView;
+        [SerializeField] private BuildingConfigBase[] _buildingPalette;
+        [SerializeField] private BuildingEvent _buildingPlacedEvent;
+        [SerializeField] private BuildingRemovedEvent _buildingRemovedEvent;
+        [SerializeField] private BuildingViewManager _buildingViewManager;
+        [SerializeField] private BuildingPlacementView _buildingPlacementView;
+        [SerializeField] private WallConfig _innerWallConfig;
+        [SerializeField] private WallConfig _outerWallConfig;
+        [SerializeField] private WallViewManager _wallViewManager;
 
         private GridSystem _grid;
         private GridSelectionService _selection;
+        private BuildingSystem _buildingSystem;
+        private WallSystem _wallSystem;
 
         private void Awake()
         {
@@ -55,9 +68,75 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (_buildingPlacedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildingPlacedEvent)} is not assigned.");
+                return;
+            }
+
+            if (_buildingRemovedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildingRemovedEvent)} is not assigned.");
+                return;
+            }
+
+            if (_buildingViewManager == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildingViewManager)} is not assigned.");
+                return;
+            }
+
+            if (_buildingPlacementView == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildingPlacementView)} is not assigned.");
+                return;
+            }
+
+            if (_innerWallConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_innerWallConfig)} is not assigned.");
+                return;
+            }
+
+            if (_outerWallConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_outerWallConfig)} is not assigned.");
+                return;
+            }
+
+            if (_wallViewManager == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_wallViewManager)} is not assigned.");
+                return;
+            }
+
             if (!_config.TryValidate(out string error))
             {
                 FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(GridConfig)}. {error}");
+                return;
+            }
+
+            if (!TryValidateBuildingPalette(out string paletteError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {paletteError}");
+                return;
+            }
+
+            if (!_innerWallConfig.TryValidate(out string innerWallError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(_innerWallConfig)}. {innerWallError}");
+                return;
+            }
+
+            if (!_outerWallConfig.TryValidate(out string outerWallError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(_outerWallConfig)}. {outerWallError}");
+                return;
+            }
+
+            if (_innerWallConfig.Layer != WallLayer.Inner || _outerWallConfig.Layer != WallLayer.Outer)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: wall config layers must be Inner/Outer respectively.");
                 return;
             }
 
@@ -67,6 +146,18 @@ namespace Hackathon.Grid
             _selection = new GridSelectionService(_grid);
             _cameraController.Initialize(_camera);
             _selectionView.Initialize(_grid, _selection, _camera);
+            _buildingSystem = new BuildingSystem(
+                _grid,
+                new FreeResourceCostHandler(),
+                _buildingPlacedEvent,
+                _buildingRemovedEvent);
+            _buildingViewManager.Initialize(_grid, _buildingSystem);
+            _buildingPlacementView.Initialize(_grid, _selection, _buildingSystem, _buildingPalette);
+            _wallSystem = new WallSystem(_grid, _innerWallConfig, _outerWallConfig);
+            _wallViewManager.Initialize(_grid, _wallSystem);
+            GameLog.Info(
+                LogCategory.Grid,
+                $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s).");
         }
 
         private void Update()
@@ -80,10 +171,42 @@ namespace Hackathon.Grid
             {
                 _selectionView.Tick();
             }
+
+            if (_buildingPlacementView != null)
+            {
+                _buildingPlacementView.Tick();
+            }
         }
 
         private void OnDestroy()
         {
+            if (_buildingPlacementView != null)
+            {
+                _buildingPlacementView.Dispose();
+            }
+
+            if (_wallViewManager != null)
+            {
+                _wallViewManager.Dispose();
+            }
+
+            if (_wallSystem != null)
+            {
+                _wallSystem.Dispose();
+                _wallSystem = null;
+            }
+
+            if (_buildingViewManager != null)
+            {
+                _buildingViewManager.Dispose();
+            }
+
+            if (_buildingSystem != null)
+            {
+                _buildingSystem.Dispose();
+                _buildingSystem = null;
+            }
+
             if (_selectionView != null)
             {
                 _selectionView.Dispose();
@@ -100,6 +223,41 @@ namespace Hackathon.Grid
                 _grid.Dispose();
                 _grid = null;
             }
+        }
+
+        private bool TryValidateBuildingPalette(out string error)
+        {
+            if (_buildingPalette == null || _buildingPalette.Length == 0)
+            {
+                error = $"{nameof(_buildingPalette)} is not assigned or empty.";
+                return false;
+            }
+
+            var ids = new HashSet<string>();
+            for (int i = 0; i < _buildingPalette.Length; i++)
+            {
+                BuildingConfigBase config = _buildingPalette[i];
+                if (config == null)
+                {
+                    error = $"{nameof(_buildingPalette)}[{i}] is null.";
+                    return false;
+                }
+
+                if (!config.TryValidate(out string configError))
+                {
+                    error = $"{nameof(_buildingPalette)}[{i}] is invalid: {configError}";
+                    return false;
+                }
+
+                if (!ids.Add(config.Id))
+                {
+                    error = $"{nameof(_buildingPalette)} contains duplicate id '{config.Id}'.";
+                    return false;
+                }
+            }
+
+            error = null;
+            return true;
         }
 
         private void FailValidation(string message)
