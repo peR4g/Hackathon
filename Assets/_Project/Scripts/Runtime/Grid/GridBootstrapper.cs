@@ -1,3 +1,4 @@
+using Hackathon.CameraControl;
 using Hackathon.Core;
 using UnityEngine;
 
@@ -10,6 +11,7 @@ namespace Hackathon.Grid
         [SerializeField] private GridFloorView _floorView;
         [SerializeField] private GridDebugView _debugView;
         [SerializeField] private Camera _camera;
+        [SerializeField] private CameraController _cameraController;
         [SerializeField] private GridSelectionView _selectionView;
 
         private GridSystem _grid;
@@ -41,6 +43,12 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (_cameraController == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_cameraController)} is not assigned.");
+                return;
+            }
+
             if (_selectionView == null)
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_selectionView)} is not assigned.");
@@ -54,14 +62,20 @@ namespace Hackathon.Grid
             }
 
             _grid = new GridSystem(_config);
-            _floorView.Initialize(_grid.WorldWidth, _grid.WorldHeight);
+            _floorView.Initialize(_grid.WorldWidth, _grid.WorldHeight, _grid.CellSize);
             _debugView.Initialize(_grid);
             _selection = new GridSelectionService(_grid);
+            _cameraController.Initialize(_camera);
             _selectionView.Initialize(_grid, _selection, _camera);
         }
 
         private void Update()
         {
+            if (_cameraController != null)
+            {
+                _cameraController.Tick();
+            }
+
             if (_selectionView != null)
             {
                 _selectionView.Tick();

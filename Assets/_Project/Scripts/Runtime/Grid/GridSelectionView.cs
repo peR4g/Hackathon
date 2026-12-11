@@ -9,6 +9,7 @@ namespace Hackathon.Grid
     public sealed class GridSelectionView : MonoBehaviour
     {
         private const float FadePower = 1.5f;
+        private const float ClearClickMaxPixels = 5f;
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
         private static readonly int FadePowerId = Shader.PropertyToID("_FadePower");
@@ -35,6 +36,8 @@ namespace Hackathon.Grid
         private MeshRenderer _selectedRenderer;
         private MaterialPropertyBlock _propertyBlock;
         private bool _initialized;
+        private Vector2 _rightPressPosition;
+        private bool _rightPressActive;
 
         public void Initialize(GridSystem grid, GridSelectionService selection, Camera targetCamera)
         {
@@ -86,12 +89,19 @@ namespace Hackathon.Grid
 
         public void Tick()
         {
-            if (!_initialized || Mouse.current == null)
+            if (!_initialized)
             {
                 return;
             }
 
-            Ray ray = _targetCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Mouse mouse = Mouse.current;
+            if (mouse == null)
+            {
+                _rightPressActive = false;
+                return;
+            }
+
+            Ray ray = _targetCamera.ScreenPointToRay(mouse.position.ReadValue());
             if (GroundPlane.Raycast(ray, out float distance) &&
                 _grid.TryWorldToCell(ray.GetPoint(distance), out Vector2Int cell))
             {
@@ -102,14 +112,26 @@ namespace Hackathon.Grid
                 _selection.SetHover(null);
             }
 
-            if (Mouse.current.leftButton.wasPressedThisFrame)
+            if (mouse.leftButton.wasPressedThisFrame)
             {
                 _selection.SelectHovered();
             }
 
-            if (Mouse.current.rightButton.wasPressedThisFrame)
+            if (mouse.rightButton.wasPressedThisFrame)
             {
-                _selection.ClearSelection();
+                _rightPressPosition = mouse.position.ReadValue();
+                _rightPressActive = true;
+            }
+
+            if (_rightPressActive && mouse.rightButton.wasReleasedThisFrame)
+            {
+                Vector2 releasePosition = mouse.position.ReadValue();
+                if ((releasePosition - _rightPressPosition).sqrMagnitude <= ClearClickMaxPixels * ClearClickMaxPixels)
+                {
+                    _selection.ClearSelection();
+                }
+
+                _rightPressActive = false;
             }
         }
 
