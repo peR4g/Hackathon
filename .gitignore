@@ -10,6 +10,7 @@
 .utmp/
 .vs/
 .vscode/
+.idea/
 *.csproj
 *.sln
 *.slnx
