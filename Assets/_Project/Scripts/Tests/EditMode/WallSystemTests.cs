@@ -170,22 +170,8 @@ namespace Hackathon.Tests.EditMode
         }
 
         // ---------- Damage & breach ----------
-
-        [Test]
-        public void TakeDamage_NonPositiveOrDead_IsIgnored()
-        {
-            WallSystem wallSystem = CreateWallSystem(CreateGrid());
-            wallSystem.TryGetWall(InnerWallCell, out WallSegment segment);
-            int maxHp = segment.MaxHp;
-
-            Assert.That(segment.TakeDamage(0), Is.False);
-            Assert.That(segment.TakeDamage(-1), Is.False);
-            Assert.That(segment.CurrentHp, Is.EqualTo(maxHp));
-
-            Assert.That(segment.TakeDamage(maxHp), Is.True);
-            Assert.That(segment.IsBreached, Is.True);
-            Assert.That(segment.TakeDamage(1), Is.False);
-        }
+        // The IDamageable rules themselves (invalid amounts, fractional damage, death) are checked once for
+        // every implementation in DamageableContractTests; here stays only what WallSystem does on breach.
 
         [Test]
         public void Breach_ReleasesCellAndRaisesWallBreached()

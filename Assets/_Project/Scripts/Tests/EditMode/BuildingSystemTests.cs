@@ -460,22 +460,8 @@ namespace Hackathon.Tests.EditMode
         }
 
         // ---------- Damage & destruction ----------
-
-        [Test]
-        public void TakeDamage_NonPositiveOrDead_IsIgnored()
-        {
-            BasicBuildingConfig config = CreateConfig<BasicBuildingConfig>(maxHp: 10);
-            BuildingBase building = config.CreateBuilding(BuildableCell);
-            _disposables.Add(building);
-
-            Assert.That(building.TakeDamage(0), Is.False);
-            Assert.That(building.TakeDamage(-5), Is.False);
-            Assert.That(building.CurrentHp, Is.EqualTo(10));
-
-            Assert.That(building.TakeDamage(10), Is.True);
-            Assert.That(building.IsAlive, Is.False);
-            Assert.That(building.TakeDamage(1), Is.False);
-        }
+        // The IDamageable rules themselves (invalid amounts, fractional damage, death) are checked once for
+        // every implementation in DamageableContractTests; here stays only what BuildingSystem does on death.
 
         [Test]
         public void TakeDamage_ToZero_ReleasesCellAndRaisesDestroyed()

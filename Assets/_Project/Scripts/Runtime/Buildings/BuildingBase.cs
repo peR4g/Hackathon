@@ -25,11 +25,11 @@ namespace Hackathon.Buildings
 
         public IReadOnlyList<Vector2Int> OccupiedCells => _occupiedCells;
 
-        public int CurrentHp { get; private set; }
+        public float CurrentHp { get; private set; }
 
-        public int MaxHp => Config.MaxHp;
+        public float MaxHp => Config.MaxHp;
 
-        public bool IsAlive => CurrentHp > 0;
+        public bool IsAlive => CurrentHp > 0f;
 
         public float AdjacencyBonusMultiplier { get; private set; } = 1f;
 
@@ -37,16 +37,16 @@ namespace Hackathon.Buildings
 
         public event Action<BuildingBase> Destroyed;
 
-        public bool TakeDamage(int amount)
+        public bool TakeDamage(float amount)
         {
-            if (amount <= 0 || !IsAlive)
+            if (!DamageAmount.IsValid(amount) || !IsAlive)
             {
                 return false;
             }
 
-            int nextHp = CurrentHp - amount;
-            CurrentHp = nextHp < 0 ? 0 : nextHp;
-            if (CurrentHp == 0)
+            float nextHp = CurrentHp - amount;
+            CurrentHp = nextHp < 0f ? 0f : nextHp;
+            if (!IsAlive)
             {
                 Destroyed?.Invoke(this);
             }

@@ -29,26 +29,26 @@ namespace Hackathon.Walls
 
         public WallConfig Config { get; }
 
-        public int CurrentHp { get; private set; }
+        public float CurrentHp { get; private set; }
 
-        public int MaxHp => Config.MaxHp;
+        public float MaxHp => Config.MaxHp;
 
-        public bool IsAlive => CurrentHp > 0;
+        public bool IsAlive => CurrentHp > 0f;
 
         public bool IsBreached => !IsAlive;
 
         public event Action<WallSegment> Breached;
 
-        public bool TakeDamage(int amount)
+        public bool TakeDamage(float amount)
         {
-            if (amount <= 0 || !IsAlive)
+            if (!DamageAmount.IsValid(amount) || !IsAlive)
             {
                 return false;
             }
 
-            int nextHp = CurrentHp - amount;
-            CurrentHp = nextHp < 0 ? 0 : nextHp;
-            if (CurrentHp == 0 && !_breachedRaised)
+            float nextHp = CurrentHp - amount;
+            CurrentHp = nextHp < 0f ? 0f : nextHp;
+            if (!IsAlive && !_breachedRaised)
             {
                 _breachedRaised = true;
                 Breached?.Invoke(this);

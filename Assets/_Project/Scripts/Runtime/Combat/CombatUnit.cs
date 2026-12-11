@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Hackathon.Core;
 
 namespace Hackathon.Combat
 {
     // Боевая единица (враг или союзник). Хранит своё состояние: здоровье, маршрут, бой.
     // Что именно делать — определяет действие (UnitActionSO), заданное при спавне.
-    public sealed class CombatUnit
+    public sealed class CombatUnit : IDamageable
     {
         private readonly CombatUnitConfig _config;
         private readonly PathfindingGrid _grid;
@@ -194,16 +195,20 @@ namespace Hackathon.Combat
             HuntTarget = null; // новую цель выберет действие на следующем тике
         }
 
-        public void TakeDamage(float amount)
-        {
-            if (amount <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(amount));
-            }
+        // Общий контракт урона (Hackathon.Core.IDamageable): по нему любой атакующий бьёт по чему угодно.
+        // Реализован явно, чтобы не переименовывать Health/MaxHealth/IsDead — на них опираются
+        // действия, вьюхи и тесты. Как подключать новые классы — Docs/CONTRACTS_GUIDE.md.
+        float IDamageable.CurrentHp => Health;
+        float IDamageable.MaxHp => MaxHealth;
+        bool IDamageable.IsAlive => !IsDead;
 
-            if (IsDead)
+        // Возвращает true, когда урон прошёл. Невалидный урон (0, отрицательный, NaN, бесконечность)
+        // не бросает исключение и не меняет здоровье: NaN прошёл бы через сравнение «<= 0» и отравил бы Health.
+        public bool TakeDamage(float amount)
+        {
+            if (IsDead || !DamageAmount.IsValid(amount))
             {
-                return;
+                return false;
             }
 
             Health = Mathf.Max(0f, Health - amount);
@@ -211,6 +216,8 @@ namespace Hackathon.Combat
             {
                 IsDead = true;
             }
+
+            return true;
         }
 
         // Возвращает true, когда с прошлого удара прошло AttackInterval секунд.

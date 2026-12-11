@@ -1,10 +1,11 @@
 using System;
 using UnityEngine;
+using Hackathon.Core;
 
 namespace Hackathon.Combat
 {
     // Точка, которую атакуют враги (база, здание). У неё есть запас прочности.
-    public sealed class PointTarget
+    public sealed class PointTarget : IDamageable
     {
         public Vector3 Position { get; }
         public float MaxHealth { get; }
@@ -23,19 +24,24 @@ namespace Hackathon.Combat
             Health = maxHealth;
         }
 
-        public void TakeDamage(float amount)
-        {
-            if (amount <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(amount));
-            }
+        // Общий контракт урона (Hackathon.Core.IDamageable): по нему любой атакующий бьёт по чему угодно.
+        // Реализован явно, чтобы не переименовывать Health/MaxHealth/IsDestroyed.
+        // Как подключать новые классы — Docs/CONTRACTS_GUIDE.md.
+        float IDamageable.CurrentHp => Health;
+        float IDamageable.MaxHp => MaxHealth;
+        bool IDamageable.IsAlive => !IsDestroyed;
 
-            if (IsDestroyed)
+        // Возвращает true, когда урон прошёл. Невалидный урон (0, отрицательный, NaN, бесконечность)
+        // не бросает исключение и не меняет здоровье: NaN прошёл бы через сравнение «<= 0» и отравил бы Health.
+        public bool TakeDamage(float amount)
+        {
+            if (IsDestroyed || !DamageAmount.IsValid(amount))
             {
-                return;
+                return false;
             }
 
             Health = Mathf.Max(0f, Health - amount);
+            return true;
         }
     }
 }
