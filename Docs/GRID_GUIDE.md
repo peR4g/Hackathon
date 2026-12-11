@@ -1,6 +1,6 @@
 # Grid Guide — Краткий гид по сетке
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 113/113 EditMode-теста зелёные, проводка в `Alexey.unity` и play-smoke пройдены; добавлены hover/LMB/RMB-выбор, ShaderGraph-подсветка и камера 60°). План внедрения: `Docs/local/grid-system-plan.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 174/174 EditMode-теста зелёные, проводка в `Alexey.unity` и play-smoke пройдены; добавлены hover/LMB/RMB-выбор, ShaderGraph-подсветка, камера 60°, Stage 1 Buildings и Stage 2 Walls). План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
 
 Краткая памятка для команды и агентов о том, как устроена сетка (`Hackathon.Grid`) и как с ней работать из других модулей.
 
@@ -60,12 +60,14 @@
 - **Будущий сдвиг стен:** освободить старую стену (`TryRelease`), занять новую (`TryOccupy` разрешает ставить стены на любую свободную клетку в пределах карты) и обновить флаги открывшихся клеток (`TrySetFlags` / `TryAddFlags` / `TryRemoveFlags`).
 - **Препятствия и подписка:** для неразрушимых камней/препятствий заложен `TryPlaceObstacle(cell)` (ратуша и препятствия защищены от `TryRelease`); реагировать на изменения клеток можно через событие `CellChanged`.
 - **Hover и выбор клетки:** `GridSelectionService` хранит `HoveredCell`/`SelectedCell` (nullable), поднимает `HoveredCellChanged`/`SelectedCellChanged` только на реальных изменениях и отвечает `IsCellAvailable(cell)` = `CanBuildAt || CanPlaceUnitAt`. `GridSelectionView` тикает из `GridBootstrapper.Update()`: луч мыши кладётся на математическую плоскость `Y = 0`, ЛКМ выбирает клетку, ПКМ снимает выбор; недоступные клетки подсвечиваются красным, доступные — белым. Подсветка — общий меш и `GridCellHighlight.mat` (URP ShaderGraph, прозрачный, двусторонний), цвета/альфа идут через `MaterialPropertyBlock`.
+- **Постройки (Stage 1):** `BuildingSystem` размещает 1×1 здание только на `CanBuildAt`-клетке через `TryOccupy(cell, CellOccupantType.Building)`, снимает через `TryRelease`; `BuildingSystem.Buildings`/`TryGetBuilding` — точка чтения для других модулей. `GridSystem.Layout` отдаёт `GridLayout` (ратуша/стены/коридор), чтобы не дублировать геометрию зон.
 
 ## 5. Пол и отладка в сцене
 - **`GridFloorView`:** автоматически подгоняет плоскость пола (с коллайдером и плейсхолдерным материалом) под мировой размер сетки.
 - **`GridDebugView`:** рисует раскладку зон и занятых клеток через `Gizmos` при выборе объекта сетки в Scene View.
 - **Плейсхолдер выглядит не «тесто»:** пол использует процедурный материал `Art/Materials/GridFloor.mat` на базе URP Lit ShaderGraph `VFX/GridFloor.shadergraph` — матовая зелёная трава с шумовой вариацией и мировыми линиями сетки под любой `CellSize`/`Width`/`Height` (`GridFloorView` передаёт `_CellSize` через `MaterialPropertyBlock`, без привязки к текстуре 101×101). В `Alexey.unity` для проверки лежат корневые `MainCamera` (наклонена на 60° к центру карты: `(0, 105, -60.62178)`, `(60, 0, 0)` — с запасом под текущую карту `111×111`) и `DirectionalLight` — без них Play-вид не о чём. Подсветка выбора — `Art/Materials/GridCellHighlight.mat` на `VFX/GridCellHighlight.shadergraph`.
 - **Управление камерой:** `CameraController` на `MainCamera` (тикается из `GridBootstrapper.Update()`): `WASD` — движение по земле, зажатая `ПКМ` — таскать карту, `Q`/`E` — поворот по мировому Y, `R`/`F` или колесо — приближение/отдаление по направлению взгляда. Угол 60° не меняется; высота клампится `25..200`. Короткий правый клик снимает выбор клетки, перетаскивание — нет.
+- **Постройки в сцене:** `BuildingsRoot` (origin, scale `1,1,1`) с `BuildingViewManager` + `BuildingPlacementView`; палитра из `BasicBuildingConfig.asset`, префаб `Prefabs/Buildings/BasicBuilding_Placeholder.prefab`. `1` — включить/выключить build mode, ЛКМ — поставить на доступную клетку, `X` — снести здание под `SelectedCell` (или `HoveredCell`), `Esc`/короткий правый клик — выйти из build mode. Тонкая логика вынесена в `BuildingSystem` (`Scripts/Runtime/Buildings/`).
 
 ## 6. Отложено на потом
 Процедурная генерация препятствий, ручные зоны-переопределения в конфиге, игровая механика сдвига стен по клику, 3D-префабы построек/стен и опциональный spatial-слой для врагов.
