@@ -1,6 +1,6 @@
 # Contracts Guide — Краткий гид по общим контрактам
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 218/218 EditMode-тестов зелёные; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`; добавлен `IWalkabilityGrid`, реализованный `GridSystem`). Решения: `Docs/local/decisions.md` (D-019, D-020). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 300/300 EditMode-тестов зелёные; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`; добавлен `IWalkabilityGrid`, реализованный `GridSystem`). Решения: `Docs/local/decisions.md` (D-019, D-020). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
 
 Краткая памятка для команды и агентов о том, как устроены общие контракты (`Hackathon.Core`, папка `Core/Contracts/`) и как подключать к ним новые классы.
 

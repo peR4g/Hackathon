@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f380f7a878874ac459e55c0d977737a3, type: 3}
+  m_Name: ChurchConfig
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.BoosterBuildingConfig
+  _id: church
+  _displayName: Church
+  _prefab: {fileID: 1888318544747084887, guid: 70096915423896742b382fb31dc25194, type: 3}
+  _maxHp: 100
+  _footprint: {x: 1, y: 1}
+  _buildCost: []
+  _demolishCost: []
+  _radius: 1
+  _bonusPercent: 20
+  _targetConfigs:
+  - {fileID: 11400000, guid: a4a923a967998ff40a0f597b04c67021, type: 2}
