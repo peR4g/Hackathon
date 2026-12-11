@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: db3fa60644bfc5043b12f2185818b988, type: 3}
+  m_Name: BasicBuildingConfig
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.BasicBuildingConfig
+  _id: basic
+  _displayName: Basic Building
+  _prefab: {fileID: 4120562207628752153, guid: be6028485262b8b4db20f7244ef99478, type: 3}
+  _maxHp: 100
+  _footprint: {x: 1, y: 1}
+  _buildCost: []
+  _demolishCost: []

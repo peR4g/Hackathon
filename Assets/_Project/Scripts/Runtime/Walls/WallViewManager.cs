@@ -1,0 +1,125 @@
+using System.Collections.Generic;
+using Hackathon.Core;
+using Hackathon.Grid;
+using UnityEngine;
+
+namespace Hackathon.Walls
+{
+    /// <summary>Thin view adapter: one pooled prefab instance per wall segment, hidden while breached.</summary>
+    public sealed class WallViewManager : MonoBehaviour
+    {
+        private readonly Dictionary<WallSegment, GameObject> _views =
+            new Dictionary<WallSegment, GameObject>();
+        private GridSystem _grid;
+        private WallSystem _wallSystem;
+        private bool _initialized;
+
+        public void Initialize(GridSystem grid, WallSystem wallSystem)
+        {
+            if (_initialized)
+            {
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)} is already initialized.");
+                return;
+            }
+
+            if (grid == null || wallSystem == null)
+            {
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)}: missing grid or wall system.");
+                return;
+            }
+
+            _grid = grid;
+            _wallSystem = wallSystem;
+
+            foreach (WallSegment segment in _wallSystem.Segments)
+            {
+                CreateView(segment);
+            }
+
+            _wallSystem.WallBreached += OnWallBreached;
+            _wallSystem.WallRestored += OnWallRestored;
+            _initialized = true;
+        }
+
+        public void Dispose()
+        {
+            if (_wallSystem != null)
+            {
+                _wallSystem.WallBreached -= OnWallBreached;
+                _wallSystem.WallRestored -= OnWallRestored;
+                _wallSystem = null;
+            }
+
+            foreach (GameObject view in _views.Values)
+            {
+                DestroyOwnedObject(view);
+            }
+
+            _views.Clear();
+            _grid = null;
+            _initialized = false;
+        }
+
+        private void OnDestroy()
+        {
+            Dispose();
+        }
+
+        private void OnWallBreached(WallSegment segment)
+        {
+            if (_views.TryGetValue(segment, out GameObject view) && view != null)
+            {
+                view.SetActive(false);
+            }
+        }
+
+        private void OnWallRestored(WallSegment segment)
+        {
+            if (_views.TryGetValue(segment, out GameObject view) && view != null)
+            {
+                view.SetActive(true);
+            }
+        }
+
+        private void CreateView(WallSegment segment)
+        {
+            if (segment == null || segment.Config == null || segment.Config.Prefab == null)
+            {
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)}: wall segment or its prefab is missing, view skipped.");
+                return;
+            }
+
+            if (_views.ContainsKey(segment))
+            {
+                return;
+            }
+
+            GameObject view = Instantiate(
+                segment.Config.Prefab,
+                _grid.CellToWorldCenter(segment.Cell),
+                Quaternion.identity,
+                transform);
+            view.name = $"{segment.Layer}_Wall_{segment.Cell.x}_{segment.Cell.y}";
+            view.transform.localScale = Vector3.one * _grid.CellSize;
+            view.SetActive(segment.IsAlive);
+            _views.Add(segment, view);
+        }
+
+        private static void DestroyOwnedObject(Object target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            if (Application.isPlaying)
+            {
+                Destroy(target);
+            }
+            else
+            {
+                DestroyImmediate(target);
+            }
+        }
+    }
+}
