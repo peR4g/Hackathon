@@ -1,0 +1,161 @@
+# Contracts Guide — Краткий гид по общим контрактам
+
+> **Статус:** Реализовано и проверено (компиляция 0/0, 212/212 EditMode-тестов зелёные; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`). Решение: `Docs/local/decisions.md` (D-019). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
+
+Краткая памятка для команды и агентов о том, как устроены общие контракты (`Hackathon.Core`, папка `Core/Contracts/`) и как подключать к ним новые классы.
+
+## 1. За что отвечают контракты (и за что нет)
+- **Отвечают за:** общий язык между модулями. Сейчас два: `IDamageable` — «по чему можно бить», и `IResourceCostHandler` — «кто списывает ресурсы» (описан в `BUILDINGS_GUIDE.md`, §3–4).
+- **Не отвечают за:** симуляцию. Контракт — это тонкая «способность», а не сущность: у `IDamageable` нет позиции, команды, ИИ, стоимости и событий. Движением, выбором цели, освобождением клеток и удалением объектов владеют хозяева — `CombatSystem`, `BuildingSystem`, `WallSystem`.
+
+## 2. Файлы и слои
+```text
+Assets/_Project/Scripts/Runtime/Core/Contracts/
+├── IDamageable.cs              # float CurrentHp/MaxHp, IsAlive, bool TakeDamage(float)
+├── DamageAmount.cs             # DamageAmount.IsValid(amount) — единственное правило валидного урона
+├── ResourceType.cs             # Food, Wood, Iron, People, Trophies
+├── ResourceAmount.cs           # [Serializable] type + amount
+└── IResourceCostHandler.cs     # CanAfford/TrySpend
+
+Assets/_Project/Scripts/Tests/EditMode/
+├── DamageableContract.cs       # общий набор проверок контракта (хелпер)
+└── DamageableContractTests.cs  # по одному тесту на каждую реализацию
+```
+Контракты лежат в той же сборке `Hackathon.Runtime`, отдельная папка нужна, чтобы модули (`Buildings`, `Walls`, `Combat`) не ссылались друг на друга напрямую — только на `Hackathon.Core`.
+
+## 3. `IDamageable`: правила контракта
+```csharp
+public interface IDamageable
+{
+    float CurrentHp { get; }
+    float MaxHp { get; }
+    bool IsAlive { get; }
+    bool TakeDamage(float amount);
+}
+```
+1. **HP — всегда `float`.** Новый объект стартует с `CurrentHp == MaxHp`, `MaxHp > 0`, `IsAlive` значит `CurrentHp > 0`. `_maxHp` в конфигах зданий и стен остаётся `int` — это просто удобство для дизайнера, контракт всё равно отдаёт `float`.
+2. **`TakeDamage` возвращает `true`, только если урон применён.** Возвращает `false` и ничего не меняет, если сумма невалидна или цель уже мертва. Никогда не бросает исключений.
+3. **Валидный урон** — `DamageAmount.IsValid(amount)`: больше нуля и конечный. Ноль, отрицательное, `NaN` и `±Infinity` отклоняются.
+4. **HP не уходит ниже нуля:** на нуле цель мертва, повторные удары по ней возвращают `false`.
+5. **Почему не `amount <= 0f` в лоб:** для `NaN` это сравнение даёт `false`, `NaN` проходит проверку и делает HP равным `NaN` — юнит перестаёт умирать. Поэтому проверка одна на всех — `DamageAmount.IsValid`.
+
+## 4. Кто реализует и как
+| Класс | Модуль | Как реализовано | Своя терминология класса |
+| :--- | :--- | :--- | :--- |
+| `BuildingBase` | `Hackathon.Buildings` | неявно — имена совпадают | — |
+| `WallSegment` | `Hackathon.Walls` | неявно — имена совпадают | `IsBreached` = `!IsAlive` |
+| `CombatUnit` | `Hackathon.Combat` | явно | `Health` / `MaxHealth` / `IsDead` |
+| `PointTarget` | `Hackathon.Combat` | явно | `Health` / `MaxHealth` / `IsDestroyed` |
+
+**Шаблон А — новый класс** (имена контракта и так подходят):
+```csharp
+public sealed class Tower : IDamageable
+{
+    public float CurrentHp { get; private set; }
+    public float MaxHp { get; }
+    public bool IsAlive => CurrentHp > 0f;
+
+    public Tower(float maxHp) { MaxHp = maxHp; CurrentHp = maxHp; }
+
+    public bool TakeDamage(float amount)
+    {
+        if (!IsAlive || !DamageAmount.IsValid(amount))
+        {
+            return false;
+        }
+
+        float nextHp = CurrentHp - amount;
+        CurrentHp = nextHp < 0f ? 0f : nextHp;
+        if (!IsAlive)
+        {
+            Died?.Invoke(this); // своя реакция на смерть — см. §5
+        }
+
+        return true;
+    }
+}
+```
+**Шаблон Б — у класса уже есть свои имена** (`Health`/`IsDead`): не переименовывать их, а реализовать контракт явно — так сделано в `CombatUnit` и `PointTarget`, чей публичный API, действия и тесты не изменились:
+```csharp
+public sealed class MyUnit : IDamageable
+{
+    public float Health { get; private set; }
+    public float MaxHealth { get; }
+    public bool IsDead { get; private set; }
+
+    float IDamageable.CurrentHp => Health;
+    float IDamageable.MaxHp => MaxHealth;
+    bool IDamageable.IsAlive => !IsDead;
+
+    public bool TakeDamage(float amount)
+    {
+        if (IsDead || !DamageAmount.IsValid(amount))
+        {
+            return false;
+        }
+
+        Health = Mathf.Max(0f, Health - amount);
+        if (Health <= 0f)
+        {
+            IsDead = true;
+        }
+
+        return true;
+    }
+}
+```
+
+## 5. Кто владеет смертью
+`IDamageable` меняет только HP. Остальное делает владелец:
+| Кто умер | Кто замечает | Что делает владелец |
+| :--- | :--- | :--- |
+| Здание | `BuildingBase` → событие `Destroyed` | `BuildingSystem` освобождает клетки (кроме ратуши), убирает здание и поднимает `BuildingRemoved(Destroyed)` |
+| Стена | `WallSegment` → событие `Breached` (один раз) | `WallSystem` освобождает клетку и поднимает `WallBreached` |
+| Юнит | `CombatUnit.TakeDamage` ставит `IsDead` | `CombatSystem` на следующем `Tick` убирает юнита (`RemoveDead`) и поднимает SO-событие `UnitDiedEvent` |
+| Точка | `PointTarget.Health == 0`, `IsDestroyed` вычисляется | Ничего: `AttackPointActionSO` просто перестаёт атаковать |
+
+Код, написанный на `IDamageable`, не должен рассчитывать ни на какое событие: у зданий и стен свои события (`Destroyed`/`Breached`) поднимаются прямо внутри `TakeDamage`, у юнитов событие приходит позже, от системы. После смертельного удара ориентируйтесь на `IsAlive`.
+
+## 6. Как пользоваться из других модулей
+Один и тот же код бьёт по чему угодно, не зная конкретного класса:
+```csharp
+using Hackathon.Core;
+
+public static void ApplyHit(IDamageable target, float amount)
+{
+    if (!target.TakeDamage(amount))
+    {
+        return; // невалидный урон или цель уже мертва — состояние не изменилось
+    }
+
+    float healthRatio = target.CurrentHp / target.MaxHp; // например, для HP-бара
+}
+```
+- Передавать цели можно как `IDamageable`: `ApplyHit(building)`, `ApplyHit(wallSegment)`, `ApplyHit(combatUnit)`, `ApplyHit(pointTarget)`.
+- Возвращаемое значение проверяйте только тогда, когда от него что-то зависит (серийный удар, перезарядка). `CombatUnit` и `AttackPointActionSO` его игнорируют — это нормально.
+- **Пока не работает:** враги не бьют по зданиям и стенам. У `CombatUnit` цель боя — только другой `CombatUnit`, а у `AttackPointActionSO` — только `PointTarget`. Чтобы это появилось, нужна отдельная абстракция цели (см. §8), а не расширение `IDamageable`.
+
+## 7. Тесты
+- `DamageableContract.AssertCoreContract(create, maxHp)` — весь контракт за один вызов: старт с полным HP, отказ для `0`/`-1`/`NaN`/`±Infinity` без изменения состояния, дробный урон без округления, летальный урон с клампом в ноль, отказ мёртвой цели.
+- `DamageableContractTests` — по одному тесту на реализацию (`Building_FulfillsDamageableContract` и т.п.) плюс поведение владельца: юнит, убитый через контракт, покидает `CombatSystem` и даёт `UnitDiedEvent` ровно один раз.
+- Новая реализация = один тест в этом файле:
+```csharp
+[Test]
+public void Tower_FulfillsDamageableContract()
+{
+    DamageableContract.AssertCoreContract(() => new Tower(100f), 100f);
+}
+```
+
+## 8. Как расширять
+- **Атака зданий и стен из боя** → отдельный `ICombatTarget { IDamageable Damageable; Vector3 Position; }` (или адаптер), который `CombatUnit` сможет выбрать целью. Не добавлять позицию, команду и выбор цели в `IDamageable`.
+- **Лечение** → отдельный `IHealable`.
+- **Типы урона** (огонь/физический) → только когда появится реальный потребитель; сигнатура `TakeDamage(float)` остаётся.
+- **Изменение контракта** — одним изменением: интерфейс + все реализации + контрактные тесты + этот гайд + `ARCHITECTURE.md` §4.
+- **Никогда:** второй `IDamageable` внутри `Combat/` или `Buildings/`, урон через `int`/`bool`-параметр, `throw` внутри `TakeDamage`.
+
+## 9. Что изменилось для боевого модуля
+Единственное поведенческое изменение в коде Максима: `TakeDamage` больше не бросает `ArgumentOutOfRangeException` на `amount <= 0` — возвращает `false`. Его вызовы (`CombatUnit.FightTick`, `AttackPointActionSO`) возвращаемое значение не использовали и не используют, все 22 его теста проходят без правок.
+
+## 10. Отложено на потом
+`ICombatTarget` и адаптер «враг бьёт по зданию/стене», `IHealable`, типы урона, объединение `GridSystem` и `PathfindingGrid`, замена `PointTarget` на настоящие постройки.

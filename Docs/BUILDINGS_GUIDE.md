@@ -1,6 +1,6 @@
 # Buildings Guide — Краткий гид по постройкам и стенам
 
-> **Статус:** Stage 1 и Stage 2 реализованы и проверены (компиляция 0/0, 174/174 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; в сцене 224 wall-сегмента). План: `Docs/local/buildings-system-plan.md`. Stage 3 (роли зданий/adjacency) ещё не реализован.
+> **Статус:** Stage 1 и Stage 2 реализованы и проверены (компиляция 0/0, 212/212 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; в сцене 224 wall-сегмента). План: `Docs/local/buildings-system-plan.md`. Общий контракт урона — `Docs/CONTRACTS_GUIDE.md`. Stage 3 (роли зданий/adjacency) ещё не реализован.
 
 Краткая памятка для команды и агентов о том, как устроены постройки (`Hackathon.Buildings`) и как с ними работать из других модулей.
 
@@ -11,7 +11,8 @@
 ## 2. Файлы и слои
 ```text
 Assets/_Project/Scripts/Runtime/Core/Contracts/
-├── IDamageable.cs              # CurrentHp/MaxHp/IsAlive/TakeDamage
+├── IDamageable.cs              # float CurrentHp/MaxHp/IsAlive, bool TakeDamage(float)
+├── DamageAmount.cs             # DamageAmount.IsValid(amount) — правило валидного урона
 ├── ResourceType.cs             # Food, Wood, Iron, People, Trophies
 ├── ResourceAmount.cs           # [Serializable] type + amount
 └── IResourceCostHandler.cs     # CanAfford/TrySpend
@@ -45,7 +46,7 @@ Assets/_Project/Scripts/Runtime/Buildings/
   - При успехе поднимает C# `BuildingPlaced` и SO `BuildingPlaced.asset`.
 - **Снос:** `TryDemolish(cell)` — проверяет `CanDemolish`, `CanAfford(DemolishCost)`, освобождает клетку, списывает cost (с rollback при сбое), удаляет здание и поднимает `BuildingRemoved` (`Demolished`).
 - **Чтение:** `TryGetBuilding(cell, out building)` и `Buildings` (`IReadOnlyCollection<BuildingBase>`); многоклеточные здания будут возвращаться по любой своей клетке.
-- **Разрушение:** `BuildingBase.TakeDamage(int)` (из `IDamageable`) уменьшает HP; на нуле поднимается `Destroyed`, `BuildingSystem` освобождает клетки (кроме `CellOccupantType.TownHall`) и поднимает `BuildingRemoved` (`Destroyed`).
+- **Разрушение:** `BuildingBase.TakeDamage(float)` (из `IDamageable`) уменьшает HP; на нуле поднимается `Destroyed`, `BuildingSystem` освобождает клетки (кроме `CellOccupantType.TownHall`) и поднимает `BuildingRemoved` (`Destroyed`). Правила контракта (дробный урон, отказ для `NaN`/`<= 0`) — `Docs/CONTRACTS_GUIDE.md`.
 - **События:** C# `BuildingPlaced`/`BuildingRemoved` — для `BuildingViewManager`; SO-каналы `BuildingPlaced.asset`/`BuildingRemoved.asset` — для Economy/UI и других внешних слушателей. Подписки симметричны через `Dispose`/`OnDestroy`.
 - **Логирование:** успешные `TryPlace`/`TryDemolish`/destroy, breach/restore стен, переключение build mode и старт `GridBootstrapper` пишутся через `GameLog.Info(LogCategory.Gameplay, ...)` (фильтр — `DebugLogConfig.asset`, по умолчанию все категории включены). Ожидаемые игровые отказы в `BuildingSystem` возвращают `false` без Error-логов; `BuildingPlacementView` дополнительно пишет Info о причине отказа. Невалидный конфиг, multi-cell `TryPlace` и сломанный контракт `TrySpend` логируются как `GameLog.Error(LogCategory.Gameplay, ...)`.
 - `Dispose()` идемпотентен, снимает подписки/освобождает здания и не мутирует `GridSystem` (грид очищается своим `Dispose` в bootstrapper).
@@ -89,4 +90,5 @@ Assets/_Project/Scripts/Runtime/Buildings/
 ## 8. Тесты и границы Stage 1–2
 - `Assets/_Project/Scripts/Tests/EditMode/BuildingSystemTests.cs` — контрактные тесты: валидация конфига, фабрика/footprint, все запрещённые клетки, занятость, cost rollback (place/demolish), повреждение/разрушение, SO-события, post-dispose.
 - `Assets/_Project/Scripts/Tests/EditMode/WallSystemTests.cs` — валидация `WallConfig`, точные counts 16+32, breach/release + `WallBreached`, ring-валидация restore, восстановление HP/клетки + `WallRestored`, dispose/post-dispose.
-- **Отложено:** Stage 3 — `TownHall` 3×3, `Resource`/`Booster`/`Recruit`/`Attack` роли, `IAdjacencyBooster` и reactive adjacency; экономика, юниты на стенах, wall pushing, repair cost, `IAttacker`/Combat.
+- Общие правила `IDamageable` для `BuildingBase` и `WallSegment` (невалидный урон, дробный урон, смерть) проверяются один раз на все реализации в `Assets/_Project/Scripts/Tests/EditMode/DamageableContractTests.cs` — см. `Docs/CONTRACTS_GUIDE.md`.
+- **Отложено:** Stage 3 — `TownHall` 3×3, `Resource`/`Booster`/`Recruit`/`Attack` роли, `IAdjacencyBooster` и reactive adjacency; экономика, юниты на стенах, wall pushing, repair cost, `ICombatTarget` (удары врагов по зданиям и стенам).
