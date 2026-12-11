@@ -32,3 +32,6 @@ Thumbs.db
 # Local per-developer agent/doc rules
 Docs/local/*
 !Docs/local/.gitkeep
+
+# Local agent tooling (subagent definitions, per-machine model config)
+.zcode/
