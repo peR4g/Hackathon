@@ -276,18 +276,21 @@ namespace Hackathon.Tests.EditMode
             Assert.That(deployment.IsWalkable(CorridorCell), Is.False, "A forbidden zone blocks the cell it covers.");
         }
 
-        // ---------- Точки сбора (станции) ----------
+        // ---------- Точки сбора (станции) армий ----------
+
+        private const int Army = 0;
+        private const int AnotherArmy = 1;
 
         [Test]
-        public void TryReserveStation_OccupiesCellForItsUnit()
+        public void TryReserveStation_OccupiesCellForItsArmy()
         {
             GridSystem grid = CreateGrid();
             CombatDeployment deployment = Track(new CombatDeployment(grid));
 
-            Assert.That(deployment.TryReserveStation(CreateUnit(), InnerZoneCell), Is.True);
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell), Is.True);
 
             Assert.That(grid.CanBuildAt(InnerZoneCell), Is.False, "A station cell cannot be built on.");
-            Assert.That(grid.CanPlaceUnitAt(InnerZoneCell), Is.False, "A station cell cannot host a second unit.");
+            Assert.That(grid.CanPlaceUnitAt(InnerZoneCell), Is.False, "The station cell already holds the army's unit occupant.");
             Assert.That(grid.IsWalkable(InnerZoneCell), Is.True, "Units keep the cell walkable so it never acts as a wall.");
         }
 
@@ -297,8 +300,45 @@ namespace Hackathon.Tests.EditMode
             GridSystem grid = CreateGrid();
             CombatDeployment deployment = Track(new CombatDeployment(grid));
 
-            Assert.That(deployment.TryReserveStation(CreateUnit(), CorridorCell), Is.True,
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), CorridorCell), Is.True,
                 "The unit corridor is a legal place for a gathering point.");
+        }
+
+        [Test]
+        public void TryReserveStation_UnitsOfSameArmy_ShareOneCell()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell), Is.True);
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell), Is.True,
+                "The second unit of the army joins the cell already reserved for it.");
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell), Is.True);
+
+            Assert.That(grid.IsWalkable(InnerZoneCell), Is.True, "A full army still does not act as a wall.");
+        }
+
+        [Test]
+        public void TryReserveStation_AnotherArmyOnSameCell_ReturnsFalse()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell);
+
+            Assert.That(deployment.TryReserveStation(AnotherArmy, CreateUnit(), InnerZoneCell), Is.False,
+                "Two armies cannot gather on one cell.");
+        }
+
+        [Test]
+        public void TryReserveStation_SameArmyOnOtherCell_ReturnsFalse()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell);
+
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), AnotherInnerZoneCell), Is.False,
+                "An army stands on one cell: its units cannot pick a different one.");
+            Assert.That(grid.CanPlaceUnitAt(AnotherInnerZoneCell), Is.True, "The rejected cell stays free.");
         }
 
         [Test]
@@ -308,20 +348,9 @@ namespace Hackathon.Tests.EditMode
             CombatDeployment deployment = Track(new CombatDeployment(grid));
             CombatUnit unit = CreateUnit();
 
-            Assert.That(deployment.TryReserveStation(unit, ExteriorCell), Is.False, "Outside the base units cannot be placed.");
-            Assert.That(deployment.TryReserveStation(unit, TownHallCell), Is.False, "The town hall cell is occupied.");
-            Assert.That(deployment.TryReserveStation(unit, InnerWallCell), Is.False, "A wall cell is occupied.");
-        }
-
-        [Test]
-        public void TryReserveStation_AlreadyReservedByAnotherUnit_ReturnsFalse()
-        {
-            GridSystem grid = CreateGrid();
-            CombatDeployment deployment = Track(new CombatDeployment(grid));
-            deployment.TryReserveStation(CreateUnit(), InnerZoneCell);
-
-            Assert.That(deployment.TryReserveStation(CreateUnit(), InnerZoneCell), Is.False,
-                "Two allies cannot gather on one cell.");
+            Assert.That(deployment.TryReserveStation(Army, unit, ExteriorCell), Is.False, "Outside the base units cannot be placed.");
+            Assert.That(deployment.TryReserveStation(Army, unit, TownHallCell), Is.False, "The town hall cell is occupied.");
+            Assert.That(deployment.TryReserveStation(Army, unit, InnerWallCell), Is.False, "A wall cell is occupied.");
         }
 
         [Test]
@@ -330,9 +359,10 @@ namespace Hackathon.Tests.EditMode
             GridSystem grid = CreateGrid();
             CombatDeployment deployment = Track(new CombatDeployment(grid));
             CombatUnit unit = CreateUnit();
-            deployment.TryReserveStation(unit, InnerZoneCell);
+            deployment.TryReserveStation(Army, unit, InnerZoneCell);
 
-            Assert.That(deployment.TryReserveStation(unit, AnotherInnerZoneCell), Is.False);
+            Assert.That(deployment.TryReserveStation(Army, unit, AnotherInnerZoneCell), Is.False);
+            Assert.That(deployment.TryReserveStation(AnotherArmy, unit, AnotherInnerZoneCell), Is.False);
             Assert.That(grid.CanPlaceUnitAt(AnotherInnerZoneCell), Is.True, "The rejected second cell stays free.");
         }
 
@@ -341,21 +371,49 @@ namespace Hackathon.Tests.EditMode
         {
             CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
 
-            Assert.Throws<ArgumentNullException>(() => deployment.TryReserveStation(null, InnerZoneCell));
+            Assert.Throws<ArgumentNullException>(() => deployment.TryReserveStation(Army, null, InnerZoneCell));
         }
 
         [Test]
-        public void ReleaseStation_FreesCellForBuildingAndNewUnit()
+        public void TryReserveStation_NegativeArmyIndex_Throws()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => deployment.TryReserveStation(-1, CreateUnit(), InnerZoneCell));
+        }
+
+        [Test]
+        public void ReleaseStation_FreesCellForBuildingAndNewArmy()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            CombatUnit unit = CreateUnit();
+            deployment.TryReserveStation(Army, unit, InnerZoneCell);
+
+            deployment.ReleaseStation(unit);
+
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.True, "After the army is gone its station cell is free again.");
+            Assert.That(deployment.TryReserveStation(AnotherArmy, CreateUnit(), InnerZoneCell), Is.True);
+        }
+
+        [Test]
+        public void ReleaseStation_KeepsCellWhileArmyStillHasUnits()
         {
             GridSystem grid = CreateGrid();
             CombatDeployment deployment = Track(new CombatDeployment(grid));
             CombatUnit firstUnit = CreateUnit();
-            deployment.TryReserveStation(firstUnit, InnerZoneCell);
+            CombatUnit secondUnit = CreateUnit();
+            deployment.TryReserveStation(Army, firstUnit, InnerZoneCell);
+            deployment.TryReserveStation(Army, secondUnit, InnerZoneCell);
 
             deployment.ReleaseStation(firstUnit);
 
-            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.True, "After the ally dies its station cell is free again.");
-            Assert.That(deployment.TryReserveStation(CreateUnit(), InnerZoneCell), Is.True);
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.False, "One fallen unit does not free the cell of its army.");
+            Assert.That(grid.IsWalkable(InnerZoneCell), Is.True);
+
+            deployment.ReleaseStation(secondUnit);
+
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.True, "The last unit of the army takes the reservation away.");
         }
 
         [Test]
@@ -363,8 +421,7 @@ namespace Hackathon.Tests.EditMode
         {
             GridSystem grid = CreateGrid();
             CombatDeployment deployment = Track(new CombatDeployment(grid));
-            CombatUnit unit = CreateUnit();
-            deployment.TryReserveStation(unit, InnerZoneCell);
+            deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell);
 
             deployment.ReleaseStation(CreateUnit());
             deployment.ReleaseStation(null);
@@ -377,8 +434,8 @@ namespace Hackathon.Tests.EditMode
         {
             GridSystem grid = CreateGrid();
             CombatDeployment deployment = Track(new CombatDeployment(grid));
-            deployment.TryReserveStation(CreateUnit(), InnerZoneCell);
-            deployment.TryReserveStation(CreateUnit(), AnotherInnerZoneCell);
+            deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell);
+            deployment.TryReserveStation(AnotherArmy, CreateUnit(), AnotherInnerZoneCell);
 
             deployment.Dispose();
             _disposables.Remove(deployment);

@@ -1,11 +1,21 @@
+using System;
+using Hackathon.Core;
 using UnityEngine;
 
 namespace Hackathon.Combat
 {
     // Характеристики юнита (врага или союзного юнита). Настраиваются в ассете-конфиге.
+    // Один конфиг — один тип юнита: тег типа, размер и характеристики.
     [CreateAssetMenu(menuName = "Hackathon/Combat/Unit Config", fileName = "CombatUnitConfig")]
     public sealed class CombatUnitConfig : ScriptableObject
     {
+        [Header("Тип юнита")]
+        [Tooltip("Тег юнита — его тип (например, «Мечник»). Должен существовать как Unity-тег: недостающие добавляет меню Hackathon/Combat/Sync Unit Tags")]
+        [SerializeField] private string _unitTag = string.Empty;
+        [Tooltip("Размер юнита в мире. 0.38 — при нём пять юнитов помещаются в одну клетку сетки")]
+        [SerializeField, Min(0.05f)] private float _viewScale = ArmyFormation.FittingUnitScale;
+
+        [Header("Характеристики")]
         [SerializeField, Min(1f)] private float _maxHealth = 50f;       // запас здоровья
         [SerializeField, Min(0.1f)] private float _damage = 5f;         // урон за один удар
         [SerializeField, Min(0.1f)] private float _attackInterval = 1f; // сколько секунд между ударами
@@ -13,11 +23,87 @@ namespace Hackathon.Combat
         [SerializeField, Min(0.1f)] private float _contactDistance = 1.25f; // с какого расстояния начинается бой
         [SerializeField, Min(0.1f)] private float _detectionRadius = 6f;    // радиус поиска врага (для союзных юнитов)
 
+        public string UnitTag => _unitTag;
+
+        public float ViewScale => _viewScale;
+
         public float MaxHealth => _maxHealth;
         public float Damage => _damage;
         public float AttackInterval => _attackInterval;
         public float MoveSpeed => _moveSpeed;
         public float ContactDistance => _contactDistance;
         public float DetectionRadius => _detectionRadius;
+
+        // Проверка конфига целиком: характеристики, размер и тег. false — в error причина.
+        public bool TryValidate(out string error)
+        {
+            if (!TryValidateStats(out error))
+            {
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(_unitTag))
+            {
+                error = $"{nameof(UnitTag)} must not be empty: it is the unit type and the Unity tag of its object.";
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        // Проверка характеристик и размера (без тега): по ним CombatUnit отказывается создаваться.
+        public bool TryValidateStats(out string error)
+        {
+            if (!DamageAmount.IsValid(_maxHealth))
+            {
+                error = $"{nameof(MaxHealth)} must be a finite positive number (got {_maxHealth}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_damage))
+            {
+                error = $"{nameof(Damage)} must be a finite positive number (got {_damage}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_attackInterval))
+            {
+                error = $"{nameof(AttackInterval)} must be a finite positive number (got {_attackInterval}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_moveSpeed))
+            {
+                error = $"{nameof(MoveSpeed)} must be a finite positive number (got {_moveSpeed}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_contactDistance))
+            {
+                error = $"{nameof(ContactDistance)} must be a finite positive number (got {_contactDistance}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_detectionRadius))
+            {
+                error = $"{nameof(DetectionRadius)} must be a finite positive number (got {_detectionRadius}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_viewScale))
+            {
+                error = $"{nameof(ViewScale)} must be a finite positive number (got {_viewScale}).";
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        private static bool IsFinitePositive(float value)
+        {
+            return value > 0f && !float.IsNaN(value) && !float.IsInfinity(value);
+        }
     }
 }

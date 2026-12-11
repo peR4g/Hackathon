@@ -12,6 +12,9 @@ namespace Hackathon.Combat
         public float Health { get; private set; }
         public bool IsDestroyed => Health <= 0f;
 
+        // Точка разрушена (здоровье дошло до нуля). Срабатывает один раз — в тот удар, который её добил.
+        public event Action Destroyed;
+
         public PointTarget(Vector3 position, float maxHealth)
         {
             if (!DamageAmount.IsValid(maxHealth))
@@ -41,6 +44,11 @@ namespace Hackathon.Combat
             }
 
             Health = Mathf.Max(0f, Health - amount);
+            if (IsDestroyed)
+            {
+                Destroyed?.Invoke();
+            }
+
             return true;
         }
     }

@@ -26,6 +26,7 @@ namespace Hackathon.Editor
 
             EditorGUILayout.LabelField("Кто это",
                 unit.Team == Hackathon.Combat.UnitTeam.Enemy ? "Враг" : "Союзник");
+            EditorGUILayout.LabelField("Тип", unit.Tag);
             EditorGUILayout.LabelField("Здоровье",
                 unit.Health.ToString("0") + " / " + unit.MaxHealth.ToString("0"));
             EditorGUILayout.LabelField("Сейчас делает",
@@ -33,7 +34,20 @@ namespace Hackathon.Editor
             EditorGUILayout.LabelField("Дерётся", unit.FightTarget != null ? "да" : "нет");
             EditorGUILayout.LabelField("Преследует врага", unit.HuntTarget != null ? "да" : "нет");
             EditorGUILayout.LabelField("Осталось идти", unit.Path.Count + " клеток");
-            EditorGUILayout.LabelField("Станция", unit.StationPoint.ToString("F1"));
+            if (unit.Team == Hackathon.Combat.UnitTeam.Enemy)
+            {
+                // у врага нет станции: его единственная цель — главная точка
+                Hackathon.Combat.PointTarget goal = unit.PointTarget;
+                EditorGUILayout.LabelField("Цель", goal == null
+                    ? "нет"
+                    : goal.IsDestroyed
+                        ? "главная точка (разрушена)"
+                        : "главная точка " + goal.Position.ToString("F1") + ", прочность " + goal.Health.ToString("0"));
+            }
+            else
+            {
+                EditorGUILayout.LabelField("Станция", unit.StationPoint.ToString("F1"));
+            }
 
             EditorGUILayout.Space();
             EditorGUILayout.HelpBox(

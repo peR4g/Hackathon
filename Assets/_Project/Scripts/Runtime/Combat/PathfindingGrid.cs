@@ -154,12 +154,15 @@ namespace Hackathon.Combat
             return null;
         }
 
-        // Путь к ближайшей свободной клетке у цели — так враги подходят к точке,
-        // которая сама стоит на запретных клетках (здание).
+        // Путь к свободной клетке вплотную к цели — так враги подходят к точке,
+        // которая сама стоит на запретных клетках (здание). Из клеток вокруг цели берётся
+        // ближайшая к юниту по маршруту: армии подходят к точке каждая со своей стороны,
+        // а не обходят её все с одной. null — доступной клетки у цели нет.
         public List<Vector3> FindPathToAdjacent(Vector3 startWorld, Vector3 targetWorld)
         {
+            Vector2Int startCell = WorldToCell(startWorld);
             Vector2Int targetCell = WorldToCell(targetWorld);
-            if (!InBounds(targetCell))
+            if (!InBounds(startCell) || !InBounds(targetCell))
             {
                 return null;
             }
@@ -169,36 +172,95 @@ namespace Hackathon.Combat
                 return FindPath(startWorld, targetWorld);
             }
 
-            // ищем волной (BFS) ближайшую к цели свободную клетку
+            List<Vector2Int> cellsAroundTarget = FindCellsAroundTarget(targetCell);
+            Vector2Int? nearest = FindNearestByRoute(startCell, cellsAroundTarget);
+            return nearest.HasValue ? FindPath(startWorld, CellToWorldCenter(nearest.Value)) : null;
+        }
+
+        // Свободные клетки, прилегающие к запретной области цели: волна идёт от клетки цели
+        // по запретным клеткам и останавливается на первом уровне, где встретилась свободная.
+        private List<Vector2Int> FindCellsAroundTarget(Vector2Int targetCell)
+        {
+            var cells = new List<Vector2Int>();
             bool[] visited = new bool[_width * _height];
             Queue<Vector2Int> frontier = new Queue<Vector2Int>();
             frontier.Enqueue(targetCell);
             visited[CellIndex(targetCell)] = true;
 
+            while (frontier.Count > 0 && cells.Count == 0)
+            {
+                int levelSize = frontier.Count; // клетки волны на текущем расстоянии от цели
+                for (int i = 0; i < levelSize; i++)
+                {
+                    Vector2Int cell = frontier.Dequeue();
+                    for (int dir = 0; dir < 4; dir++)
+                    {
+                        Vector2Int neighbor = Neighbor(cell, dir);
+                        if (!InBounds(neighbor) || visited[CellIndex(neighbor)])
+                        {
+                            continue;
+                        }
+
+                        visited[CellIndex(neighbor)] = true;
+                        if (IsWalkable(neighbor))
+                        {
+                            cells.Add(neighbor);
+                        }
+                        else
+                        {
+                            frontier.Enqueue(neighbor);
+                        }
+                    }
+                }
+            }
+
+            return cells;
+        }
+
+        // Клетка из кандидатов, до которой от юнита короче всего идти по свободным клеткам
+        // (при равной длине — первая по порядку обхода). null — ни одна не достижима.
+        private Vector2Int? FindNearestByRoute(Vector2Int startCell, List<Vector2Int> candidates)
+        {
+            bool[] visited = new bool[_width * _height];
+            bool[] isCandidate = new bool[_width * _height];
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                isCandidate[CellIndex(candidates[i])] = true;
+            }
+
+            Queue<Vector2Int> frontier = new Queue<Vector2Int>();
+            frontier.Enqueue(startCell);
+            visited[CellIndex(startCell)] = true;
             while (frontier.Count > 0)
             {
                 Vector2Int cell = frontier.Dequeue();
+                if (isCandidate[CellIndex(cell)])
+                {
+                    return cell; // волна дошла до этого кандидата раньше остальных
+                }
+
                 for (int dir = 0; dir < 4; dir++)
                 {
-                    int neighborX = cell.x + (dir == 0 ? 1 : dir == 1 ? -1 : 0);
-                    int neighborZ = cell.y + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
-                    Vector2Int neighbor = new Vector2Int(neighborX, neighborZ);
-                    if (!InBounds(neighbor) || visited[CellIndex(neighbor)])
+                    Vector2Int neighbor = Neighbor(cell, dir);
+                    if (!InBounds(neighbor) || visited[CellIndex(neighbor)] || !IsWalkable(neighbor))
                     {
                         continue;
                     }
 
                     visited[CellIndex(neighbor)] = true;
-                    if (IsWalkable(neighbor))
-                    {
-                        return FindPath(startWorld, CellToWorldCenter(neighbor));
-                    }
-
                     frontier.Enqueue(neighbor);
                 }
             }
 
             return null;
+        }
+
+        // Соседняя клетка по одному из четырёх направлений: 0 — +x, 1 — −x, 2 — +z, 3 — −z.
+        private static Vector2Int Neighbor(Vector2Int cell, int dir)
+        {
+            return new Vector2Int(
+                cell.x + (dir == 0 ? 1 : dir == 1 ? -1 : 0),
+                cell.y + (dir == 2 ? 1 : dir == 3 ? -1 : 0));
         }
 
         private int TotalCost(int cellIndex, int[] gScore, int endIndex)

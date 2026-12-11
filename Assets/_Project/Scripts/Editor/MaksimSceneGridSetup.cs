@@ -36,6 +36,10 @@ namespace Hackathon.Editor
         private const string AllySpawnGroup = "Точки союзников";
         private const string AllyStationGroup = "Станции союзников";
 
+        // конфиги типов юнитов, которые ставятся на точки армии
+        private const string EnemyConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyConfig.asset";
+        private const string AllyConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/AllyConfig.asset";
+
         // сколько колец клеток обходить, если маркёр стоит там, где сетка его не принимает
         private const int NearestCellSearchRadius = 4;
 
@@ -239,9 +243,12 @@ namespace Hackathon.Editor
             }
 
             Transform[] forbiddenZones = ReadMarkers(combatRoot, ForbiddenZoneGroup);
-            Transform[] enemySpawnPoints = ReadMarkers(combatRoot, EnemySpawnGroup);
-            Transform[] allySpawnPoints = ReadMarkers(combatRoot, AllySpawnGroup);
+            Transform[] enemySpawnMarkers = ReadMarkers(combatRoot, EnemySpawnGroup);
+            Transform[] allySpawnMarkers = ReadMarkers(combatRoot, AllySpawnGroup);
             Transform[] allyStationPoints = ReadMarkers(combatRoot, AllyStationGroup);
+
+            ArmyPoint[] enemySpawnPoints = EnsureArmyPoints(enemySpawnMarkers, EnemyConfigPath, report);
+            ArmyPoint[] allySpawnPoints = EnsureArmyPoints(allySpawnMarkers, AllyConfigPath, report);
 
             // временная сетка — та же, что GridBootstrapper создаёт в Play: на ней проверяем и резервируем клетки
             using (GridSystem grid = new GridSystem(LoadGridConfig(gridBootstrapper)))
@@ -253,17 +260,17 @@ namespace Hackathon.Editor
                     SnapForbiddenZone(marker, grid, deployment, report);
                 }
 
-                foreach (Transform marker in enemySpawnPoints)
+                foreach (Transform marker in enemySpawnMarkers)
                 {
-                    SnapPoint(marker, grid, grid.IsWalkable, "точка появления врага", report);
+                    SnapPoint(marker, grid, grid.IsWalkable, "точка армии врагов", report);
                 }
 
-                foreach (Transform marker in allySpawnPoints)
+                foreach (Transform marker in allySpawnMarkers)
                 {
-                    SnapPoint(marker, grid, grid.IsWalkable, "точка появления союзника", report);
+                    SnapPoint(marker, grid, grid.IsWalkable, "точка армии союзников", report);
                 }
 
-                // станции резервируются по очереди во временной сетке, чтобы две не выбрали одну клетку
+                // станции резервируются по очереди во временной сетке, чтобы две армии не выбрали одну клетку
                 foreach (Transform marker in allyStationPoints)
                 {
                     SnapStation(marker, grid, report);
@@ -276,7 +283,45 @@ namespace Hackathon.Editor
             SetArray(combat, "_allySpawnPoints", allySpawnPoints);
             SetArray(combat, "_allyStationPoints", allyStationPoints);
             Selection.activeGameObject = combatRoot;
-            report.Add("CombatBootstrapper привязан к GridBootstrapper; массивы маркёров заполнены по папкам сцены.");
+            report.Add("CombatBootstrapper привязан к GridBootstrapper; массивы маркёров и точек армии заполнены по папкам сцены.");
+        }
+
+        // На маркёрах появления ставится ArmyPoint — точка армии. Тип юнитов берётся из конфига
+        // врага или союзника, число юнитов остаётся выставленным на точке (по умолчанию максимум).
+        private static ArmyPoint[] EnsureArmyPoints(Transform[] markers, string configPath, List<string> report)
+        {
+            CombatUnitConfig config = AssetDatabase.LoadAssetAtPath<CombatUnitConfig>(configPath);
+            if (config == null)
+            {
+                throw new InvalidOperationException($"Unit config '{configPath}' is missing.");
+            }
+
+            var points = new ArmyPoint[markers.Length];
+            int added = 0;
+            for (int i = 0; i < markers.Length; i++)
+            {
+                ArmyPoint point = markers[i].GetComponent<ArmyPoint>();
+                if (point == null)
+                {
+                    point = Undo.AddComponent<ArmyPoint>(markers[i].gameObject);
+                    added++;
+                }
+
+                if (point.UnitConfig == null)
+                {
+                    SetReference(point, "_unitConfig", config);
+                }
+
+                points[i] = point;
+            }
+
+            if (!string.IsNullOrWhiteSpace(config.UnitTag))
+            {
+                UnitTagSync.EnsureTagsExist(new[] { config.UnitTag }); // объект юнита получает этот Unity-тег
+            }
+
+            report.Add("Точки армии «" + config.name + "»: " + points.Length + " шт., компонент ArmyPoint добавлен на " + added + ".");
+            return points;
         }
 
         // маркёры — дочерние объекты папки под CombatBootstrapper, в порядке иерархии

@@ -8,6 +8,9 @@ namespace Hackathon.Combat
     [CreateAssetMenu(menuName = "Hackathon/Combat/Actions/Guard Station", fileName = "GuardStationAction")]
     public sealed class GuardStationActionSO : UnitActionSO
     {
+        // на станцию возвращаемся точно в точку: пока юнит не встал на неё, он идёт
+        private const float StationArrivalTolerance = 0.01f;
+
         public override void Execute(CombatUnit unit, float deltaTime)
         {
             // прежняя цель погибла — сбрасываем её и маршрут к ней
@@ -39,7 +42,7 @@ namespace Hackathon.Combat
         // Преследование выбранного врага (как в AttackNearestEnemyActionSO).
         private static void Pursue(CombatUnit unit, float deltaTime)
         {
-            if (!unit.PathRequested && !unit.RequestPath(unit.HuntTarget.Position))
+            if (!unit.PathRequested && !unit.RequestPath(unit.HuntTarget.Position, arriveExactly: false))
             {
                 return; // пути нет — юнит ждёт
             }
@@ -54,16 +57,15 @@ namespace Hackathon.Combat
             }
         }
 
-        // Врагов в радиусе нет — возвращаемся на свою точку-станцию.
+        // Врагов в радиусе нет — возвращаемся на свою станцию точно в точку.
         private static void ReturnToStation(CombatUnit unit, float deltaTime)
         {
+            // допуск мал: бой мог закончиться рядом со станцией, но юнит всё равно доходит до неё
             if (unit.Path.Count == 0 && !unit.PathRequested
-                && Vector3.Distance(unit.Position, unit.StationPoint) > unit.ContactDistance)
+                && Vector3.Distance(unit.Position, unit.StationPoint) > StationArrivalTolerance
+                && !unit.RequestPath(unit.StationPoint))
             {
-                if (!unit.RequestPath(unit.StationPoint))
-                {
-                    return; // пути нет — юнит ждёт
-                }
+                return; // пути нет — юнит ждёт
             }
 
             unit.MoveAlongPath(deltaTime);

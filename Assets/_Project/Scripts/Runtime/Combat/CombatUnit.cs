@@ -14,6 +14,9 @@ namespace Hackathon.Combat
         private readonly CombatSystem _system;
         private float _attackTimer;
 
+        // расстояние по XZ, меньше которого юнит считается уже стоящим в точке
+        private const float ArrivalTolerance = 0.001f;
+
         public UnitTeam Team { get; }
         public Vector3 Position { get; private set; }
         public float Health { get; private set; }
@@ -38,6 +41,12 @@ namespace Hackathon.Combat
         public float MaxHealth => _config.MaxHealth;
         public float ContactDistance => _config.ContactDistance;
         public float DetectionRadius => _config.DetectionRadius;
+
+        // Тип юнита из конфига — тот же тег стоит на его объекте в сцене.
+        public string Tag => _config.UnitTag;
+
+        // Смещение слота юнита внутри клетки (XZ): в нём он встаёт рядом с целью, которую нельзя занять.
+        public Vector3 FormationOffset { get; set; }
 
         public CombatUnit(CombatUnitConfig config, UnitTeam team, Vector3 spawnPosition, PathfindingGrid grid,
             CombatSystem system, UnitActionSO defaultAction, PointTarget pointTarget)
@@ -67,34 +76,9 @@ namespace Hackathon.Combat
                 throw new ArgumentNullException(nameof(pointTarget), "An enemy always needs a point to attack.");
             }
 
-            if (!DamageAmount.IsValid(config.MaxHealth))
+            if (!config.TryValidateStats(out string configError))
             {
-                throw new ArgumentOutOfRangeException(nameof(config), "MaxHealth must be positive and finite.");
-            }
-
-            if (config.Damage <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(config), "Damage must be positive.");
-            }
-
-            if (config.AttackInterval <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(config), "AttackInterval must be positive.");
-            }
-
-            if (config.MoveSpeed <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(config), "MoveSpeed must be positive.");
-            }
-
-            if (config.ContactDistance <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(config), "ContactDistance must be positive.");
-            }
-
-            if (config.DetectionRadius <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(config), "DetectionRadius must be positive.");
+                throw new ArgumentOutOfRangeException(nameof(config), configError);
             }
 
             _config = config;
@@ -233,8 +217,9 @@ namespace Hackathon.Combat
             return true;
         }
 
-        // Строит маршрут по сетке. false — пути нет (юнит ждёт).
-        public bool RequestPath(Vector3 destination)
+        // Строит маршрут по сетке до точки назначения. При arriveExactly последний шаг ведёт
+        // в саму точку, даже если она не в центре клетки (слот армии). false — пути нет (юнит ждёт).
+        public bool RequestPath(Vector3 destination, bool arriveExactly = true)
         {
             List<Vector3> path = _grid.FindPath(Position, destination);
             if (path == null)
@@ -244,10 +229,18 @@ namespace Hackathon.Combat
 
             Path.Clear();
             Path.AddRange(path);
+            if (arriveExactly)
+            {
+                AppendArrival(destination);
+            }
+
             PathRequested = true;
             return true;
         }
 
+        // Путь к свободной клетке вплотную к цели (ближайшей к юниту по маршруту) — так враги
+        // подходят к точке, которая сама стоит на запретных клетках (здание). В этой клетке
+        // юнит встаёт в свой слот (FormationOffset), а не в одну точку со всеми остальными.
         public bool RequestPathToAdjacent(Vector3 destination)
         {
             List<Vector3> path = _grid.FindPathToAdjacent(Position, destination);
@@ -258,8 +251,27 @@ namespace Hackathon.Combat
 
             Path.Clear();
             Path.AddRange(path);
+            Vector3 cellCenter = path.Count > 0
+                ? path[path.Count - 1]
+                : _grid.CellToWorldCenter(_grid.WorldToCell(Position));
+            bool standsOnGoal = _grid.IsWalkable(_grid.WorldToCell(destination));
+            AppendArrival(standsOnGoal ? cellCenter : cellCenter + FormationOffset);
             PathRequested = true;
             return true;
+        }
+
+        // Добавляет точку назначения последним шагом маршрута, если юнит к ней ещё не пришёл:
+        // маршрут проходит по центрам клеток, а место юнита может быть не в центре.
+        private void AppendArrival(Vector3 destination)
+        {
+            Vector3 last = Path.Count > 0 ? Path[Path.Count - 1] : Position;
+            if (Mathf.Abs(last.x - destination.x) <= ArrivalTolerance
+                && Mathf.Abs(last.z - destination.z) <= ArrivalTolerance)
+            {
+                return;
+            }
+
+            Path.Add(new Vector3(destination.x, Position.y, destination.z));
         }
 
         public void InvalidatePath()

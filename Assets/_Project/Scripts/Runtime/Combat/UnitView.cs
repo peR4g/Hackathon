@@ -13,9 +13,11 @@ namespace Hackathon.Combat
 
         public CombatUnit Unit => _unit;
 
-        public void Bind(CombatUnit unit)
+        // Привязывает вьюху к юниту. viewScale — размер юнита из конфига (CombatUnitConfig.ViewScale).
+        public void Bind(CombatUnit unit, float viewScale)
         {
             _unit = unit;
+            transform.localScale = Vector3.one * viewScale;
             _lastSyncedPosition = transform.position;
             CreateLabel();
             Sync();
@@ -42,7 +44,7 @@ namespace Hackathon.Combat
             if (_label != null)
             {
                 _label.text = (_unit.Team == UnitTeam.Enemy ? "Враг " : "Союзник ")
-                    + _unit.Health.ToString("0") + " HP";
+                    + _unit.Tag + " " + _unit.Health.ToString("0") + " HP";
             }
         }
 

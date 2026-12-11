@@ -128,6 +128,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 5167935}
+  - component: {fileID: 5167936}
   m_Layer: 0
   m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0432\u0440\u0430\u0433\u0430 2"
   m_TagString: Untagged
@@ -150,6 +151,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1407005955}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5167936
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5167934}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+  _unitCount: 5
 --- !u!1 &142172944
 GameObject:
   m_ObjectHideFlags: 0
@@ -272,6 +287,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 149263085}
+  - component: {fileID: 149263086}
   m_Layer: 0
   m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0432\u0440\u0430\u0433\u0430 3"
   m_TagString: Untagged
@@ -294,6 +310,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1407005955}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &149263086
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 149263084}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+  _unitCount: 5
 --- !u!1 &186776749
 GameObject:
   m_ObjectHideFlags: 0
@@ -780,8 +810,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 14827cbcc1a6d7b4dbb1083adc5b6be6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatBootstrapper
-  _enemyConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
-  _allyConfig: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
   _enemyAction: {fileID: 11400000, guid: 8874bf0ca75c69144b32b964bcb8a398, type: 2}
   _allyAction: {fileID: 11400000, guid: 480d94993584a5b4f8541b5e49def86a, type: 2}
   _unitDiedEvent: {fileID: 11400000, guid: 602a9b26840232a448a80b9df945af2c, type: 2}
@@ -793,13 +821,13 @@ MonoBehaviour:
   - {fileID: 348938087}
   - {fileID: 905491687}
   _enemySpawnPoints:
-  - {fileID: 1773660158}
-  - {fileID: 5167935}
-  - {fileID: 149263085}
+  - {fileID: 1773660159}
+  - {fileID: 5167936}
+  - {fileID: 149263086}
   _allySpawnPoints:
-  - {fileID: 1375149287}
-  - {fileID: 2126435254}
-  - {fileID: 1464960588}
+  - {fileID: 1375149288}
+  - {fileID: 2126435255}
+  - {fileID: 1464960589}
   _allyStationPoints:
   - {fileID: 316126755}
   - {fileID: 1582227742}
@@ -946,6 +974,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1375149287}
+  - component: {fileID: 1375149288}
   m_Layer: 0
   m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0441\u043E\u044E\u0437\u043D\u0438\u043A\u0430 1"
   m_TagString: Untagged
@@ -968,6 +997,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 313656146}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1375149288
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1375149286}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
+  _unitCount: 5
 --- !u!1 &1407005954
 GameObject:
   m_ObjectHideFlags: 0
@@ -1011,6 +1054,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1464960588}
+  - component: {fileID: 1464960589}
   m_Layer: 0
   m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0441\u043E\u044E\u0437\u043D\u0438\u043A\u0430 3"
   m_TagString: Untagged
@@ -1033,6 +1077,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 313656146}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1464960589
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1464960587}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
+  _unitCount: 5
 --- !u!1 &1527525321
 GameObject:
   m_ObjectHideFlags: 0
@@ -1264,6 +1322,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1773660158}
+  - component: {fileID: 1773660159}
   m_Layer: 0
   m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0432\u0440\u0430\u0433\u0430 1"
   m_TagString: Untagged
@@ -1286,6 +1345,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1407005955}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1773660159
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1773660157}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+  _unitCount: 5
 --- !u!1 &2016137181
 GameObject:
   m_ObjectHideFlags: 0
@@ -1479,6 +1552,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2126435254}
+  - component: {fileID: 2126435255}
   m_Layer: 0
   m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0441\u043E\u044E\u0437\u043D\u0438\u043A\u0430 2"
   m_TagString: Untagged
@@ -1501,6 +1575,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 313656146}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2126435255
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2126435253}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
+  _unitCount: 5
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

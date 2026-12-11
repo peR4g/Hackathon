@@ -20,20 +20,22 @@ namespace Hackathon.Editor
             SerializedProperty enemies = so.FindProperty("_enemySpawnPoints");
             for (int i = 0; i < enemies.arraySize; i++)
             {
-                Transform marker = enemies.GetArrayElementAtIndex(i).objectReferenceValue as Transform;
-                if (marker != null)
+                var armyPoint = enemies.GetArrayElementAtIndex(i).objectReferenceValue as Hackathon.Combat.ArmyPoint;
+                if (armyPoint != null)
                 {
-                    Handles.Label(marker.position + Vector3.up * 0.9f, "Враг " + (i + 1));
+                    Handles.Label(armyPoint.transform.position + Vector3.up * 0.9f,
+                        "Враг " + (i + 1) + " ×" + armyPoint.UnitCount);
                 }
             }
 
             SerializedProperty allies = so.FindProperty("_allySpawnPoints");
             for (int i = 0; i < allies.arraySize; i++)
             {
-                Transform marker = allies.GetArrayElementAtIndex(i).objectReferenceValue as Transform;
-                if (marker != null)
+                var armyPoint = allies.GetArrayElementAtIndex(i).objectReferenceValue as Hackathon.Combat.ArmyPoint;
+                if (armyPoint != null)
                 {
-                    Handles.Label(marker.position + Vector3.up * 0.9f, "Союзник " + (i + 1));
+                    Handles.Label(armyPoint.transform.position + Vector3.up * 0.9f,
+                        "Союзник " + (i + 1) + " ×" + armyPoint.UnitCount);
                 }
             }
 

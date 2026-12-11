@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Расстановка боёвки на реальной сетке карты (GridSystem): запретные зоны и точки сбора союзников.
+    // Расстановка боёвки на реальной сетке карты (GridSystem): запретные зоны и точки сбора армий.
     // Чистый C#: CombatBootstrapper передаёт сюда маркёры сцены, а проверки и занятия клеток
     // живут здесь и покрыты тестами. Саму сетку создаёт GridBootstrapper.
     public sealed class CombatDeployment : IDisposable
@@ -15,7 +15,9 @@ namespace Hackathon.Combat
         private const float CellTolerance = 0.001f;
 
         private readonly GridSystem _grid;
-        private readonly Dictionary<CombatUnit, Vector2Int> _stationCells = new Dictionary<CombatUnit, Vector2Int>();
+        private readonly Dictionary<CombatUnit, int> _unitStations = new Dictionary<CombatUnit, int>();
+        private readonly Dictionary<int, Vector2Int> _stationCells = new Dictionary<int, Vector2Int>();
+        private readonly Dictionary<Vector2Int, int> _unitsPerCell = new Dictionary<Vector2Int, int>();
 
         public CombatDeployment(GridSystem grid)
         {
@@ -106,7 +108,7 @@ namespace Hackathon.Combat
             return _grid.IsWalkable(cell);
         }
 
-        // ---------- Точки сбора (станции) союзников ----------
+        // ---------- Точки сбора (станции) армий союзников ----------
 
         // Станцию можно поставить только там, где сетка разрешает юнитов (внутренняя зона и коридор).
         public bool CanPlaceStation(Vector2Int cell)
@@ -114,44 +116,84 @@ namespace Hackathon.Combat
             return _grid.CanPlaceUnitAt(cell);
         }
 
-        // Занимает клетку станции за юнитом (CellOccupantType.Unit) на всё время его жизни:
-        // строить на ней нельзя, проходить через неё можно.
-        // false — клетка не подходит, уже занята или у юнита уже есть станция.
-        public bool TryReserveStation(CombatUnit unit, Vector2Int cell)
+        // Занимает клетку станции за армией (CellOccupantType.Unit), пока на ней стоит хотя бы один её юнит:
+        // строить на ней нельзя, проходить через неё можно. Юниты одной армии (stationIndex) делят одну клетку.
+        // false — у юнита уже есть станция, клетка занята другой армией или не подходит для юнитов.
+        public bool TryReserveStation(int stationIndex, CombatUnit unit, Vector2Int cell)
         {
+            if (stationIndex < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(stationIndex));
+            }
+
             if (unit == null)
             {
                 throw new ArgumentNullException(nameof(unit));
             }
 
-            if (_stationCells.ContainsKey(unit) || !CanPlaceStation(cell) || !_grid.TryOccupy(cell, CellOccupantType.Unit))
+            if (_unitStations.ContainsKey(unit))
             {
                 return false;
             }
 
-            _stationCells.Add(unit, cell);
+            if (_stationCells.TryGetValue(stationIndex, out Vector2Int armyCell))
+            {
+                // армия уже стоит на клетке — новый юнит только присоединяется к ней
+                if (armyCell != cell)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                if (_unitsPerCell.ContainsKey(cell) || !CanPlaceStation(cell) || !_grid.TryOccupy(cell, CellOccupantType.Unit))
+                {
+                    return false;
+                }
+
+                _stationCells.Add(stationIndex, cell);
+                _unitsPerCell.Add(cell, 0);
+            }
+
+            _unitsPerCell[cell]++;
+            _unitStations.Add(unit, stationIndex);
             return true;
         }
 
-        // Освобождает клетку станции юнита (после его смерти). Станции не было — ничего не делает.
+        // Освобождает место юнита (после его смерти); клетка станции освобождается, когда на ней
+        // не осталось ни одного юнита армии. Станции не было — ничего не делает.
         public void ReleaseStation(CombatUnit unit)
         {
-            if (unit != null && _stationCells.TryGetValue(unit, out Vector2Int cell))
+            if (unit == null || !_unitStations.TryGetValue(unit, out int stationIndex))
             {
-                _stationCells.Remove(unit);
-                _grid.TryRelease(cell);
+                return;
             }
+
+            _unitStations.Remove(unit);
+            Vector2Int cell = _stationCells[stationIndex];
+            int remaining = _unitsPerCell[cell] - 1;
+            if (remaining > 0)
+            {
+                _unitsPerCell[cell] = remaining;
+                return;
+            }
+
+            _unitsPerCell.Remove(cell);
+            _stationCells.Remove(stationIndex);
+            _grid.TryRelease(cell);
         }
 
-        // Освобождает все занятые станции.
+        // Освобождает все занятые клетки станций.
         public void Dispose()
         {
-            foreach (Vector2Int cell in _stationCells.Values)
+            foreach (Vector2Int cell in _unitsPerCell.Keys)
             {
                 _grid.TryRelease(cell);
             }
 
+            _unitsPerCell.Clear();
             _stationCells.Clear();
+            _unitStations.Clear();
         }
 
         private static bool IsNonFinite(Vector3 value)

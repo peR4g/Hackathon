@@ -15,8 +15,8 @@ namespace Hackathon.Combat
                 return;
             }
 
-            // враг всегда идёт прямо в точку; если она оказалась внутри стены —
-            // идёт к ближайшей свободной клетке рядом с ней
+            // враг всегда идёт прямо в точку; если она стоит на запретных клетках (здание) —
+            // к свободной клетке рядом с ней, ближайшей к нему по маршруту
             if (!unit.PathRequested && !unit.RequestPath(point.Position)
                 && !unit.RequestPathToAdjacent(point.Position))
             {

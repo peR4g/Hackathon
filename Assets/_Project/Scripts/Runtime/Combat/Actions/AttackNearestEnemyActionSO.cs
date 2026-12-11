@@ -19,7 +19,8 @@ namespace Hackathon.Combat
                 }
             }
 
-            if (!unit.PathRequested && !unit.RequestPath(unit.HuntTarget.Position))
+            // без точного последнего шага: союзники, не вступившие в бой, ждут у клетки врага, а не лезут на него
+            if (!unit.PathRequested && !unit.RequestPath(unit.HuntTarget.Position, arriveExactly: false))
             {
                 return; // пути нет — юнит ждёт
             }

@@ -101,6 +101,59 @@ namespace Hackathon.Tests.EditMode
             Assert.That(distanceToTarget, Is.EqualTo(1), "The path ends on a cell adjacent to the occupied target.");
         }
 
+        [TestCase(0, 3, 1, 3, TestName = "FindPathToAdjacent_BuildingTarget_FromWest_EndsOnWestSide")]
+        [TestCase(6, 3, 5, 3, TestName = "FindPathToAdjacent_BuildingTarget_FromEast_EndsOnEastSide")]
+        [TestCase(3, 0, 3, 1, TestName = "FindPathToAdjacent_BuildingTarget_FromSouth_EndsOnSouthSide")]
+        [TestCase(3, 6, 3, 5, TestName = "FindPathToAdjacent_BuildingTarget_FromNorth_EndsOnNorthSide")]
+        public void FindPathToAdjacent_BuildingTarget_EndsOnTheUnitSide(int startX, int startZ, int endX, int endZ)
+        {
+            PathfindingGrid grid = CreateGrid(7, out FakeWalkabilityGrid cells);
+            BlockSquare(cells, xFrom: 2, zFrom: 2, size: 3); // здание 3×3 в центре
+
+            List<Vector3> path = grid.FindPathToAdjacent(CellCenter(startX, startZ), CellCenter(3, 3));
+
+            Assert.That(path, Is.Not.Null);
+            Assert.That(grid.WorldToCell(path[path.Count - 1]), Is.EqualTo(new Vector2Int(endX, endZ)),
+                "The unit approaches the building from its own side instead of walking around to the far one.");
+        }
+
+        [Test]
+        public void FindPathToAdjacent_NearestSideWalledOff_RoutesToAReachableCell()
+        {
+            PathfindingGrid grid = CreateGrid(7, out FakeWalkabilityGrid cells);
+            BlockSquare(cells, xFrom: 2, zFrom: 2, size: 3);
+            BlockColumn(cells, x: 1, zFrom: 2, zTo: 4); // стена вплотную к западной стороне здания
+
+            List<Vector3> path = grid.FindPathToAdjacent(new Vector3(0.5f, 0f, 3.5f), new Vector3(3.5f, 0f, 3.5f));
+
+            Assert.That(path, Is.Not.Null);
+            Vector2Int lastCell = grid.WorldToCell(path[path.Count - 1]);
+            Assert.That(grid.IsWalkable(lastCell), Is.True);
+            Assert.That(lastCell, Is.EqualTo(new Vector2Int(3, 5)),
+                "The walled-off west side is skipped: the unit goes around to a cell next to the building it can reach.");
+        }
+
+        [Test]
+        public void FindPathToAdjacent_WhenNoCellNearTargetIsReachable_ReturnsNull()
+        {
+            PathfindingGrid grid = CreateGrid(7, out FakeWalkabilityGrid cells);
+            BlockAroundCell(cells, 3, 3); // юнит замурован в клетке (3,3)
+            cells.SetWalkable(new Vector2Int(6, 6), false); // цель — здание в дальнем углу
+
+            List<Vector3> path = grid.FindPathToAdjacent(new Vector3(3.5f, 0f, 3.5f), new Vector3(6.5f, 0f, 6.5f));
+
+            Assert.That(path, Is.Null, "The unit cannot leave its enclosure, so no cell next to the target is reachable.");
+        }
+
+        [Test]
+        public void FindPathToAdjacent_StartOutsideGrid_ReturnsNull()
+        {
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(2, 2), false);
+
+            Assert.That(grid.FindPathToAdjacent(new Vector3(-0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 2.5f)), Is.Null);
+        }
+
         [Test]
         public void SegmentBlocked_ClearSegment_ReturnsFalse()
         {
@@ -175,6 +228,34 @@ namespace Hackathon.Tests.EditMode
             {
                 cells.SetWalkable(new Vector2Int(x, z), false);
             }
+        }
+
+        private static void BlockSquare(FakeWalkabilityGrid cells, int xFrom, int zFrom, int size)
+        {
+            for (int x = xFrom; x < xFrom + size; x++)
+            {
+                BlockColumn(cells, x, zFrom, zFrom + size - 1);
+            }
+        }
+
+        // стена вокруг одной клетки: блокируются все 8 соседних
+        private static void BlockAroundCell(FakeWalkabilityGrid cells, int x, int z)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (dx != 0 || dz != 0)
+                    {
+                        cells.SetWalkable(new Vector2Int(x + dx, z + dz), false);
+                    }
+                }
+            }
+        }
+
+        private static Vector3 CellCenter(int x, int z)
+        {
+            return new Vector3(x + 0.5f, 0f, z + 0.5f);
         }
     }
 }
