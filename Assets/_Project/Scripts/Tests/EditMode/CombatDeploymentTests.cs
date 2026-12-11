@@ -240,6 +240,89 @@ namespace Hackathon.Tests.EditMode
             Assert.That(path[2], Is.EqualTo(grid.CellToWorldCenter(InnerWallCell)));
         }
 
+        // ---------- Ворота ----------
+
+        [Test]
+        public void TryPlaceGate_OccupiesItsCells()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+
+            Assert.That(deployment.TryPlaceGate(new RectInt(5, 5, 2, 1), 200f, out Gate gate), Is.True);
+
+            Assert.That(deployment.Gates, Is.EqualTo(new[] { gate }));
+            Assert.That(gate.Health, Is.EqualTo(200f));
+            Assert.That(grid.IsWalkable(InnerZoneCell), Is.False, "An intact gate blocks its cell.");
+            Assert.That(grid.IsWalkable(new Vector2Int(6, 5)), Is.False, "A gate blocks every cell it covers.");
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.False, "Nothing can be built on a gate.");
+            Assert.That(grid.CanPlaceUnitAt(InnerZoneCell), Is.False, "No army can gather on a gate.");
+            Assert.That(grid.TryGetCell(InnerZoneCell, out GridCell cell), Is.True);
+            Assert.That(cell.Occupant, Is.EqualTo(CellOccupantType.InnerWall), "A gate is held as part of the wall.");
+        }
+
+        [Test]
+        public void TryPlaceGate_OverOccupiedCell_ReturnsFalseAndOccupiesNothing()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.PlaceObstacles(new RectInt(6, 5, 1, 1)); // стена во второй клетке будущих ворот
+
+            Assert.That(deployment.TryPlaceGate(new RectInt(5, 5, 2, 1), 200f, out Gate gate), Is.False,
+                "A gate may not overlap a wall, a building or another gate.");
+            Assert.That(gate, Is.Null);
+            Assert.That(deployment.Gates, Is.Empty);
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.True, "The free half of the rejected gate stays free.");
+        }
+
+        [Test]
+        public void TryPlaceGate_OutsideMap_ReturnsFalse()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryPlaceGate(new RectInt(-1, 5, 2, 1), 200f, out _), Is.False);
+        }
+
+        [Test]
+        public void TryPlaceGate_InvalidHealth_ThrowsAndOccupiesNothing()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => deployment.TryPlaceGate(new RectInt(5, 5, 1, 1), float.NaN, out _));
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.True);
+        }
+
+        [Test]
+        public void BreachedGate_ReleasesItsCells()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.TryPlaceGate(new RectInt(5, 5, 2, 1), 50f, out Gate gate);
+
+            Assert.That(gate.TakeDamage(50f), Is.True);
+
+            Assert.That(gate.IsBreached, Is.True);
+            Assert.That(grid.IsWalkable(InnerZoneCell), Is.True, "A breached gate lets every army through.");
+            Assert.That(grid.IsWalkable(new Vector2Int(6, 5)), Is.True);
+            Assert.That(grid.CanBuildAt(InnerZoneCell), Is.True, "The cells of a breached gate are ordinary free cells.");
+        }
+
+        [Test]
+        public void Dispose_ReleasesGatesThatAreStillIntact()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.TryPlaceGate(new RectInt(5, 5, 1, 1), 50f, out Gate breached);
+            deployment.TryPlaceGate(new RectInt(7, 7, 1, 1), 50f, out _);
+            breached.TakeDamage(50f);
+
+            deployment.Dispose();
+            _disposables.Remove(deployment);
+
+            Assert.That(grid.IsWalkable(AnotherInnerZoneCell), Is.True, "An intact gate gives its cell back on dispose.");
+            Assert.That(grid.IsWalkable(InnerZoneCell), Is.True);
+        }
+
         // ---------- Точки на сетке ----------
 
         [Test]

@@ -60,6 +60,16 @@ namespace Hackathon.Editor
                 }
             }
 
+            SerializedProperty gates = so.FindProperty("_gateMarkers");
+            for (int i = 0; i < gates.arraySize; i++)
+            {
+                Transform marker = gates.GetArrayElementAtIndex(i).objectReferenceValue as Transform;
+                if (marker != null)
+                {
+                    Handles.Label(marker.position + Vector3.up * 1.4f, "Ворота " + (i + 1));
+                }
+            }
+
             SerializedProperty point = so.FindProperty("_targetPointPosition");
             Handles.Label(point.vector3Value + Vector3.up * 0.7f, "Точка атаки врагов");
         }

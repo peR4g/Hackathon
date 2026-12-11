@@ -85,6 +85,13 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Gate_FulfillsDamageableContract()
+        {
+            DamageableContract.AssertCoreContract(
+                () => new Gate(new FakeWalkabilityGrid(4, 4), new RectInt(1, 1, 1, 1), MaxHp), MaxHp);
+        }
+
+        [Test]
         public void PointTarget_Constructor_RejectsNaNAndInfinityMaxHealth()
         {
             float[] invalidMaxHealths = { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity };
@@ -154,6 +161,27 @@ namespace Hackathon.Tests.EditMode
             Assert.That(point.IsDestroyed, Is.True, "The contract and the point agree on destruction.");
             Assert.That(damageable.IsAlive, Is.False);
             Assert.That(point.Health, Is.Zero);
+        }
+
+        [Test]
+        public void Gate_BreachedThroughContract_RaisesBreachedOnce()
+        {
+            Gate gate = new Gate(new FakeWalkabilityGrid(4, 4), new RectInt(1, 1, 1, 1), MaxHp);
+            IDamageable damageable = gate;
+            int breachedCount = 0;
+            gate.Breached += _ => breachedCount++;
+
+            Assert.That(damageable.TakeDamage(2.5f), Is.True);
+            Assert.That(gate.Health, Is.EqualTo(97.5f),
+                "Damage applied through the contract reaches the gate's own health.");
+            Assert.That(gate.IsBreached, Is.False);
+
+            Assert.That(damageable.TakeDamage(MaxHp), Is.True);
+
+            Assert.That(gate.IsBreached, Is.True, "The contract and the gate agree on breaching.");
+            Assert.That(damageable.IsAlive, Is.False);
+            Assert.That(gate.Health, Is.Zero);
+            Assert.That(breachedCount, Is.EqualTo(1), "The gate reports its own breach: that is what frees its cells.");
         }
 
         // ---------- Fractional damage in a real fight ----------

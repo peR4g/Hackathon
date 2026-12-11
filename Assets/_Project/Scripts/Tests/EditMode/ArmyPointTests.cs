@@ -103,6 +103,7 @@ namespace Hackathon.Tests.EditMode
         [TestCase("_attackInterval")]
         [TestCase("_contactDistance")]
         [TestCase("_detectionRadius")]
+        [TestCase("_attackRadius")]
         [TestCase("_viewScale")]
         public void Config_NonFiniteStat_IsRejected(string propertyName)
         {
@@ -121,6 +122,16 @@ namespace Hackathon.Tests.EditMode
 
             Assert.That(config.TryValidateStats(out string error), Is.False);
             Assert.That(error, Does.Contain(nameof(CombatUnitConfig.ViewScale)));
+        }
+
+        [Test]
+        public void Config_NonPositiveAttackRadius_IsRejected()
+        {
+            CombatUnitConfig config = CreateConfig(tag: "TestUnit");
+            SetProperty(config, "_attackRadius", 0f);
+
+            Assert.That(config.TryValidateStats(out string error), Is.False);
+            Assert.That(error, Does.Contain(nameof(CombatUnitConfig.AttackRadius)));
         }
 
         [Test]

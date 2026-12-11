@@ -41,12 +41,16 @@ namespace Hackathon.Combat
         public float MaxHealth => _config.MaxHealth;
         public float ContactDistance => _config.ContactDistance;
         public float DetectionRadius => _config.DetectionRadius;
+        public float AttackRadius => _config.AttackRadius;
 
         // Тип юнита из конфига — тот же тег стоит на его объекте в сцене.
         public string Tag => _config.UnitTag;
 
         // Смещение слота юнита внутри клетки (XZ): в нём он встаёт рядом с целью, которую нельзя занять.
         public Vector3 FormationOffset { get; set; }
+
+        // Целые ворота на маршруте, которые враг сейчас ломает (null — таких нет; у союзников всегда null).
+        public Gate GateTarget { get; set; }
 
         public CombatUnit(CombatUnitConfig config, UnitTeam team, Vector3 spawnPosition, PathfindingGrid grid,
             CombatSystem system, UnitActionSO defaultAction, PointTarget pointTarget)
@@ -221,7 +225,7 @@ namespace Hackathon.Combat
         // в саму точку, даже если она не в центре клетки (слот армии). false — пути нет (юнит ждёт).
         public bool RequestPath(Vector3 destination, bool arriveExactly = true)
         {
-            List<Vector3> path = _grid.FindPath(Position, destination);
+            List<Vector3> path = _grid.FindPath(Position, destination, Team);
             if (path == null)
             {
                 return false;
@@ -235,6 +239,7 @@ namespace Hackathon.Combat
             }
 
             PathRequested = true;
+            GateTarget = FindGateOnPath();
             return true;
         }
 
@@ -243,7 +248,7 @@ namespace Hackathon.Combat
         // юнит встаёт в свой слот (FormationOffset), а не в одну точку со всеми остальными.
         public bool RequestPathToAdjacent(Vector3 destination)
         {
-            List<Vector3> path = _grid.FindPathToAdjacent(Position, destination);
+            List<Vector3> path = _grid.FindPathToAdjacent(Position, destination, Team);
             if (path == null)
             {
                 return false;
@@ -257,7 +262,14 @@ namespace Hackathon.Combat
             bool standsOnGoal = _grid.IsWalkable(_grid.WorldToCell(destination));
             AppendArrival(standsOnGoal ? cellCenter : cellCenter + FormationOffset);
             PathRequested = true;
+            GateTarget = FindGateOnPath();
             return true;
+        }
+
+        // Первые целые ворота на построенном маршруте — их враг ломает, прежде чем идти дальше.
+        private Gate FindGateOnPath()
+        {
+            return Team == UnitTeam.Enemy ? _grid.FindIntactGateOnPath(Position, Path) : null;
         }
 
         // Добавляет точку назначения последним шагом маршрута, если юнит к ней ещё не пришёл:
@@ -278,6 +290,7 @@ namespace Hackathon.Combat
         {
             Path.Clear();
             PathRequested = false;
+            GateTarget = null;
         }
 
         // Движение по маршруту со своей скоростью.
@@ -289,11 +302,20 @@ namespace Hackathon.Combat
                 Vector3 waypoint = Path[0];
                 waypoint.y = Position.y;
 
-                // динамический путь: если прямой отрезок упёрся в запретную зону —
-                // сбрасываем маршрут, на следующем тике действие построит новый
-                if (_grid.SegmentBlocked(Position, waypoint))
+                // прямой отрезок упёрся в препятствие: в целые ворота — запоминаем их
+                // (действие врага их сломает), в запретную зону — сбрасываем маршрут,
+                // на следующем тике действие построит новый
+                if (_grid.SegmentBlocked(Position, waypoint, Team, out Gate gate))
                 {
-                    InvalidatePath();
+                    if (gate != null)
+                    {
+                        GateTarget = gate;
+                    }
+                    else
+                    {
+                        InvalidatePath();
+                    }
+
                     return;
                 }
 

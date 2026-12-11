@@ -14,9 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
   _unitTag: Enemy
   _viewScale: 0.38
-  _maxHealth: 10
+  _maxHealth: 60
   _damage: 5
   _attackInterval: 1
   _moveSpeed: 2
   _contactDistance: 1.25
   _detectionRadius: 6
+  _attackRadius: 2

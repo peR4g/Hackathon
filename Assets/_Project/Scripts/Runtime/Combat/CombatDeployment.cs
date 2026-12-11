@@ -15,6 +15,7 @@ namespace Hackathon.Combat
         private const float CellTolerance = 0.001f;
 
         private readonly GridSystem _grid;
+        private readonly List<Gate> _gates = new List<Gate>();
         private readonly Dictionary<CombatUnit, int> _unitStations = new Dictionary<CombatUnit, int>();
         private readonly Dictionary<int, Vector2Int> _stationCells = new Dictionary<int, Vector2Int>();
         private readonly Dictionary<Vector2Int, int> _unitsPerCell = new Dictionary<Vector2Int, int>();
@@ -23,6 +24,9 @@ namespace Hackathon.Combat
         {
             _grid = grid ?? throw new ArgumentNullException(nameof(grid));
         }
+
+        // Ворота, поставленные на карту, в порядке постановки.
+        public IReadOnlyList<Gate> Gates => _gates;
 
         // ---------- Запретные зоны ----------
 
@@ -83,6 +87,68 @@ namespace Hackathon.Combat
             }
 
             return placed;
+        }
+
+        // ---------- Ворота ----------
+
+        // Ставит ворота на свободные клетки. Клетки занимаются как часть стены (CellOccupantType.InnerWall):
+        // это единственный освобождаемый блокирующий тип сетки, поэтому разрушенные ворота сами
+        // открывают проход. Строить и ставить станции на воротах нельзя, для поиска пути их учитывает
+        // PathfindingGrid (RegisterGate). false — хотя бы одна клетка занята или за краем карты;
+        // в этом случае не занимается ничего.
+        public bool TryPlaceGate(RectInt cells, float maxHealth, out Gate gate)
+        {
+            if (!AreCellsFree(cells))
+            {
+                gate = null;
+                return false;
+            }
+
+            Gate placed = new Gate(_grid, cells, maxHealth);
+            RectInt gateCells = placed.Cells;
+            for (int y = gateCells.yMin; y < gateCells.yMax; y++)
+            {
+                for (int x = gateCells.xMin; x < gateCells.xMax; x++)
+                {
+                    _grid.TryOccupy(new Vector2Int(x, y), CellOccupantType.InnerWall);
+                }
+            }
+
+            placed.Breached += ReleaseGate;
+            _gates.Add(placed);
+            gate = placed;
+            return true;
+        }
+
+        // Все клетки прямоугольника в границах карты и свободны.
+        private bool AreCellsFree(RectInt cells)
+        {
+            for (int y = cells.yMin; y < cells.yMax; y++)
+            {
+                for (int x = cells.xMin; x < cells.xMax; x++)
+                {
+                    if (!_grid.TryGetCell(new Vector2Int(x, y), out GridCell value) || value.IsOccupied)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // Клетки ворот снова свободны — пройти может любая армия. Вызывается при разрушении ворот
+        // и при Dispose для тех, что уцелели.
+        private void ReleaseGate(Gate gate)
+        {
+            RectInt cells = gate.Cells;
+            for (int y = cells.yMin; y < cells.yMax; y++)
+            {
+                for (int x = cells.xMin; x < cells.xMax; x++)
+                {
+                    _grid.TryRelease(new Vector2Int(x, y));
+                }
+            }
         }
 
         // ---------- Точки на сетке ----------
@@ -183,7 +249,7 @@ namespace Hackathon.Combat
             _grid.TryRelease(cell);
         }
 
-        // Освобождает все занятые клетки станций.
+        // Освобождает все занятые клетки станций и ворот.
         public void Dispose()
         {
             foreach (Vector2Int cell in _unitsPerCell.Keys)
@@ -194,6 +260,18 @@ namespace Hackathon.Combat
             _unitsPerCell.Clear();
             _stationCells.Clear();
             _unitStations.Clear();
+
+            for (int i = _gates.Count - 1; i >= 0; i--)
+            {
+                Gate gate = _gates[i];
+                gate.Breached -= ReleaseGate;
+                if (!gate.IsBreached)
+                {
+                    ReleaseGate(gate); // разрушенные ворота свои клетки уже отдали
+                }
+            }
+
+            _gates.Clear();
         }
 
         private static bool IsNonFinite(Vector3 value)

@@ -668,6 +668,140 @@ namespace Hackathon.Tests.EditMode
             Assert.That(enemy.Position, Is.EqualTo(new Vector3(5.5f, 0f, 0.5f)), "The enemy finished at the point itself.");
         }
 
+        // ---------- Ворота на маршруте врага ----------
+
+        private const float GateHealth = 30f; // три удара врага по 10
+
+        // Сетка 10×10 со стеной-колонкой x = 4 и воротами в клетке (4,4) — прямо по курсу врага.
+        // Враг (урон 10, удар раз в секунду, скорость 2, радиус атаки 2 по умолчанию) стоит в клетке (0,4)
+        // западнее стены, главная точка (100 HP) — в клетке (8,4) восточнее.
+        // withFarGate — вторые ворота в клетке (4,0), в дальнем конце стены.
+        private CombatUnit SpawnEnemyBehindGate(out PathfindingGrid grid, out PointTarget point, out Gate gate,
+            out Gate farGate, bool withFarGate = false)
+        {
+            var cells = new FakeWalkabilityGrid(10, 10);
+            grid = new PathfindingGrid(cells);
+            BlockColumn(cells, x: 4, zFrom: 0, zTo: 9);
+            gate = new Gate(cells, new RectInt(4, 4, 1, 1), GateHealth);
+            grid.RegisterGate(gate);
+            farGate = withFarGate ? new Gate(cells, new RectInt(4, 0, 1, 1), GateHealth) : null;
+            if (farGate != null)
+            {
+                grid.RegisterGate(farGate);
+            }
+
+            CombatSystem system = CreateSystem();
+            point = new PointTarget(new Vector3(8.5f, 0f, 4.5f), 100f);
+            return system.Spawn(MakeConfig(50f, 10f, 1f), UnitTeam.Enemy, new Vector3(0.5f, 0f, 4.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+        }
+
+        [Test]
+        public void Enemy_BehindIntactGate_StopsInAttackRadius_BreaksIt_ThenDestroysThePoint()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out _, out PointTarget point, out Gate gate, out _);
+            float healthBeforeTick = gate.Health;
+            float furthestXWhileGateIntact = float.MinValue;
+
+            for (int tick = 0; tick < 60 && !point.IsDestroyed; tick++)
+            {
+                enemy.Tick(0.5f);
+
+                if (gate.IsBreached)
+                {
+                    break;
+                }
+
+                Assert.That(point.Health, Is.EqualTo(100f), "The enemy does not reach the point through an intact gate.");
+                Assert.That(enemy.Position.x, Is.LessThan(gate.Min.x), "The enemy never steps into an intact gate.");
+                if (gate.Health < healthBeforeTick)
+                {
+                    Assert.That(gate.DistanceTo(enemy.Position), Is.LessThanOrEqualTo(enemy.AttackRadius),
+                        "The enemy hits the gate only from inside its attack radius.");
+                }
+
+                furthestXWhileGateIntact = Mathf.Max(furthestXWhileGateIntact, enemy.Position.x);
+                healthBeforeTick = gate.Health;
+            }
+
+            Assert.That(gate.IsBreached, Is.True, "The gate on the route is broken.");
+            Assert.That(furthestXWhileGateIntact, Is.EqualTo(2.5f).Within(0.001f),
+                "The army stops where its attack radius reaches the gate, instead of walking right up to it.");
+
+            for (int tick = 0; tick < 40 && !point.IsDestroyed; tick++)
+            {
+                enemy.Tick(0.5f);
+            }
+
+            Assert.That(point.IsDestroyed, Is.True, "Once the gate is down the enemy goes on to the main point.");
+        }
+
+        [Test]
+        public void Enemy_DraggedIntoIntactGate_BreaksItInsteadOfSlippingThrough()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out _, out PointTarget point, out Gate gate, out _);
+            enemy.TeleportTo(new Vector3(4.5f, 0f, 4.5f)); // юнита перенесли внутрь целых ворот
+
+            for (int tick = 0; tick < 10 && !gate.IsBreached; tick++)
+            {
+                enemy.Tick(0.5f);
+            }
+
+            Assert.That(gate.IsBreached, Is.True);
+            Assert.That(point.Health, Is.EqualTo(100f), "The enemy did not slip through to the point.");
+            Assert.That(enemy.Position, Is.EqualTo(new Vector3(4.5f, 0f, 4.5f)), "The enemy stayed where it was put and hit the gate around it.");
+        }
+
+        [Test]
+        public void Enemy_AfterAnotherGateBreaks_ReplansToTheBrokenGate()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out PathfindingGrid grid, out _, out Gate straight, out Gate farGate, withFarGate: true);
+            enemy.Tick(0.5f);
+            Assert.That(enemy.GateTarget, Is.SameAs(straight), "Both gates are intact: the nearer one on the route is broken first.");
+
+            farGate.TakeDamage(farGate.MaxHealth); // чужая армия сломала дальние ворота
+            enemy.InvalidatePath(); // CombatBootstrapper перестраивает маршруты врагов, когда ворота падают
+            Assert.That(enemy.GateTarget, Is.Null);
+
+            enemy.Tick(0f);
+
+            Assert.That(enemy.GateTarget, Is.Null, "The new route leads through the broken gate: nothing is left to break.");
+            Assert.That(PathPassesThrough(grid, enemy.Path, new Vector2Int(4, 0)), Is.True,
+                "The broken gate is cheaper than breaking the intact one right in front.");
+        }
+
+        [Test]
+        public void Ally_CrossesIntactGateAsIfItWereOpen()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out PathfindingGrid grid, out _, out Gate gate, out _);
+            CombatUnit ally = enemy.System.Spawn(MakeConfig(50f, 5f, 1f), UnitTeam.Ally, new Vector3(0.5f, 0f, 4.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            Assert.That(ally.RequestPath(new Vector3(8.5f, 0f, 4.5f)), Is.True);
+            Assert.That(ally.GateTarget, Is.Null, "Gates are no business of allies.");
+
+            for (int tick = 0; tick < 8; tick++)
+            {
+                ally.MoveAlongPath(0.5f);
+            }
+
+            Assert.That(ally.Position, Is.EqualTo(new Vector3(8.5f, 0f, 4.5f)), "The ally walks through the intact gate.");
+            Assert.That(gate.Health, Is.EqualTo(GateHealth), "An ally never damages a gate.");
+        }
+
+        private static bool PathPassesThrough(PathfindingGrid grid, List<Vector3> path, Vector2Int cell)
+        {
+            foreach (Vector3 waypoint in path)
+            {
+                if (grid.WorldToCell(waypoint) == cell)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         [Test]
         public void PointTarget_DestroyedByTheKillingHit_RaisesDestroyedOnce()
         {

@@ -154,6 +154,188 @@ namespace Hackathon.Tests.EditMode
             Assert.That(grid.FindPathToAdjacent(new Vector3(-0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 2.5f)), Is.Null);
         }
 
+        // ---------- Ворота ----------
+        //
+        // Сетка 9×9 со стеной-колонкой x = 4. Клетка ворот в самой сетке занята (не проходима),
+        // как в игре; для поиска пути её открывает RegisterGate.
+
+        private const int WallX = 4;
+        private static readonly Vector2Int GateCell = new Vector2Int(WallX, 4);    // прямо по курсу
+        private static readonly Vector2Int FarGateCell = new Vector2Int(WallX, 0); // в дальнем конце стены
+
+        [Test]
+        public void FindPath_Enemy_WithoutGateBehindSolidWall_ReturnsNull()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+
+            Assert.That(grid.FindPath(CellCenter(0, 4), CellCenter(8, 4), UnitTeam.Enemy), Is.Null,
+                "A solid wall without gates leaves the enemy no route.");
+        }
+
+        [Test]
+        public void FindPath_Enemy_GoesThroughGateWhenItIsTheOnlyWay()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            Gate gate = PlaceGate(grid, cells, GateCell);
+
+            List<Vector3> path = grid.FindPath(CellCenter(0, 4), CellCenter(8, 4), UnitTeam.Enemy);
+
+            Assert.That(path, Is.Not.Null);
+            Assert.That(path[3], Is.EqualTo(CellCenter(GateCell)), "The only way through the wall is the gate.");
+            Assert.That(gate.IsBreached, Is.False, "Planning a route through a gate does not open it.");
+        }
+
+        [Test]
+        public void FindPath_Ally_PassesIntactGateLikeFreeGround()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            PlaceGate(grid, cells, GateCell);
+
+            List<Vector3> path = grid.FindPath(CellCenter(0, 4), CellCenter(8, 4), UnitTeam.Ally);
+
+            Assert.That(path, Has.Count.EqualTo(8), "For allies an intact gate costs the same as any other cell.");
+            Assert.That(path[3], Is.EqualTo(CellCenter(GateCell)));
+        }
+
+        [Test]
+        public void FindPath_Enemy_PrefersBrokenGateOverIntactOne()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            PlaceGate(grid, cells, GateCell);
+            Gate broken = PlaceGate(grid, cells, FarGateCell);
+            broken.TakeDamage(broken.MaxHealth);
+
+            List<Vector3> path = grid.FindPath(CellCenter(0, 4), CellCenter(8, 4), UnitTeam.Enemy);
+
+            Assert.That(PassesThrough(grid, path, FarGateCell), Is.True, "The broken gate is cheaper than breaking another.");
+            Assert.That(PassesThrough(grid, path, GateCell), Is.False);
+        }
+
+        [Test]
+        public void FindPath_Enemy_TwoIntactGates_TheNearerOnRouteWins()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            PlaceGate(grid, cells, GateCell);
+            PlaceGate(grid, cells, FarGateCell);
+
+            List<Vector3> path = grid.FindPath(CellCenter(0, 4), CellCenter(8, 4), UnitTeam.Enemy);
+
+            Assert.That(PassesThrough(grid, path, GateCell), Is.True, "With equal break costs the shorter route wins.");
+            Assert.That(PassesThrough(grid, path, FarGateCell), Is.False);
+        }
+
+        // прямой путь через ворота — 8 шагов + цена ломки; обход через открытый проход — 16 шагов
+        [TestCase(5, true, TestName = "FindPath_Enemy_BreaksGate_WhenDetourIsLongerThanBreakCost")]
+        [TestCase(12, false, TestName = "FindPath_Enemy_GoesAround_WhenDetourIsNotLongerThanBreakCost")]
+        public void FindPath_Enemy_WeighsDetourAgainstBreaking(int intactGateCost, bool goesThroughGate)
+        {
+            var cells = new FakeWalkabilityGrid(9, 9);
+            PathfindingGrid grid = new PathfindingGrid(cells, intactGateCost);
+            BlockColumn(cells, WallX, 0, 8);
+            PlaceGate(grid, cells, GateCell);
+            cells.SetWalkable(FarGateCell, true); // открытый проход в конце стены
+
+            List<Vector3> path = grid.FindPath(CellCenter(0, 4), CellCenter(8, 4), UnitTeam.Enemy);
+
+            Assert.That(PassesThrough(grid, path, GateCell), Is.EqualTo(goesThroughGate));
+            Assert.That(PassesThrough(grid, path, FarGateCell), Is.EqualTo(!goesThroughGate));
+        }
+
+        [Test]
+        public void SegmentBlocked_AllyIntactGate_LetsThrough()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            PlaceGate(grid, cells, GateCell);
+
+            Assert.That(grid.SegmentBlocked(CellCenter(3, 4), CellCenter(5, 4), UnitTeam.Ally), Is.False,
+                "An intact gate does not stop allies.");
+        }
+
+        [Test]
+        public void SegmentBlocked_EnemyIntactGate_BlocksAndReportsTheGate()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            Gate gate = PlaceGate(grid, cells, GateCell);
+
+            Assert.That(grid.SegmentBlocked(CellCenter(3, 4), CellCenter(5, 4), UnitTeam.Enemy, out Gate blocking), Is.True,
+                "An intact gate stops the enemy army.");
+            Assert.That(blocking, Is.SameAs(gate));
+        }
+
+        [Test]
+        public void SegmentBlocked_EnemyBreachedGate_LetsThrough()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            Gate gate = PlaceGate(grid, cells, GateCell);
+            gate.TakeDamage(gate.MaxHealth);
+
+            Assert.That(grid.SegmentBlocked(CellCenter(3, 4), CellCenter(5, 4), UnitTeam.Enemy), Is.False,
+                "A breached gate is an open passage for everyone.");
+        }
+
+        [Test]
+        public void FindIntactGateOnPath_ReturnsTheGateTheRouteLeadsThrough()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            Gate straight = PlaceGate(grid, cells, GateCell);
+            PlaceGate(grid, cells, FarGateCell);
+            Vector3 start = CellCenter(0, 4);
+
+            List<Vector3> route = grid.FindPath(start, CellCenter(8, 4), UnitTeam.Enemy);
+            Assert.That(grid.FindIntactGateOnPath(start, route), Is.SameAs(straight));
+
+            straight.TakeDamage(straight.MaxHealth);
+            route = grid.FindPath(start, CellCenter(8, 4), UnitTeam.Enemy);
+            Assert.That(grid.FindIntactGateOnPath(start, route), Is.Null, "A breached gate on the route is not reported.");
+        }
+
+        [Test]
+        public void FindIntactGateOnPath_StandingInsideIntactGate_ReturnsIt()
+        {
+            PathfindingGrid grid = CreateGrid(9, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, WallX, 0, 8);
+            Gate gate = PlaceGate(grid, cells, GateCell);
+
+            var ahead = new List<Vector3> { CellCenter(5, 4) };
+
+            Assert.That(grid.FindIntactGateOnPath(CellCenter(GateCell), ahead), Is.SameAs(gate),
+                "An enemy dragged into a gate must not slip through it.");
+        }
+
+        [Test]
+        public void Constructor_RejectsNonPositiveGateCost()
+        {
+            var cells = new FakeWalkabilityGrid(3, 3);
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => new PathfindingGrid(cells, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new PathfindingGrid(cells, -5));
+        }
+
+        [Test]
+        public void RegisterGate_NullGate_Throws()
+        {
+            PathfindingGrid grid = CreateGrid(5, out _);
+
+            Assert.Throws<ArgumentNullException>(() => grid.RegisterGate(null));
+        }
+
+        [Test]
+        public void FindIntactGateOnPath_NullPath_Throws()
+        {
+            PathfindingGrid grid = CreateGrid(5, out _);
+
+            Assert.Throws<ArgumentNullException>(() => grid.FindIntactGateOnPath(Vector3.zero, null));
+        }
+
         [Test]
         public void SegmentBlocked_ClearSegment_ReturnsFalse()
         {
@@ -256,6 +438,32 @@ namespace Hackathon.Tests.EditMode
         private static Vector3 CellCenter(int x, int z)
         {
             return new Vector3(x + 0.5f, 0f, z + 0.5f);
+        }
+
+        private static Vector3 CellCenter(Vector2Int cell)
+        {
+            return CellCenter(cell.x, cell.y);
+        }
+
+        // Ворота в занятой клетке стены: для поиска пути их открывает RegisterGate.
+        private static Gate PlaceGate(PathfindingGrid grid, FakeWalkabilityGrid cells, Vector2Int cell)
+        {
+            Gate gate = new Gate(cells, new RectInt(cell.x, cell.y, 1, 1), 100f);
+            grid.RegisterGate(gate);
+            return gate;
+        }
+
+        private static bool PassesThrough(PathfindingGrid grid, List<Vector3> path, Vector2Int cell)
+        {
+            foreach (Vector3 waypoint in path)
+            {
+                if (grid.WorldToCell(waypoint) == cell)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

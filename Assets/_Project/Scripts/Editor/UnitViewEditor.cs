@@ -36,13 +36,16 @@ namespace Hackathon.Editor
             EditorGUILayout.LabelField("Осталось идти", unit.Path.Count + " клеток");
             if (unit.Team == Hackathon.Combat.UnitTeam.Enemy)
             {
-                // у врага нет станции: его единственная цель — главная точка
+                // у врага нет станции: его единственная цель — главная точка, а ворота на пути он ломает
                 Hackathon.Combat.PointTarget goal = unit.PointTarget;
                 EditorGUILayout.LabelField("Цель", goal == null
                     ? "нет"
                     : goal.IsDestroyed
                         ? "главная точка (разрушена)"
                         : "главная точка " + goal.Position.ToString("F1") + ", прочность " + goal.Health.ToString("0"));
+                EditorGUILayout.LabelField("Ломает ворота", unit.GateTarget != null
+                    ? unit.GateTarget.MaxHealth.ToString("0") + " HP, осталось " + unit.GateTarget.Health.ToString("0")
+                    : "нет");
             }
             else
             {

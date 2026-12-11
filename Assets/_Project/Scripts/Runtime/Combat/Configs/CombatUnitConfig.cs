@@ -22,6 +22,7 @@ namespace Hackathon.Combat
         [SerializeField, Min(0.1f)] private float _moveSpeed = 2f;      // скорость движения
         [SerializeField, Min(0.1f)] private float _contactDistance = 1.25f; // с какого расстояния начинается бой
         [SerializeField, Min(0.1f)] private float _detectionRadius = 6f;    // радиус поиска врага (для союзных юнитов)
+        [SerializeField, Min(0.1f)] private float _attackRadius = 2f;      // с какого расстояния юнит бьёт по воротам
 
         public string UnitTag => _unitTag;
 
@@ -33,6 +34,7 @@ namespace Hackathon.Combat
         public float MoveSpeed => _moveSpeed;
         public float ContactDistance => _contactDistance;
         public float DetectionRadius => _detectionRadius;
+        public float AttackRadius => _attackRadius;
 
         // Проверка конфига целиком: характеристики, размер и тег. false — в error причина.
         public bool TryValidate(out string error)
@@ -88,6 +90,12 @@ namespace Hackathon.Combat
             if (!IsFinitePositive(_detectionRadius))
             {
                 error = $"{nameof(DetectionRadius)} must be a finite positive number (got {_detectionRadius}).";
+                return false;
+            }
+
+            if (!IsFinitePositive(_attackRadius))
+            {
+                error = $"{nameof(AttackRadius)} must be a finite positive number (got {_attackRadius}).";
                 return false;
             }
 

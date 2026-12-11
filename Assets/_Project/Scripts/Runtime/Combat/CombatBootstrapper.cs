@@ -8,12 +8,16 @@ namespace Hackathon.Combat
 {
     // Минимальный бустрап боевого модуля для личной тестовой сцены (сцена-локальный вход,
     // отдельный от GameBootstrapper — см. Docs/BOOTSTRAP_GUIDE.md).
-    // Берёт готовую сетку карты у GridBootstrapper, расставляет по ней запретные зоны и точки армии,
+    // Берёт готовую сетку карты у GridBootstrapper, расставляет по ней запретные зоны, ворота и точки армии,
     // строит точку атаки и юнитов, затем каждый кадр тикает систему боёв.
     public sealed class CombatBootstrapper : MonoBehaviour
     {
         // толщина таблички-плейсхолдера станции
         private const float StationPlateThickness = 0.02f;
+
+        // цвет ворот: деревянный куб в Play и рамка того же цвета в Scene
+        private static readonly Color GateTint = new Color(0.55f, 0.36f, 0.2f);
+        private static readonly Color GateGizmoColor = new Color(0.85f, 0.5f, 0.15f, 0.9f);
 
         [Header("Ассеты боёвки")]
         [Tooltip("Действие врага: идти к точке и атаковать её")]
@@ -42,13 +46,24 @@ namespace Hackathon.Combat
         [Tooltip("Маркеры точек сбора (станций) армий союзников — куда они возвращаются (бирюзовые плоские рамки). Клетка станции занимается за армию: строить на ней нельзя. Пусто — станция = точка появления")]
         [SerializeField] private Transform[] _allyStationPoints = Array.Empty<Transform>();
 
+        [Header("Ворота")]
+        [Tooltip("Маркёры ворот: позиция = центр, масштаб = размер. Союзники проходят через них всегда; врагам они мешают, пока ворота не разрушены")]
+        [SerializeField] private Transform[] _gateMarkers = Array.Empty<Transform>();
+        [Tooltip("Запас прочности каждых ворот")]
+        [SerializeField, Min(1f)] private float _gateHealth = 200f;
+        [Tooltip("Во сколько клеток условно обходится врагу ломка целых ворот: враг идёт в обход, пока обход не длиннее")]
+        [SerializeField, Min(1)] private int _intactGatePathCost = PathfindingGrid.DefaultIntactGatePathCost;
+
         private GridSystem _grid;
         private CombatDeployment _deployment;
         private PathfindingGrid _pathfinding;
         private CombatSystem _system;
         private PointTarget _pointTarget;
-        private PointTargetView _pointView;
+        private StructureView _pointView;
         private readonly List<UnitView> _views = new List<UnitView>();
+        private readonly List<Gate> _gates = new List<Gate>();
+        private readonly List<Transform> _gateMarkersOfGates = new List<Transform>(); // маркёр i — ворота из _gates[i]
+        private readonly List<StructureView> _gateViews = new List<StructureView>();
 
         // Start, а не Awake: сетку создаёт GridBootstrapper в своём Awake, а Start гарантированно
         // выполняется после всех Awake сцены — порядок задан без ScriptExecutionOrder.
@@ -72,13 +87,18 @@ namespace Hackathon.Combat
             _deployment = new CombatDeployment(_grid);
             ApplyForbiddenZones();
 
-            if (!ArePointsOnGrid())
+            if (!PlaceGates() || !ArePointsOnGrid())
             {
                 enabled = false;
                 return;
             }
 
-            _pathfinding = new PathfindingGrid(_grid);
+            _pathfinding = new PathfindingGrid(_grid, _intactGatePathCost);
+            for (int i = 0; i < _gates.Count; i++)
+            {
+                _pathfinding.RegisterGate(_gates[i]);
+            }
+
             _pointTarget = new PointTarget(_targetPointPosition, _targetPointHealth);
             _pointTarget.Destroyed += HandlePointDestroyed;
             _system = new CombatSystem(_unitDiedEvent);
@@ -87,10 +107,11 @@ namespace Hackathon.Combat
             int enemyCount = SpawnEnemies();
             int allyCount = SpawnAllies();
             CreateStationPlaceholders();
+            CreateGateViews();
             CreatePointPlaceholder();
 
             GameLog.Info(LogCategory.Gameplay,
-                $"Combat demo started on a {_grid.Width}x{_grid.Height} grid: {enemyCount} enemies in {_enemySpawnPoints.Length} army point(s), {allyCount} allies in {_allySpawnPoints.Length}.");
+                $"Combat demo started on a {_grid.Width}x{_grid.Height} grid: {enemyCount} enemies in {_enemySpawnPoints.Length} army point(s), {allyCount} allies in {_allySpawnPoints.Length}, {_gates.Count} gate(s).");
         }
 
         private bool ValidateRefs()
@@ -141,6 +162,46 @@ namespace Hackathon.Combat
                 int placed = _deployment.PlaceObstacles(cells);
                 GameLog.Info(LogCategory.Gameplay, $"Forbidden zone {marker.name}: {placed} obstacle cell(s) at {cells}.");
             }
+        }
+
+        // Ворота ставятся на свободные клетки — стены к этому моменту уже расставлены.
+        // Маркёр, накрывающий занятую клетку или выходящий за карту, — ошибка: боёвка не стартует.
+        private bool PlaceGates()
+        {
+            // без сокращения: в лог попадают все проблемные маркёры сразу
+            bool valid = true;
+            for (int i = 0; i < _gateMarkers.Length; i++)
+            {
+                Transform marker = _gateMarkers[i];
+                if (marker == null)
+                {
+                    GameLog.Error(LogCategory.Gameplay, $"Gate marker {i + 1} is not assigned.");
+                    valid = false;
+                    continue;
+                }
+
+                if (!CombatDeployment.TryGetZoneCells(_grid, marker.position, marker.lossyScale, out RectInt cells))
+                {
+                    GameLog.Error(LogCategory.Gameplay, $"Gate {marker.name} {marker.position} covers no grid cell.");
+                    valid = false;
+                    continue;
+                }
+
+                if (!_deployment.TryPlaceGate(cells, _gateHealth, out Gate gate))
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"Gate {marker.name} {marker.position} overlaps a wall, a building, another gate or the map border at {cells}.");
+                    valid = false;
+                    continue;
+                }
+
+                gate.Breached += HandleGateBreached;
+                _gates.Add(gate);
+                _gateMarkersOfGates.Add(marker);
+                GameLog.Info(LogCategory.Gameplay, $"Gate {marker.name}: {gate.MaxHealth} HP at {cells}.");
+            }
+
+            return valid;
         }
 
         // Точки армии должны иметь верный конфиг и существующий Unity-тег и стоять на проходимых клетках
@@ -431,8 +492,21 @@ namespace Hackathon.Combat
             placeholder.name = "Точка атаки врагов (placeholder)";
             placeholder.transform.position = _targetPointPosition;
 
-            _pointView = placeholder.AddComponent<PointTargetView>();
-            _pointView.Bind(_pointTarget);
+            _pointView = placeholder.AddComponent<StructureView>();
+            _pointView.Bind(_pointTarget, "Главная точка", "Главная точка разрушена");
+        }
+
+        // Куб-маркёр ворот получает подпись с прочностью и деревянный цвет — так ворота отличить от стен.
+        // Компонент добавляется в рантайме; после выхода из Play маркёр снова обычный объект сцены.
+        private void CreateGateViews()
+        {
+            for (int i = 0; i < _gates.Count; i++)
+            {
+                Transform marker = _gateMarkersOfGates[i];
+                StructureView view = marker.gameObject.AddComponent<StructureView>();
+                view.Bind(_gates[i], marker.name, marker.name + " разрушены", GateTint);
+                _gateViews.Add(view);
+            }
         }
 
         // Рамки в окне Scene: видно, где кто появится и что где находится.
@@ -445,6 +519,15 @@ namespace Hackathon.Combat
                 if (_forbiddenZones[i] != null)
                 {
                     Gizmos.DrawWireCube(_forbiddenZones[i].position, _forbiddenZones[i].lossyScale);
+                }
+            }
+
+            Gizmos.color = GateGizmoColor;
+            for (int i = 0; i < _gateMarkers.Length; i++)
+            {
+                if (_gateMarkers[i] != null)
+                {
+                    Gizmos.DrawWireCube(_gateMarkers[i].position, _gateMarkers[i].lossyScale);
                 }
             }
 
@@ -498,6 +581,11 @@ namespace Hackathon.Combat
             {
                 _pointView.Sync();
             }
+
+            for (int i = 0; i < _gateViews.Count; i++)
+            {
+                _gateViews[i].Sync();
+            }
         }
 
         private void HandleUnitDied(CombatUnit unit)
@@ -522,6 +610,22 @@ namespace Hackathon.Combat
             GameLog.Info(LogCategory.Gameplay, $"Target point {_targetPointPosition} is destroyed.");
         }
 
+        // Ворота разрушены: проход открыт, и для поиска пути он дешевле целых ворот —
+        // враги строят маршруты заново.
+        private void HandleGateBreached(Gate gate)
+        {
+            GameLog.Info(LogCategory.Gameplay, $"Gate at {gate.Center} is breached.");
+
+            for (int i = 0; i < _system.Units.Count; i++)
+            {
+                CombatUnit unit = _system.Units[i];
+                if (unit.Team == UnitTeam.Enemy)
+                {
+                    unit.InvalidatePath();
+                }
+            }
+        }
+
         private void OnDestroy()
         {
             if (_unitDiedEvent != null)
@@ -532,6 +636,11 @@ namespace Hackathon.Combat
             if (_pointTarget != null)
             {
                 _pointTarget.Destroyed -= HandlePointDestroyed;
+            }
+
+            for (int i = 0; i < _gates.Count; i++)
+            {
+                _gates[i].Breached -= HandleGateBreached;
             }
 
             for (int i = 0; i < _views.Count; i++)
@@ -548,6 +657,18 @@ namespace Hackathon.Combat
                 Destroy(_pointView.gameObject);
             }
 
+            // маркёры ворот — объекты сцены, убираются только вьюха и её подпись
+            for (int i = 0; i < _gateViews.Count; i++)
+            {
+                if (_gateViews[i] != null)
+                {
+                    Destroy(_gateViews[i]);
+                }
+            }
+
+            _gateViews.Clear();
+            _gates.Clear();
+            _gateMarkersOfGates.Clear();
             _deployment?.Dispose();
             _deployment = null;
             _system = null;
