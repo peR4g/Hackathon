@@ -15,7 +15,10 @@ namespace Hackathon.Combat
                 return;
             }
 
-            if (!unit.PathRequested && !unit.RequestPathToAdjacent(point.Position))
+            // враг всегда идёт прямо в точку; если она оказалась внутри стены —
+            // идёт к ближайшей свободной клетке рядом с ней
+            if (!unit.PathRequested && !unit.RequestPath(point.Position)
+                && !unit.RequestPathToAdjacent(point.Position))
             {
                 return; // пути нет — юнит ждёт
             }

@@ -34,6 +34,7 @@ namespace Hackathon.Combat
 
         public CombatSystem System => _system;
         public float Damage => _config.Damage;
+        public float MaxHealth => _config.MaxHealth;
         public float ContactDistance => _config.ContactDistance;
         public float DetectionRadius => _config.DetectionRadius;
 
@@ -142,12 +143,14 @@ namespace Hackathon.Combat
             }
         }
 
-        private void EndFight()
+        // Выходит из боя: после победы юнит возвращается к своему действию.
+        // Публичный, потому что вызывается и при телепорте противника (см. TeleportTo).
+        public void EndFight()
         {
             FightTarget = null;
             _attackTimer = 0f;
             InvalidatePath();
-            CurrentAction = DefaultAction; // после победы юнит возвращается к своему действию
+            CurrentAction = DefaultAction;
         }
 
         // CombatSystem вызывает при столкновении врага и союзника.
@@ -162,6 +165,33 @@ namespace Hackathon.Combat
             HuntTarget = opponent;
             _attackTimer = 0f;
             InvalidatePath(); // в бою юнит стоит на месте
+        }
+
+        // Телепорт в новую точку: юнитов можно перетаскивать мышью в окне Scene.
+        // Бой разрывается у обоих участников, маршрут сбрасывается —
+        // логика продолжается с нового места (союзник вернётся на станцию, враг пойдёт к точке).
+        public void TeleportTo(Vector3 position)
+        {
+            if (IsDead)
+            {
+                return;
+            }
+
+            Position = position;
+
+            if (FightTarget != null)
+            {
+                CombatUnit opponent = FightTarget;
+                FightTarget = null;
+                _attackTimer = 0f;
+                if (opponent.FightTarget == this)
+                {
+                    opponent.EndFight(); // противник тоже выходит из боя
+                }
+            }
+
+            InvalidatePath();
+            HuntTarget = null; // новую цель выберет действие на следующем тике
         }
 
         public void TakeDamage(float amount)
@@ -239,6 +269,15 @@ namespace Hackathon.Combat
             {
                 Vector3 waypoint = Path[0];
                 waypoint.y = Position.y;
+
+                // динамический путь: если прямой отрезок упёрся в запретную зону —
+                // сбрасываем маршрут, на следующем тике действие построит новый
+                if (_grid.SegmentBlocked(Position, waypoint))
+                {
+                    InvalidatePath();
+                    return;
+                }
+
                 float distance = Vector3.Distance(Position, waypoint);
                 if (distance <= step)
                 {

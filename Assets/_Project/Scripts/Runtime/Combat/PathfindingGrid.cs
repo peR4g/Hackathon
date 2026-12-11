@@ -84,6 +84,28 @@ namespace Hackathon.Combat
             }
         }
 
+        // Проверяет прямой отрезок движения на пересечение запретных клеток.
+        // Клетка, где уже стоит юнит, не считается — так он может выбраться из стены.
+        public bool SegmentBlocked(Vector3 from, Vector3 to)
+        {
+            Vector2Int currentCell = WorldToCell(from);
+            float length = Vector3.Distance(from, to);
+            int samples = Mathf.Max(2, Mathf.CeilToInt(length / (_cellSize * 0.4f)));
+            for (int i = 1; i <= samples; i++)
+            {
+                float t = (float)i / samples;
+                Vector2Int cell = WorldToCell(Vector3.Lerp(from, to, t));
+                if (cell == currentCell || (InBounds(cell) && IsWalkable(cell)))
+                {
+                    continue;
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
         // Кратчайший путь по свободным клеткам.
         // null — пути нет; пустой список — юнит уже в конечной клетке.
         public List<Vector3> FindPath(Vector3 startWorld, Vector3 endWorld)
@@ -95,7 +117,9 @@ namespace Hackathon.Combat
                 return null;
             }
 
-            if (!IsWalkable(startCell) || !IsWalkable(endCell))
+            // конец должен быть проходим; старт разрешён даже в стене — так юнит
+            // может выбраться, если его занесло внутрь запретной зоны
+            if (!IsWalkable(endCell))
             {
                 return null;
             }

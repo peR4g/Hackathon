@@ -98,6 +98,50 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void SegmentBlocked_ClearSegment_ReturnsFalse()
+        {
+            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            grid.ForbidArea(new Vector3(2.5f, 0f, 2.5f), new Vector3(1f, 1f, 1f));
+
+            Assert.That(grid.SegmentBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 0.5f)), Is.False);
+        }
+
+        [Test]
+        public void SegmentBlocked_CrossingWall_ReturnsTrue()
+        {
+            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            grid.ForbidArea(new Vector3(1.5f, 0f, 0.5f), new Vector3(1f, 1f, 1f)); // стена в клетке (1,0)
+
+            Assert.That(grid.SegmentBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 0.5f)), Is.True,
+                "The segment ends inside a forbidden cell.");
+            Assert.That(grid.SegmentBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 0.5f)), Is.True,
+                "The segment passes through the forbidden cell.");
+        }
+
+        [Test]
+        public void SegmentBlocked_AllowsEscapingCurrentForbiddenCell()
+        {
+            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            grid.ForbidArea(new Vector3(1.5f, 0f, 0.5f), new Vector3(1f, 1f, 1f)); // клетка (1,0)
+
+            // юнит стоит внутри стены и двигается наружу — своя клетка не считается препятствием
+            Assert.That(grid.SegmentBlocked(new Vector3(1.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 1.5f)), Is.False,
+                "A unit inside a wall must be able to walk out of it.");
+        }
+
+        [Test]
+        public void FindPath_WhenStartInsideWall_CanEscape()
+        {
+            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            grid.ForbidArea(new Vector3(1.5f, 0f, 0.5f), new Vector3(1f, 1f, 1f)); // клетка (1,0)
+
+            List<Vector3> path = grid.FindPath(new Vector3(1.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 4.5f));
+
+            Assert.That(path, Is.Not.Null, "A unit inside a wall can still find a way out.");
+            Assert.That(grid.IsWalkable(grid.WorldToCell(path[path.Count - 1])), Is.True);
+        }
+
+        [Test]
         public void WorldToCell_AfterCellToWorldCenter_RoundTrips()
         {
             PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);

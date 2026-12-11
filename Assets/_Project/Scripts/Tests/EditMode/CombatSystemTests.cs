@@ -376,6 +376,135 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Teleport_BreaksFightForBothUnits()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
+            CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
+            PointTarget point = new PointTarget(new Vector3(7.5f, 0f, 7.5f), 100f);
+            AttackPointActionSO enemyAction = MakeAsset<AttackPointActionSO>();
+            GuardStationActionSO guardAction = MakeAsset<GuardStationActionSO>();
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid, guardAction);
+            CombatUnit enemy = system.Spawn(enemyConfig, UnitTeam.Enemy, new Vector3(1.5f, 0f, 0.5f), grid,
+                enemyAction, point);
+
+            system.Tick(0.25f); // стоят в клетку друг от друга — бой начинается сразу
+
+            Assert.That(ally.FightTarget, Is.EqualTo(enemy), "The adjacent units start a fight.");
+            Assert.That(enemy.FightTarget, Is.EqualTo(ally));
+
+            ally.TeleportTo(new Vector3(6.5f, 0f, 0.5f)); // пользователь перетащил союзника прочь
+
+            Assert.That(ally.FightTarget, Is.Null, "Teleporting breaks the fight.");
+            Assert.That(enemy.FightTarget, Is.Null, "The opponent also leaves the fight.");
+            Assert.That(enemy.CurrentAction, Is.EqualTo(enemyAction),
+                "After the fight breaks the enemy resumes its own action.");
+
+            ally.StationPoint = new Vector3(0.5f, 0f, 0.5f);
+            for (int tick = 0; tick < 100 && Vector3.Distance(ally.Position, ally.StationPoint) > 0.01f; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(Vector3.Distance(ally.Position, ally.StationPoint), Is.EqualTo(0f).Within(0.001f),
+                "After a teleport the ally walks back to its station.");
+        }
+
+        [Test]
+        public void Teleport_EnemyIntoAllyRadius_StartsFight()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
+            CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
+            PointTarget point = new PointTarget(new Vector3(7.5f, 0f, 7.5f), 100f);
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = new Vector3(0.5f, 0f, 0.5f);
+            CombatUnit enemy = system.Spawn(enemyConfig, UnitTeam.Enemy, new Vector3(7.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+
+            for (int tick = 0; tick < 10; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(ally.HuntTarget, Is.Null, "The enemy spawned beyond the radius is ignored.");
+
+            enemy.TeleportTo(new Vector3(3.5f, 0f, 0.5f)); // пользователь перетащил врага ближе
+
+            for (int tick = 0; tick < 40 && ally.FightTarget == null; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(ally.FightTarget, Is.EqualTo(enemy),
+                "The dragged enemy entered the detection radius and the ally engaged it.");
+        }
+
+        [Test]
+        public void UnitView_Sync_FollowsLogic_AndTeleportsOnDrag()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = new Vector3(3.5f, 0f, 0.5f);
+
+            GameObject viewGo = new GameObject("AllyView");
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(ally);
+
+                system.Tick(0.25f); // логика сдвинула юнита, вьюха ещё не синхронизировалась
+                Vector3 logicPosition = ally.Position;
+
+                view.Sync();
+
+                Assert.That(viewGo.transform.position, Is.EqualTo(logicPosition),
+                    "After a normal tick the view follows the unit's logical position.");
+                Assert.That(ally.Position, Is.EqualTo(logicPosition),
+                    "Normal movement must not be treated as a drag: the unit keeps walking.");
+
+                viewGo.transform.position = new Vector3(5.5f, 0f, 0.5f); // пользователь перетащил юнита
+                view.Sync();
+
+                Assert.That(ally.Position, Is.EqualTo(new Vector3(5.5f, 0f, 0.5f)),
+                    "An external transform change is a drag: the unit teleports to the new spot.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+            }
+        }
+
+        [Test]
+        public void MoveAlongPath_StopsWhenSegmentHitsWall()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            grid.ForbidArea(new Vector3(2f, 0f, 0.5f), new Vector3(2f, 1f, 1f)); // стены в клетках (1,0) и (2,0)
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            // «протухший» маршрут, который насквозь пересекает стену
+            ally.Path.Add(new Vector3(1.5f, 0f, 0.5f));
+            ally.Path.Add(new Vector3(2.5f, 0f, 0.5f));
+            ally.Path.Add(new Vector3(3.5f, 0f, 0.5f));
+
+            ally.MoveAlongPath(0.25f);
+
+            Assert.That(ally.Path, Is.Empty, "The stale segment crossing the wall is dropped for a re-path.");
+            Assert.That(ally.PathRequested, Is.False, "The path is invalidated so the action rebuilds it.");
+            Assert.That(ally.Position, Is.EqualTo(new Vector3(0.5f, 0f, 0.5f)),
+                "The unit does not walk through the wall.");
+        }
+
+        [Test]
         public void Tick_WhenNegativeDelta_Throws()
         {
             CombatSystem system = CreateSystem();
