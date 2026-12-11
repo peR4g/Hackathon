@@ -25,6 +25,10 @@ namespace Hackathon.Combat
         public UnitActionSO CurrentAction { get; private set; } // что юнит делает сейчас
         public CombatUnit FightTarget { get; private set; }     // противник в бою (null — боя нет)
         public CombatUnit HuntTarget { get; set; }              // кого преследует союзный юнит
+
+        // Своя точка-станция юнита: куда он возвращается, когда врагов в радиусе нет.
+        // В будущем её будет выбирать игрок; по умолчанию совпадает с точкой спавна.
+        public Vector3 StationPoint { get; set; }
         public List<Vector3> Path { get; } = new List<Vector3>(); // остаток маршрута
         public bool PathRequested { get; private set; }         // маршрут уже построен для текущей цели
 
@@ -94,6 +98,7 @@ namespace Hackathon.Combat
             _config = config;
             Team = team;
             Position = spawnPosition;
+            StationPoint = spawnPosition;
             _grid = grid;
             _system = system;
             PointTarget = pointTarget;

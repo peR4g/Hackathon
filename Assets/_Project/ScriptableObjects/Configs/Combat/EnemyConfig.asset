@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1acaddaf13689d24aa03b5ff200e47dc, type: 3}
   m_Name: EnemyConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
-  _maxHealth: 50
+  _maxHealth: 10
   _damage: 5
   _attackInterval: 1
   _moveSpeed: 2

@@ -243,7 +243,7 @@ MonoBehaviour:
   _enemyConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
   _allyConfig: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
   _enemyAction: {fileID: 11400000, guid: 8874bf0ca75c69144b32b964bcb8a398, type: 2}
-  _allyAction: {fileID: 11400000, guid: 3b01167b2856d2d488de31a8c3e6d7c7, type: 2}
+  _allyAction: {fileID: 11400000, guid: 480d94993584a5b4f8541b5e49def86a, type: 2}
   _unitDiedEvent: {fileID: 11400000, guid: 602a9b26840232a448a80b9df945af2c, type: 2}
   _gridSize: {x: 20, y: 20}
   _cellSize: 1
@@ -265,6 +265,10 @@ MonoBehaviour:
   - {x: 0, y: 0.5, z: 3}
   - {x: -3, y: 0.5, z: 3}
   - {x: 3, y: 0.5, z: 3}
+  _allyStationPoints:
+  - {x: 0, y: 0.5, z: 1}
+  - {x: -2.5, y: 0.5, z: 1}
+  - {x: 2.5, y: 0.5, z: 1}
 --- !u!4 &988345285
 Transform:
   m_ObjectHideFlags: 0

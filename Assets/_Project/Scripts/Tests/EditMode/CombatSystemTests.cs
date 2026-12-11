@@ -289,6 +289,93 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Guard_GoesToStationOnSpawn()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
+            GuardStationActionSO guardAction = MakeAsset<GuardStationActionSO>();
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid, guardAction);
+            ally.StationPoint = new Vector3(3.5f, 0f, 0.5f);
+
+            for (int tick = 0; tick < 100 && Vector3.Distance(ally.Position, ally.StationPoint) > 0.01f; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(Vector3.Distance(ally.Position, ally.StationPoint), Is.EqualTo(0f).Within(0.001f),
+                "With no enemies around the ally walks to its station and stays there.");
+            Assert.That(ally.HuntTarget, Is.Null);
+            Assert.That(ally.FightTarget, Is.Null);
+        }
+
+        [Test]
+        public void Guard_WinsFightAndReturnsToStation()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
+            CombatSystem system = new CombatSystem(deathEvent);
+            CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
+            CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
+            PointTarget point = new PointTarget(new Vector3(7.5f, 0f, 7.5f), 100f);
+            GuardStationActionSO guardAction = MakeAsset<GuardStationActionSO>();
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid, guardAction);
+            ally.StationPoint = new Vector3(0.5f, 0f, 0.5f);
+            CombatUnit enemy = system.Spawn(enemyConfig, UnitTeam.Enemy, new Vector3(3.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+
+            CombatUnit diedUnit = null;
+            Action<CombatUnit> onUnitDied = unit => diedUnit = unit;
+            deathEvent.Raised += onUnitDied;
+
+            for (int tick = 0; tick < 200 && system.Units.Count > 1; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            deathEvent.Raised -= onUnitDied;
+
+            Assert.That(diedUnit, Is.EqualTo(enemy),
+                "The ally engages the enemy that entered its detection radius and wins.");
+            Assert.That(ally.FightTarget, Is.Null);
+
+            for (int tick = 0; tick < 100 && Vector3.Distance(ally.Position, ally.StationPoint) > 0.01f; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(Vector3.Distance(ally.Position, ally.StationPoint), Is.EqualTo(0f).Within(0.001f),
+                "After the victory the ally returns to its station.");
+            Assert.That(ally.Health, Is.EqualTo(45f),
+                "The ally was spawned first, so it attacks first and lands the killing blow "
+                + "before the enemy's second hit - the ally takes exactly one hit.");
+            Assert.That(ally.CurrentAction, Is.EqualTo(guardAction));
+        }
+
+        [Test]
+        public void Guard_IgnoresEnemyOutsideDetectionRadius()
+        {
+            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
+            CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
+            PointTarget point = new PointTarget(new Vector3(7.5f, 0f, 7.5f), 100f);
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = new Vector3(0.5f, 0f, 0.5f);
+            CombatUnit enemy = system.Spawn(enemyConfig, UnitTeam.Enemy, new Vector3(7.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+
+            for (int tick = 0; tick < 30; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(ally.HuntTarget, Is.Null, "An enemy beyond the detection radius is not engaged.");
+            Assert.That(ally.Position, Is.EqualTo(ally.StationPoint), "The ally stays at its station.");
+        }
+
+        [Test]
         public void Tick_WhenNegativeDelta_Throws()
         {
             CombatSystem system = CreateSystem();

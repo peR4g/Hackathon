@@ -20,7 +20,7 @@ namespace Hackathon.Combat
         [SerializeField] private CombatUnitConfig _enemyConfig;
         [SerializeField] private CombatUnitConfig _allyConfig;
         [SerializeField] private AttackPointActionSO _enemyAction;
-        [SerializeField] private AttackNearestEnemyActionSO _allyAction;
+        [SerializeField] private UnitActionSO _allyAction; // действие союзников (GuardStationAction)
         [SerializeField] private UnitDiedEvent _unitDiedEvent;
 
         [SerializeField] private Vector2Int _gridSize = new Vector2Int(20, 20);
@@ -33,6 +33,7 @@ namespace Hackathon.Combat
         [SerializeField] private ForbiddenZoneData[] _forbiddenZones = Array.Empty<ForbiddenZoneData>();
         [SerializeField] private Vector3[] _enemySpawnPoints = Array.Empty<Vector3>();
         [SerializeField] private Vector3[] _allySpawnPoints = Array.Empty<Vector3>();
+        [SerializeField] private Vector3[] _allyStationPoints = Array.Empty<Vector3>(); // станции союзников; пусто — станция = точка спавна
 
         private PathfindingGrid _grid;
         private CombatSystem _system;
@@ -61,6 +62,7 @@ namespace Hackathon.Combat
             _unitDiedEvent.Raised += HandleUnitDied;
 
             SpawnUnits();
+            CreateStationPlaceholders();
             CreatePointPlaceholder();
 
             GameLog.Info(LogCategory.Gameplay,
@@ -137,6 +139,18 @@ namespace Hackathon.Combat
                 valid = false;
             }
 
+            for (int i = 0; i < _allyStationPoints.Length; i++)
+            {
+                if (_grid.IsWalkable(_grid.WorldToCell(_allyStationPoints[i])))
+                {
+                    continue;
+                }
+
+                GameLog.Error(LogCategory.Gameplay,
+                    $"Ally station point {_allyStationPoints[i]} is inside a forbidden zone.");
+                valid = false;
+            }
+
             return valid;
         }
 
@@ -149,11 +163,12 @@ namespace Hackathon.Combat
 
             for (int i = 0; i < _allySpawnPoints.Length; i++)
             {
-                SpawnUnit(_allyConfig, UnitTeam.Ally, _allySpawnPoints[i], _allyAction, null);
+                CombatUnit unit = SpawnUnit(_allyConfig, UnitTeam.Ally, _allySpawnPoints[i], _allyAction, null);
+                unit.StationPoint = i < _allyStationPoints.Length ? _allyStationPoints[i] : _allySpawnPoints[i];
             }
         }
 
-        private void SpawnUnit(CombatUnitConfig config, UnitTeam team, Vector3 position, UnitActionSO action,
+        private CombatUnit SpawnUnit(CombatUnitConfig config, UnitTeam team, Vector3 position, UnitActionSO action,
             PointTarget pointTarget)
         {
             CombatUnit unit = _system.Spawn(config, team, position, _grid, action, pointTarget);
@@ -167,6 +182,20 @@ namespace Hackathon.Combat
             UnitView view = placeholder.AddComponent<UnitView>();
             view.Bind(unit);
             _views.Add(view);
+            return unit;
+        }
+
+        // плоский маркер под ногами юнита, чтобы видеть его точку-станцию
+        private void CreateStationPlaceholders()
+        {
+            int count = Mathf.Min(_allyStationPoints.Length, _allySpawnPoints.Length);
+            for (int i = 0; i < count; i++)
+            {
+                GameObject placeholder = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                placeholder.name = "Ally station (placeholder)";
+                placeholder.transform.position = _allyStationPoints[i];
+                placeholder.transform.localScale = new Vector3(0.5f, 0.05f, 0.5f);
+            }
         }
 
         private void CreateZonePlaceholder(ForbiddenZoneData zone)
