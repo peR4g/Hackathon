@@ -35,7 +35,7 @@ namespace Hackathon.Tests.EditMode
         public void CombatUnit_ConstructorRejectsMissingDependencies()
         {
             CombatSystem system = CreateSystem();
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             AttackPointActionSO action = MakeAsset<AttackPointActionSO>();
             PointTarget point = new PointTarget(new Vector3(2f, 0f, 0f), 100f);
@@ -57,7 +57,7 @@ namespace Hackathon.Tests.EditMode
         public void CombatUnit_ConstructorRejectsNonPositiveStats()
         {
             CombatSystem system = CreateSystem();
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatUnitConfig config = MakeConfig(0f, 5f, 1f);
             AttackPointActionSO action = MakeAsset<AttackPointActionSO>();
             PointTarget point = new PointTarget(new Vector3(2f, 0f, 0f), 100f);
@@ -69,7 +69,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Tick_WhenEnemyMeetsAlly_BothStartFighting()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             PointTarget point = new PointTarget(new Vector3(4f, 0f, 0f), 100f);
@@ -89,7 +89,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Fight_UnitsExchangeDamageOncePerInterval()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
             PointTarget point = new PointTarget(new Vector3(4f, 0f, 0f), 100f);
@@ -117,7 +117,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Fight_WhenLoserDies_WinnerResumesDefaultAction()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
             CombatSystem system = new CombatSystem(deathEvent);
             CombatUnitConfig enemyConfig = MakeConfig(10f, 10f, 1f);
@@ -149,7 +149,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void AllyAction_SeeksNearestEnemyWithinDetectionRadius()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             PointTarget farPoint = new PointTarget(new Vector3(20f, 0f, 0f), 100f); // вне сетки — враги стоят
@@ -169,7 +169,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void AllyAction_WhenNoEnemyInRadius_StaysInPlace()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             PointTarget farPoint = new PointTarget(new Vector3(20f, 0f, 0f), 100f);
@@ -188,7 +188,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void EnemyAction_AttacksPointOncePerIntervalAfterArriving()
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
             PointTarget point = new PointTarget(new Vector3(1.5f, 0f, 0.5f), 100f);
@@ -213,7 +213,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void EnemyAction_WhenPointDestroyed_StopsAttacking()
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
             PointTarget point = new PointTarget(new Vector3(1.5f, 0f, 0.5f), 20f);
@@ -231,10 +231,11 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void EnemyAction_GoesAroundForbiddenZoneAndNeverEntersIt()
         {
-            PathfindingGrid grid = new PathfindingGrid(6, 6, 1f, Vector3.zero);
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(6, 6);
+            PathfindingGrid grid = new PathfindingGrid(cells);
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
-            grid.ForbidArea(new Vector3(2.5f, 0f, 1.5f), new Vector3(1f, 1f, 4f)); // стена: колонка x=2, ряды z=0..3
+            BlockColumn(cells, x: 2, zFrom: 0, zTo: 3); // стена: колонка x=2, ряды z=0..3
             PointTarget point = new PointTarget(new Vector3(5.5f, 0f, 0.5f), 100f);
             CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
                 MakeAsset<AttackPointActionSO>(), point);
@@ -254,7 +255,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Ally_ChasesEnemyOverGridAndWins()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
             CombatSystem system = new CombatSystem(deathEvent);
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
@@ -291,7 +292,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Guard_GoesToStationOnSpawn()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
             GuardStationActionSO guardAction = MakeAsset<GuardStationActionSO>();
@@ -312,7 +313,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Guard_WinsFightAndReturnsToStation()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
             CombatSystem system = new CombatSystem(deathEvent);
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
@@ -355,7 +356,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Guard_IgnoresEnemyOutsideDetectionRadius()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
@@ -378,7 +379,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Teleport_BreaksFightForBothUnits()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
@@ -414,7 +415,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Teleport_EnemyIntoAllyRadius_StartsFight()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
@@ -446,7 +447,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void UnitView_Sync_FollowsLogic_AndTeleportsOnDrag()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
             CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
@@ -484,8 +485,10 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void MoveAlongPath_StopsWhenSegmentHitsWall()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(2f, 0f, 0.5f), new Vector3(2f, 1f, 1f)); // стены в клетках (1,0) и (2,0)
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(8, 8);
+            PathfindingGrid grid = new PathfindingGrid(cells);
+            cells.SetWalkable(new Vector2Int(1, 0), false); // стены в клетках (1,0) и (2,0)
+            cells.SetWalkable(new Vector2Int(2, 0), false);
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
             CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
@@ -515,6 +518,14 @@ namespace Hackathon.Tests.EditMode
         private CombatSystem CreateSystem()
         {
             return new CombatSystem(MakeAsset<UnitDiedEvent>());
+        }
+
+        private static void BlockColumn(FakeWalkabilityGrid cells, int x, int zFrom, int zTo)
+        {
+            for (int z = zFrom; z <= zTo; z++)
+            {
+                cells.SetWalkable(new Vector2Int(x, z), false);
+            }
         }
 
         private CombatUnitConfig MakeConfig(float maxHealth, float damage, float attackInterval,

@@ -1,87 +1,39 @@
 using System;
 using System.Collections.Generic;
+using Hackathon.Core;
 using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Сетка проходимости карты. Запретные зоны (стены, здания) помечают клетки непроходимыми
-    // (ForbidArea), а поиск пути (A*, 4 направления) строит кратчайший маршрут только по свободным клеткам.
+    // Поиск пути (A*, 4 направления) по реальной сетке карты. Собственной сетки здесь нет:
+    // границы, проходимость и перевод координат берутся из IWalkabilityGrid (его реализует
+    // GridSystem), поэтому стены, постройки, препятствия и проломы поиску видны сразу.
     public sealed class PathfindingGrid
     {
-        private readonly bool[] _walkable;
+        private readonly IWalkabilityGrid _grid;
         private readonly int _width;
         private readonly int _height;
-        private readonly float _cellSize;
-        private readonly Vector3 _origin;
 
-        public int Width => _width;
-        public int Height => _height;
-        public float CellSize => _cellSize;
-
-        public PathfindingGrid(int width, int height, float cellSize, Vector3 origin)
+        public PathfindingGrid(IWalkabilityGrid grid)
         {
-            if (width <= 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(width));
-            }
-
-            if (height <= 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(height));
-            }
-
-            if (cellSize <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(cellSize));
-            }
-
-            _width = width;
-            _height = height;
-            _cellSize = cellSize;
-            _origin = origin;
-            _walkable = new bool[width * height];
-            for (int i = 0; i < _walkable.Length; i++)
-            {
-                _walkable[i] = true;
-            }
+            _grid = grid ?? throw new ArgumentNullException(nameof(grid));
+            _width = grid.Width;
+            _height = grid.Height;
         }
 
         public bool IsWalkable(Vector2Int cell)
         {
-            return InBounds(cell) && _walkable[CellIndex(cell)];
+            return _grid.IsWalkable(cell);
         }
 
         public Vector2Int WorldToCell(Vector3 world)
         {
-            int x = Mathf.FloorToInt((world.x - _origin.x) / _cellSize);
-            int z = Mathf.FloorToInt((world.z - _origin.z) / _cellSize);
-            return new Vector2Int(x, z);
+            return _grid.WorldToCell(world);
         }
 
         public Vector3 CellToWorldCenter(Vector2Int cell)
         {
-            float x = _origin.x + (cell.x + 0.5f) * _cellSize;
-            float z = _origin.z + (cell.y + 0.5f) * _cellSize;
-            return new Vector3(x, 0f, z);
-        }
-
-        // Запрещает прямоугольную зону в мировых координатах: все её клетки становятся непроходимыми.
-        public void ForbidArea(Vector3 center, Vector3 size)
-        {
-            Vector3 min = center - size * 0.5f;
-            Vector3 max = center + size * 0.5f;
-            int minCellX = Mathf.Max(0, Mathf.FloorToInt((min.x - _origin.x) / _cellSize));
-            int minCellZ = Mathf.Max(0, Mathf.FloorToInt((min.z - _origin.z) / _cellSize));
-            int maxCellX = Mathf.Min(_width - 1, Mathf.CeilToInt((max.x - _origin.x) / _cellSize) - 1);
-            int maxCellZ = Mathf.Min(_height - 1, Mathf.CeilToInt((max.z - _origin.z) / _cellSize) - 1);
-
-            for (int x = minCellX; x <= maxCellX; x++)
-            {
-                for (int z = minCellZ; z <= maxCellZ; z++)
-                {
-                    _walkable[z * _width + x] = false;
-                }
-            }
+            return _grid.CellToWorldCenter(cell);
         }
 
         // Проверяет прямой отрезок движения на пересечение запретных клеток.
@@ -89,8 +41,9 @@ namespace Hackathon.Combat
         public bool SegmentBlocked(Vector3 from, Vector3 to)
         {
             Vector2Int currentCell = WorldToCell(from);
+            float cellSize = _grid.CellSize;
             float length = Vector3.Distance(from, to);
-            int samples = Mathf.Max(2, Mathf.CeilToInt(length / (_cellSize * 0.4f)));
+            int samples = Mathf.Max(2, Mathf.CeilToInt(length / (cellSize * 0.4f)));
             for (int i = 1; i <= samples; i++)
             {
                 float t = (float)i / samples;
@@ -281,7 +234,7 @@ namespace Hackathon.Combat
 
         private bool InBounds(Vector2Int cell)
         {
-            return cell.x >= 0 && cell.y >= 0 && cell.x < _width && cell.y < _height;
+            return _grid.IsInBounds(cell);
         }
     }
 }

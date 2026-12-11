@@ -30,6 +30,9 @@ namespace Hackathon.Grid
         private BuildingSystem _buildingSystem;
         private WallSystem _wallSystem;
 
+        /// <summary>Grid created in <c>Awake</c>; null until then or when validation failed. Read-only access for other scene-local bootstrappers.</summary>
+        public GridSystem Grid => _grid;
+
         private void Awake()
         {
             if (_config == null)

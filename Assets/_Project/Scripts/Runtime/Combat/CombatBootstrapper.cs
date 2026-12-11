@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Hackathon.Core;
+using Hackathon.Grid;
 
 namespace Hackathon.Combat
 {
     // Минимальный бустрап боевого модуля для личной тестовой сцены (сцена-локальный вход,
     // отдельный от GameBootstrapper — см. Docs/BOOTSTRAP_GUIDE.md).
-    // Строит сетку проходимости, точку атаки и юнитов, затем каждый кадр тикает систему боёв.
+    // Берёт готовую сетку карты у GridBootstrapper, расставляет по ней запретные зоны, точки появления
+    // и точки сбора, строит точку атаки и юнитов, затем каждый кадр тикает систему боёв.
     public sealed class CombatBootstrapper : MonoBehaviour
     {
         [Header("Ассеты боёвки")]
@@ -22,13 +24,9 @@ namespace Hackathon.Combat
         [Tooltip("Событие, которое срабатывает при смерти любого юнита")]
         [SerializeField] private UnitDiedEvent _unitDiedEvent;
 
-        [Header("Сетка проходимости (A*)")]
-        [Tooltip("Размер сетки в клетках")]
-        [SerializeField] private Vector2Int _gridSize = new Vector2Int(20, 20);
-        [Tooltip("Размер одной клетки в метрах")]
-        [SerializeField] private float _cellSize = 1f;
-        [Tooltip("Левый нижний угол сетки в мире")]
-        [SerializeField] private Vector3 _gridOrigin = Vector3.zero;
+        [Header("Сетка карты")]
+        [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
+        [SerializeField] private GridBootstrapper _gridBootstrapper;
 
         [Header("Точка, которую атакуют враги (жёлтая рамка в Scene)")]
         [SerializeField] private Vector3 _targetPointPosition = Vector3.zero;
@@ -36,21 +34,25 @@ namespace Hackathon.Combat
         [SerializeField] private float _targetPointHealth = 100f;
 
         [Header("Расстановка на сцене")]
-        [Tooltip("Маркеры стен (запретные зоны): позиция = центр стены, масштаб = размер. Юниты их обходят")]
+        [Tooltip("Маркеры запретных зон: позиция = центр, масштаб = размер. Клетки сетки под маркером становятся препятствиями — юниты их обходят")]
         [SerializeField] private Transform[] _forbiddenZones = Array.Empty<Transform>();
-        [Tooltip("Маркеры точек появления врагов (красные рамки в Scene) — просто перетаскивай их в сцене")]
+        [Tooltip("Маркеры точек появления врагов (красные рамки в Scene) — просто перетаскивай их в сцене. Юнит появляется в центре клетки сетки")]
         [SerializeField] private Transform[] _enemySpawnPoints = Array.Empty<Transform>();
         [Tooltip("Маркеры точек появления союзников (зелёные рамки в Scene) — перетаскивай их в сцене")]
         [SerializeField] private Transform[] _allySpawnPoints = Array.Empty<Transform>();
-        [Tooltip("Маркеры станций союзников — куда они возвращаются (бирюзовые плоские рамки). Пусто — станция = точка спавна")]
+        [Tooltip("Маркеры точек сбора (станций) союзников — куда они возвращаются (бирюзовые плоские рамки). Клетка станции занимается за союзником: строить на ней нельзя. Пусто — станция = точка появления")]
         [SerializeField] private Transform[] _allyStationPoints = Array.Empty<Transform>();
 
-        private PathfindingGrid _grid;
+        private GridSystem _grid;
+        private CombatDeployment _deployment;
+        private PathfindingGrid _pathfinding;
         private CombatSystem _system;
         private PointTarget _pointTarget;
         private readonly List<UnitView> _views = new List<UnitView>();
 
-        private void Awake()
+        // Start, а не Awake: сетку создаёт GridBootstrapper в своём Awake, а Start гарантированно
+        // выполняется после всех Awake сцены — порядок задан без ScriptExecutionOrder.
+        private void Start()
         {
             if (!ValidateRefs())
             {
@@ -58,15 +60,25 @@ namespace Hackathon.Combat
                 return;
             }
 
-            _grid = new PathfindingGrid(_gridSize.x, _gridSize.y, _cellSize, _gridOrigin);
+            _grid = _gridBootstrapper.Grid;
+            if (_grid == null)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    "CombatBootstrapper: GridBootstrapper has no grid (see its errors above).");
+                enabled = false;
+                return;
+            }
+
+            _deployment = new CombatDeployment(_grid);
             ApplyForbiddenZones();
 
-            if (!AreSpawnPointsWalkable())
+            if (!ArePointsOnGrid())
             {
                 enabled = false;
                 return;
             }
 
+            _pathfinding = new PathfindingGrid(_grid);
             _pointTarget = new PointTarget(_targetPointPosition, _targetPointHealth);
             _system = new CombatSystem(_unitDiedEvent);
             _unitDiedEvent.Raised += HandleUnitDied;
@@ -76,7 +88,7 @@ namespace Hackathon.Combat
             CreatePointPlaceholder();
 
             GameLog.Info(LogCategory.Gameplay,
-                $"Combat demo started: {_enemySpawnPoints.Length} enemies, {_allySpawnPoints.Length} allies.");
+                $"Combat demo started on a {_grid.Width}x{_grid.Height} grid: {_enemySpawnPoints.Length} enemies, {_allySpawnPoints.Length} allies.");
         }
 
         private bool ValidateRefs()
@@ -84,16 +96,10 @@ namespace Hackathon.Combat
             bool valid = true;
 
             if (_enemyConfig == null || _allyConfig == null || _enemyAction == null || _allyAction == null
-                || _unitDiedEvent == null)
+                || _unitDiedEvent == null || _gridBootstrapper == null)
             {
                 GameLog.Error(LogCategory.Gameplay,
-                    "CombatBootstrapper requires two unit configs, both actions and a UnitDiedEvent.");
-                valid = false;
-            }
-
-            if (_gridSize.x <= 0 || _gridSize.y <= 0 || _cellSize <= 0f)
-            {
-                GameLog.Error(LogCategory.Gameplay, "CombatBootstrapper requires a positive grid size and cell size.");
+                    "CombatBootstrapper requires two unit configs, both actions, a UnitDiedEvent and a GridBootstrapper.");
                 valid = false;
             }
 
@@ -111,6 +117,8 @@ namespace Hackathon.Combat
             return valid;
         }
 
+        // Клетки под каждым маркером становятся препятствиями сетки: их видно в выделении клетки,
+        // они выпадают из точек спавна врагов, а поиск пути их обходит.
         private void ApplyForbiddenZones()
         {
             for (int i = 0; i < _forbiddenZones.Length; i++)
@@ -122,75 +130,117 @@ namespace Hackathon.Combat
                     continue;
                 }
 
-                _grid.ForbidArea(marker.position, marker.localScale);
+                if (!CombatDeployment.TryGetZoneCells(_grid, marker.position, marker.lossyScale, out RectInt cells))
+                {
+                    GameLog.Warn(LogCategory.Gameplay,
+                        $"Forbidden zone {marker.name} {marker.position} covers no grid cell and was skipped.");
+                    continue;
+                }
+
+                int placed = _deployment.PlaceObstacles(cells);
+                GameLog.Info(LogCategory.Gameplay, $"Forbidden zone {marker.name}: {placed} obstacle cell(s) at {cells}.");
             }
         }
 
-        private bool AreSpawnPointsWalkable()
+        // Точки появления должны стоять на проходимых клетках (не внутри запретной зоны, стены или ратуши),
+        // точки сбора — на клетках, где сетка разрешает ставить юнитов, и все на разных.
+        private bool ArePointsOnGrid()
+        {
+            // без сокращения: в лог попадают все проблемные маркеры сразу
+            return AreSpawnCellsWalkable(_enemySpawnPoints, "Enemy spawn point")
+                & AreSpawnCellsWalkable(_allySpawnPoints, "Ally spawn point")
+                & AreStationsFree();
+        }
+
+        private bool AreSpawnCellsWalkable(Transform[] markers, string role)
         {
             bool valid = true;
-
-            for (int i = 0; i < _enemySpawnPoints.Length; i++)
+            for (int i = 0; i < markers.Length; i++)
             {
-                Transform marker = _enemySpawnPoints[i];
+                Transform marker = markers[i];
                 if (marker == null)
                 {
-                    GameLog.Error(LogCategory.Gameplay, $"Enemy spawn marker {i + 1} is not assigned.");
+                    GameLog.Error(LogCategory.Gameplay, $"{role} marker {i + 1} is not assigned.");
                     valid = false;
                     continue;
                 }
 
-                if (_grid.IsWalkable(_grid.WorldToCell(marker.position)))
+                if (!TryGetCell(marker, role, out Vector2Int cell))
                 {
-                    continue;
-                }
-
-                GameLog.Error(LogCategory.Gameplay,
-                    $"Enemy spawn point {marker.name} {marker.position} is inside a forbidden zone.");
-                valid = false;
-            }
-
-            for (int i = 0; i < _allySpawnPoints.Length; i++)
-            {
-                Transform marker = _allySpawnPoints[i];
-                if (marker == null)
-                {
-                    GameLog.Error(LogCategory.Gameplay, $"Ally spawn marker {i + 1} is not assigned.");
                     valid = false;
-                    continue;
                 }
-
-                if (_grid.IsWalkable(_grid.WorldToCell(marker.position)))
+                else if (!_deployment.IsWalkable(cell))
                 {
-                    continue;
-                }
-
-                GameLog.Error(LogCategory.Gameplay,
-                    $"Ally spawn point {marker.name} {marker.position} is inside a forbidden zone.");
-                valid = false;
-            }
-
-            for (int i = 0; i < _allyStationPoints.Length; i++)
-            {
-                Transform marker = _allyStationPoints[i];
-                if (marker == null)
-                {
-                    GameLog.Error(LogCategory.Gameplay, $"Ally station marker {i + 1} is not assigned.");
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"{role} {marker.name} {marker.position} is on cell {cell} inside a forbidden zone or a wall.");
                     valid = false;
-                    continue;
                 }
-
-                if (_grid.IsWalkable(_grid.WorldToCell(marker.position)))
-                {
-                    continue;
-                }
-
-                GameLog.Error(LogCategory.Gameplay,
-                    $"Ally station point {marker.name} {marker.position} is inside a forbidden zone.");
-                valid = false;
             }
 
             return valid;
+        }
+
+        private bool AreStationsFree()
+        {
+            bool valid = true;
+            for (int i = 0; i < _allyStationPoints.Length; i++)
+            {
+                if (_allyStationPoints[i] == null)
+                {
+                    GameLog.Error(LogCategory.Gameplay, $"Ally station marker {i + 1} is not assigned.");
+                    valid = false;
+                }
+            }
+
+            // станции двух союзников не могут делить одну клетку
+            var usedCells = new HashSet<Vector2Int>();
+            for (int i = 0; i < _allySpawnPoints.Length; i++)
+            {
+                if (_allySpawnPoints[i] == null)
+                {
+                    continue; // уже отмечено в проверке точек появления
+                }
+
+                Transform marker = GetStationMarker(i);
+                if (!TryGetCell(marker, "Ally station point", out Vector2Int cell))
+                {
+                    valid = false;
+                }
+                else if (!_deployment.CanPlaceStation(cell))
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"Ally station point {marker.name} {marker.position} is on cell {cell} where the grid does not allow units (wall, building, forbidden zone or outside the base).");
+                    valid = false;
+                }
+                else if (!usedCells.Add(cell))
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"Ally station point {marker.name} {marker.position} shares cell {cell} with another ally station.");
+                    valid = false;
+                }
+            }
+
+            return valid;
+        }
+
+        // Клетка под маркером. false и ошибка в лог — маркер за пределами карты.
+        private bool TryGetCell(Transform marker, string role, out Vector2Int cell)
+        {
+            if (_deployment.TryGetCellPosition(marker.position, out cell, out _))
+            {
+                return true;
+            }
+
+            GameLog.Error(LogCategory.Gameplay, $"{role} {marker.name} {marker.position} is outside the grid.");
+            return false;
+        }
+
+        // Станция союзника — маркер с тем же номером; если его нет, станция = точка появления.
+        private Transform GetStationMarker(int allyIndex)
+        {
+            return allyIndex < _allyStationPoints.Length && _allyStationPoints[allyIndex] != null
+                ? _allyStationPoints[allyIndex]
+                : _allySpawnPoints[allyIndex];
         }
 
         private void SpawnUnits()
@@ -202,28 +252,25 @@ namespace Hackathon.Combat
                     continue;
                 }
 
-                SpawnUnit(_enemyConfig, UnitTeam.Enemy, _enemySpawnPoints[i].position, _enemyAction, _pointTarget, i);
+                SpawnUnit(_enemyConfig, UnitTeam.Enemy, CellPosition(_enemySpawnPoints[i]), _enemyAction, _pointTarget, i);
             }
 
             for (int i = 0; i < _allySpawnPoints.Length; i++)
             {
-                Transform marker = _allySpawnPoints[i];
-                if (marker == null)
+                if (_allySpawnPoints[i] == null)
                 {
                     continue;
                 }
 
-                CombatUnit unit = SpawnUnit(_allyConfig, UnitTeam.Ally, marker.position, _allyAction, null, i);
-                unit.StationPoint = i < _allyStationPoints.Length && _allyStationPoints[i] != null
-                    ? _allyStationPoints[i].position
-                    : marker.position;
+                CombatUnit unit = SpawnUnit(_allyConfig, UnitTeam.Ally, CellPosition(_allySpawnPoints[i]), _allyAction, null, i);
+                unit.StationPoint = ReserveStation(unit, GetStationMarker(i));
             }
         }
 
         private CombatUnit SpawnUnit(CombatUnitConfig config, UnitTeam team, Vector3 position, UnitActionSO action,
             PointTarget pointTarget, int index)
         {
-            CombatUnit unit = _system.Spawn(config, team, position, _grid, action, pointTarget);
+            CombatUnit unit = _system.Spawn(config, team, position, _pathfinding, action, pointTarget);
 
             GameObject placeholder = GameObject.CreatePrimitive(team == UnitTeam.Enemy
                 ? PrimitiveType.Cube
@@ -236,6 +283,27 @@ namespace Hackathon.Combat
             view.Bind(unit);
             _views.Add(view);
             return unit;
+        }
+
+        // Позиция на сетке: центр клетки по XZ, высота маркера сохраняется.
+        private Vector3 CellPosition(Transform marker)
+        {
+            _deployment.TryGetCellPosition(marker.position, out _, out Vector3 position);
+            return position;
+        }
+
+        // Точка сбора союзника: клетка станции занимается за ним на всю его жизнь.
+        private Vector3 ReserveStation(CombatUnit unit, Transform marker)
+        {
+            _deployment.TryGetCellPosition(marker.position, out Vector2Int cell, out Vector3 position);
+            if (!_deployment.TryReserveStation(unit, cell))
+            {
+                // после AreStationsFree сюда попасть нельзя — значит, сетку поменяли между проверкой и спавном
+                GameLog.Error(LogCategory.Gameplay,
+                    $"Ally station point {marker.name} {marker.position} could not reserve cell {cell}.");
+            }
+
+            return position;
         }
 
         // плоский маркер под ногами юнита, чтобы видеть его точку-станцию
@@ -265,18 +333,15 @@ namespace Hackathon.Combat
         }
 
         // Рамки в окне Scene: видно, где кто появится и что где находится.
+        // Саму сетку рисует GridDebugView.
         private void OnDrawGizmos()
         {
-            Gizmos.color = new Color(1f, 1f, 1f, 0.35f);
-            Vector3 gridCenter = _gridOrigin + new Vector3(_gridSize.x * _cellSize * 0.5f, 0f, _gridSize.y * _cellSize * 0.5f);
-            Gizmos.DrawWireCube(gridCenter, new Vector3(_gridSize.x * _cellSize, 0.02f, _gridSize.y * _cellSize));
-
             Gizmos.color = new Color(1f, 0.3f, 0.3f, 0.9f);
             for (int i = 0; i < _forbiddenZones.Length; i++)
             {
                 if (_forbiddenZones[i] != null)
                 {
-                    Gizmos.DrawWireCube(_forbiddenZones[i].position, _forbiddenZones[i].localScale);
+                    Gizmos.DrawWireCube(_forbiddenZones[i].position, _forbiddenZones[i].lossyScale);
                 }
             }
 
@@ -329,6 +394,8 @@ namespace Hackathon.Combat
 
         private void HandleUnitDied(CombatUnit unit)
         {
+            _deployment.ReleaseStation(unit); // клетка точки сбора освобождается — на ней снова можно строить
+
             for (int i = _views.Count - 1; i >= 0; i--)
             {
                 if (_views[i].Unit != unit)
@@ -357,7 +424,10 @@ namespace Hackathon.Combat
             }
 
             _views.Clear();
+            _deployment?.Dispose();
+            _deployment = null;
             _system = null;
+            _pathfinding = null;
             _grid = null;
             _pointTarget = null;
         }

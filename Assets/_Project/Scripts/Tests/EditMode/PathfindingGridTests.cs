@@ -9,17 +9,15 @@ namespace Hackathon.Tests.EditMode
     public sealed class PathfindingGridTests
     {
         [Test]
-        public void Constructor_RejectsInvalidParameters()
+        public void Constructor_RejectsMissingGrid()
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => new PathfindingGrid(0, 5, 1f, Vector3.zero));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new PathfindingGrid(5, 0, 1f, Vector3.zero));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new PathfindingGrid(5, 5, 0f, Vector3.zero));
+            Assert.Throws<ArgumentNullException>(() => new PathfindingGrid(null));
         }
 
         [Test]
         public void FindPath_OnEmptyGrid_ReturnsShortestPath()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = CreateGrid(5, out _);
 
             List<Vector3> path = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 2.5f));
 
@@ -33,8 +31,8 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void FindPath_AroundWall_UsesOnlyWalkableCells()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(2.5f, 0f, 1.5f), new Vector3(1f, 1f, 3f)); // стена: колонка x=2, ряды z=0..2
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, x: 2, zFrom: 0, zTo: 2); // стена: колонка x=2, ряды z=0..2
 
             List<Vector3> path = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 0.5f));
 
@@ -50,8 +48,8 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void FindPath_WhenColumnFullyBlocked_ReturnsNull()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(2.5f, 0f, 2.5f), new Vector3(1f, 1f, 5f));
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            BlockColumn(cells, x: 2, zFrom: 0, zTo: 4);
 
             List<Vector3> path = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 0.5f));
 
@@ -61,7 +59,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void FindPath_WhenStartEqualsEnd_ReturnsEmptyList()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = CreateGrid(5, out _);
 
             List<Vector3> path = grid.FindPath(new Vector3(1.5f, 0f, 1.5f), new Vector3(1.5f, 0f, 1.5f));
 
@@ -70,23 +68,29 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void ForbidArea_MarksCoveredCellsUnwalkable()
+        public void FindPath_WhenGridChangesLater_ReflectsItWithoutRebuilding()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
 
-            grid.ForbidArea(new Vector3(2f, 0f, 2f), new Vector3(2f, 1f, 2f));
+            List<Vector3> straight = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 0.5f));
+            Assert.That(straight, Has.Count.EqualTo(2), "Without obstacles the path is a straight line.");
 
-            Assert.That(grid.IsWalkable(new Vector2Int(1, 1)), Is.False, "A cell covered by the zone is forbidden.");
-            Assert.That(grid.IsWalkable(new Vector2Int(2, 2)), Is.False, "A cell covered by the zone is forbidden.");
-            Assert.That(grid.IsWalkable(new Vector2Int(0, 0)), Is.True, "A cell outside the zone stays walkable.");
-            Assert.That(grid.IsWalkable(new Vector2Int(3, 3)), Is.True, "A cell outside the zone stays walkable.");
+            cells.SetWalkable(new Vector2Int(1, 0), false); // на маршруте поставили стену
+
+            List<Vector3> detour = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 0.5f));
+            Assert.That(detour, Is.Not.Null);
+            Assert.That(detour, Has.Count.EqualTo(4), "The search reads walkability live: the next path goes around the new wall.");
+            foreach (Vector3 waypoint in detour)
+            {
+                Assert.That(grid.IsWalkable(grid.WorldToCell(waypoint)), Is.True);
+            }
         }
 
         [Test]
         public void FindPathToAdjacent_WhenTargetCellForbidden_EndsOnNearestWalkableCell()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(2.5f, 0f, 2.5f), new Vector3(1f, 1f, 1f)); // здание занимает клетку (2,2)
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(2, 2), false); // здание занимает клетку (2,2)
 
             List<Vector3> path = grid.FindPathToAdjacent(new Vector3(0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 2.5f));
 
@@ -100,8 +104,8 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void SegmentBlocked_ClearSegment_ReturnsFalse()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(2.5f, 0f, 2.5f), new Vector3(1f, 1f, 1f));
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(2, 2), false);
 
             Assert.That(grid.SegmentBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 0.5f)), Is.False);
         }
@@ -109,8 +113,8 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void SegmentBlocked_CrossingWall_ReturnsTrue()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(1.5f, 0f, 0.5f), new Vector3(1f, 1f, 1f)); // стена в клетке (1,0)
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(1, 0), false); // стена в клетке (1,0)
 
             Assert.That(grid.SegmentBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 0.5f)), Is.True,
                 "The segment ends inside a forbidden cell.");
@@ -121,8 +125,8 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void SegmentBlocked_AllowsEscapingCurrentForbiddenCell()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(1.5f, 0f, 0.5f), new Vector3(1f, 1f, 1f)); // клетка (1,0)
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(1, 0), false); // клетка (1,0)
 
             // юнит стоит внутри стены и двигается наружу — своя клетка не считается препятствием
             Assert.That(grid.SegmentBlocked(new Vector3(1.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 1.5f)), Is.False,
@@ -132,8 +136,8 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void FindPath_WhenStartInsideWall_CanEscape()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(1.5f, 0f, 0.5f), new Vector3(1f, 1f, 1f)); // клетка (1,0)
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(1, 0), false); // клетка (1,0)
 
             List<Vector3> path = grid.FindPath(new Vector3(1.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 4.5f));
 
@@ -144,7 +148,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void WorldToCell_AfterCellToWorldCenter_RoundTrips()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = CreateGrid(5, out _);
             Vector2Int cell = new Vector2Int(3, 2);
 
             Assert.That(grid.WorldToCell(grid.CellToWorldCenter(cell)), Is.EqualTo(cell));
@@ -153,10 +157,24 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void IsWalkable_OutsideGrid_ReturnsFalse()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = CreateGrid(5, out _);
 
             Assert.That(grid.IsWalkable(new Vector2Int(-1, 0)), Is.False);
             Assert.That(grid.IsWalkable(new Vector2Int(5, 0)), Is.False);
+        }
+
+        private static PathfindingGrid CreateGrid(int size, out FakeWalkabilityGrid cells)
+        {
+            cells = new FakeWalkabilityGrid(size, size);
+            return new PathfindingGrid(cells);
+        }
+
+        private static void BlockColumn(FakeWalkabilityGrid cells, int x, int zFrom, int zTo)
+        {
+            for (int z = zFrom; z <= zTo; z++)
+            {
+                cells.SetWalkable(new Vector2Int(x, z), false);
+            }
         }
     }
 }

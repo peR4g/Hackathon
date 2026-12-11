@@ -163,7 +163,7 @@ namespace Hackathon.Tests.EditMode
         {
             CombatSystem system = new CombatSystem(CreateAsset<UnitDiedEvent>());
             CombatUnitConfig config = CreateUnitConfig(maxHealth: 10f, damage: 2.5f);
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
                 CreateAsset<AttackPointActionSO>(), new PointTarget(new Vector3(3.5f, 0f, 0.5f), MaxHp));
             CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(1.5f, 0f, 0.5f), grid,
@@ -218,7 +218,7 @@ namespace Hackathon.Tests.EditMode
 
         private CombatUnit SpawnAlly(CombatSystem system, CombatUnitConfig config)
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             return system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
                 CreateAsset<GuardStationActionSO>());
         }
