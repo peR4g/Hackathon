@@ -1,6 +1,6 @@
 # Grid Guide — Краткий гид по сетке
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 212/212 EditMode-теста зелёные, проводка в `Alexey.unity` и play-smoke пройдены; добавлены hover/LMB/RMB-выбор, ShaderGraph-подсветка, камера 60°, Stage 1 Buildings и Stage 2 Walls). Общие контракты (`IDamageable`, ресурсы) — `Docs/CONTRACTS_GUIDE.md`. План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 218/218 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; добавлены hover/LMB/RMB-выбор, ShaderGraph-подсветка, камера 60°, Stage 1 Buildings, Stage 2 Walls и `IWalkabilityGrid`). Общие контракты (`IDamageable`, `IWalkabilityGrid`, ресурсы) — `Docs/CONTRACTS_GUIDE.md`. План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
 
 Краткая памятка для команды и агентов о том, как устроена сетка (`Hackathon.Grid`) и как с ней работать из других модулей.
 
@@ -61,6 +61,7 @@
 - **Препятствия и подписка:** для неразрушимых камней/препятствий заложен `TryPlaceObstacle(cell)` (ратуша и препятствия защищены от `TryRelease`); реагировать на изменения клеток можно через событие `CellChanged`.
 - **Hover и выбор клетки:** `GridSelectionService` хранит `HoveredCell`/`SelectedCell` (nullable), поднимает `HoveredCellChanged`/`SelectedCellChanged` только на реальных изменениях и отвечает `IsCellAvailable(cell)` = `CanBuildAt || CanPlaceUnitAt`. `GridSelectionView` тикает из `GridBootstrapper.Update()`: луч мыши кладётся на математическую плоскость `Y = 0`, ЛКМ выбирает клетку, ПКМ снимает выбор; недоступные клетки подсвечиваются красным, доступные — белым. Подсветка — общий меш и `GridCellHighlight.mat` (URP ShaderGraph, прозрачный, двусторонний), цвета/альфа идут через `MaterialPropertyBlock`.
 - **Постройки (Stage 1):** `BuildingSystem` размещает 1×1 здание только на `CanBuildAt`-клетке через `TryOccupy(cell, CellOccupantType.Building)`, снимает через `TryRelease`; `BuildingSystem.Buildings`/`TryGetBuilding` — точка чтения для других модулей. `GridSystem.Layout` отдаёт `GridLayout` (ратуша/стены/коридор), чтобы не дублировать геометрию зон.
+- **Проходимость для боя (`IWalkabilityGrid`):** `GridSystem` реализует `Hackathon.Core.IWalkabilityGrid`; `IsWalkable(cell)` читает живой occupant (`None` и `Unit` проходимы, статика вроде зданий/стен/ратуши/препятствий и OOB — нет), поэтому новые здания и проломы стен отражаются сразу без кэшей.
 
 ## 5. Пол и отладка в сцене
 - **`GridFloorView`:** автоматически подгоняет плоскость пола (с коллайдером и плейсхолдерным материалом) под мировой размер сетки.

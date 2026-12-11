@@ -9,7 +9,7 @@ namespace Hackathon.Grid
     /// Pure C# grid service: concentric base zones, occupancy rules and world-cell math.
     /// Mutations are validated with explicit failures; the enemy spawn list is kept in sync incrementally.
     /// </summary>
-    public sealed class GridSystem : IDisposable
+    public sealed class GridSystem : IWalkabilityGrid, IDisposable
     {
         private readonly GridLayout _layout;
         private readonly GridCell[] _cells;
@@ -112,6 +112,12 @@ namespace Hackathon.Grid
         public bool CanSpawnEnemyAt(Vector2Int cell)
         {
             return TryGetCell(cell, out GridCell value) && value.CanSpawnEnemy;
+        }
+
+        public bool IsWalkable(Vector2Int cell)
+        {
+            return TryGetCell(cell, out GridCell value)
+                && (value.Occupant == CellOccupantType.None || value.Occupant == CellOccupantType.Unit);
         }
 
         public bool TryOccupy(Vector2Int cell, CellOccupantType occupant)

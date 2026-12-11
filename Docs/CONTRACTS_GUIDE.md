@@ -1,11 +1,11 @@
 # Contracts Guide — Краткий гид по общим контрактам
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 212/212 EditMode-тестов зелёные; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`). Решение: `Docs/local/decisions.md` (D-019). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 218/218 EditMode-тестов зелёные; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`; добавлен `IWalkabilityGrid`, реализованный `GridSystem`). Решения: `Docs/local/decisions.md` (D-019, D-020). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
 
 Краткая памятка для команды и агентов о том, как устроены общие контракты (`Hackathon.Core`, папка `Core/Contracts/`) и как подключать к ним новые классы.
 
 ## 1. За что отвечают контракты (и за что нет)
-- **Отвечают за:** общий язык между модулями. Сейчас два: `IDamageable` — «по чему можно бить», и `IResourceCostHandler` — «кто списывает ресурсы» (описан в `BUILDINGS_GUIDE.md`, §3–4).
+- **Отвечают за:** общий язык между модулями. Сейчас три: `IDamageable` — «по чему можно бить», `IWalkabilityGrid` — «где можно ходить и как перевести `World ↔ Cell`», и `IResourceCostHandler` — «кто списывает ресурсы» (описан в `BUILDINGS_GUIDE.md`, §3–4).
 - **Не отвечают за:** симуляцию. Контракт — это тонкая «способность», а не сущность: у `IDamageable` нет позиции, команды, ИИ, стоимости и событий. Движением, выбором цели, освобождением клеток и удалением объектов владеют хозяева — `CombatSystem`, `BuildingSystem`, `WallSystem`.
 
 ## 2. Файлы и слои
@@ -13,13 +13,15 @@
 Assets/_Project/Scripts/Runtime/Core/Contracts/
 ├── IDamageable.cs              # float CurrentHp/MaxHp, IsAlive, bool TakeDamage(float)
 ├── DamageAmount.cs             # DamageAmount.IsValid(amount) — единственное правило валидного урона
+├── IWalkabilityGrid.cs         # Width/Height/CellSize, IsInBounds, IsWalkable, WorldToCell, CellToWorldCenter
 ├── ResourceType.cs             # Food, Wood, Iron, People, Trophies
 ├── ResourceAmount.cs           # [Serializable] type + amount
 └── IResourceCostHandler.cs     # CanAfford/TrySpend
 
 Assets/_Project/Scripts/Tests/EditMode/
-├── DamageableContract.cs       # общий набор проверок контракта (хелпер)
-└── DamageableContractTests.cs  # по одному тесту на каждую реализацию
+├── DamageableContract.cs            # общий набор проверок контракта (хелпер)
+├── DamageableContractTests.cs       # по одному тесту на каждую реализацию + NaN/Infinity в конструкторах
+└── WalkabilityGridContractTests.cs  # границы, World<->Cell, правило проходимости и центрированный origin
 ```
 Контракты лежат в той же сборке `Hackathon.Runtime`, отдельная папка нужна, чтобы модули (`Buildings`, `Walls`, `Combat`) не ссылались друг на друга напрямую — только на `Hackathon.Core`.
 
@@ -157,5 +159,24 @@ public void Tower_FulfillsDamageableContract()
 ## 9. Что изменилось для боевого модуля
 Единственное поведенческое изменение в коде Максима: `TakeDamage` больше не бросает `ArgumentOutOfRangeException` на `amount <= 0` — возвращает `false`. Его вызовы (`CombatUnit.FightTick`, `AttackPointActionSO`) возвращаемое значение не использовали и не используют, все 22 его теста проходят без правок.
 
-## 10. Отложено на потом
-`ICombatTarget` и адаптер «враг бьёт по зданию/стене», `IHealable`, типы урона, объединение `GridSystem` и `PathfindingGrid`, замена `PointTarget` на настоящие постройки.
+## 10. `IWalkabilityGrid`: контракт проходимости для боя и поиска пути
+```csharp
+public interface IWalkabilityGrid
+{
+    int Width { get; }
+    int Height { get; }
+    float CellSize { get; }
+    bool IsInBounds(Vector2Int cell);
+    bool IsWalkable(Vector2Int cell);
+    Vector2Int WorldToCell(Vector3 worldPosition);
+    Vector3 CellToWorldCenter(Vector2Int cell);
+}
+```
+1. **Кто реализует:** `GridSystem` (`Hackathon.Grid`). `IsWalkable(cell)` читает живое состояние клетки без кэширования: `true` только для клеток в границах с типом занятости `CellOccupantType.None` или `CellOccupantType.Unit`. Статика (`TownHall`, `Building`, `InnerWall`, `OuterWall`, `Obstacle`) и выход за границы карты возвращают `false` без исключений.
+2. **Почему `Unit` проходим:** юнит игрока не должен наглухо запирать 1-клеточный `UnitCorridor` как стена — враги должны подходить к нему на дистанцию ближнего боя, а сам юнит возвращаться на `StationPoint`.
+3. **Реакция на постройку и пролом стены:** так как `IsWalkable` смотрит напрямую в `_cells`, возведение/снос здания и пролом/восстановление стены видны поиску пути мгновенно.
+4. **Совпадение координат с `PathfindingGrid`:** индексы клеток и мировые центры `GridSystem` и `PathfindingGrid` совпадают 1-в-1 при `origin = new Vector3(-grid.WorldWidth * 0.5f, 0f, -grid.WorldHeight * 0.5f)` (проверено тестом в `WalkabilityGridContractTests`).
+5. **Следующий шаг для боевого модуля (Максим):** перевести `PathfindingGrid` на реализацию `IWalkabilityGrid`, принимать `IWalkabilityGrid` в A* и подавать `GridSystem` из бустрэппера (плюс замер производительности A* на карте `111×111`).
+
+## 11. Отложено на потом
+`ICombatTarget` и адаптер «враг бьёт по зданию/стене», `IHealable`, типы урона, перевод `PathfindingGrid`/A* на `IWalkabilityGrid`, замена `PointTarget` на настоящие постройки.
