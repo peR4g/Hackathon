@@ -61,9 +61,9 @@ Assets/
   InputSystem_Actions.inputactions
 ```
 
-## 4. Shared Contracts (`TODO`)
-- **Entry Point & Boot Order:** `GameBootstrapper` -> `TODO` (Input -> Core State -> Gameplay -> UI)
-- **SO Event Channels:** `GameEvent` / `GameEvent<T>` *(list agreed channels at kickoff)*
-- **Debug Utility:** Dedicated debug/logging class in `Core/` (`TODO`)
-- **Audio Architecture:** `TODO` (decide later)
-- **Input Action Maps:** `Assets/InputSystem_Actions.inputactions` (shared — coordinate edits)
+## 4. Shared Contracts
+- **Entry Point & Boot Order:** one scene-local `GameBootstrapper` (`Scripts/Runtime/Core/GameBootstrapper.cs`) per gameplay scene, root scale `(1, 1, 1)`, no `DontDestroyOnLoad`. `Awake()` validates serialized refs (`null` -> `GameLog.Error` + `enabled = false`, no silent fallback), calls `GameLog.Configure(_logConfig)`, constructs `GameStateController(_gameStateChangedEvent)`. `Update()` gates future ticks on `IsGameplayActive`. `OnDestroy()` releases the controller and calls `GameLog.Configure(null)`.
+- **Game State:** `GameState { Playing, Paused, Won, Lost }` (`Core/States/`). Transitions validated only by `GameStateController.TrySetState`: allowed are `Playing -> Paused|Won|Lost`, `Paused -> Playing`, `Won|Lost -> Playing` (restart); duplicates return `false` and raise nothing; every other pair (`Won <-> Lost`, `Won|Lost -> Paused`, `Paused -> Won|Lost`) logs `GameLog.Error` and returns `false`. `Paused` is a contract-only state for now: pause UX (Esc, panel, `Time.timeScale`) is deferred.
+- **SO Event Channels:** `GameEvent` (parameterless) and `GameEvent<T>` (`Core/Events/`), concrete `GameStateEvent : GameEvent<GameState>`. Asset: `Assets/_Project/ScriptableObjects/Events/GameStateChanged.asset` (shared by all scenes). Systems subscribe to the SO asset — never look up the bootstrapper or state through it — and unsubscribe symmetrically in `OnDisable`/`OnDestroy`. Raising happens only in the system that owns the change.
+- **Debug Utility:** `GameLog` (`Core/Logging/`) — static, configured once in `Bootstrapper.Awake()` from `DebugLogConfig`. `Info(LogCategory, string)` is gated by `UNITY_EDITOR`/`DEBUG` (stripped from release) and filtered by the config asset; `Warn`/`Error` are never filtered. Mutable static config resets under `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]` (class is marked `NoAutoStaticsCleanup` because the reset is explicit — see `Docs/local/decisions.md`). Asset: `Assets/_Project/ScriptableObjects/Configs/DebugLogConfig.asset`.
+- **Deferred (not part of this contract yet):** pause UX, Input Action Maps (`Assets/InputSystem_Actions.inputactions` — shared, coordinate edits), audio architecture, grid (`Docs/GRID_GUIDE.md`), `MainMenu`/`SceneLoader`, UI screens.
