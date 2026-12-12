@@ -1004,6 +1004,111 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 348938086}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &465970068
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 465970072}
+  - component: {fileID: 465970071}
+  - component: {fileID: 465970070}
+  - component: {fileID: 465970069}
+  m_Layer: 0
+  m_Name: "\u0422\u043E\u0447\u043A\u0430 \u0432\u0440\u0430\u0433\u0430 4"
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &465970069
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 465970068}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 217d360642ab23b49af3a4e05d12b68d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.ArmyPoint
+  _unitConfig: {fileID: 11400000, guid: 667b64cf1d7818d4ebd93c3f32cb44c4, type: 2}
+  _unitCount: 5
+--- !u!23 &465970070
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 465970068}
+  m_Enabled: 1
+  m_CastShadows: 1
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 1
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!33 &465970071
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 465970068}
+  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!4 &465970072
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 465970068}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0.5, z: 9}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1407005955}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!134 &609072871
 PhysicsMaterial:
   m_ObjectHideFlags: 0
@@ -1262,10 +1367,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatBootstrapper
   _enemyAction: {fileID: 11400000, guid: 8874bf0ca75c69144b32b964bcb8a398, type: 2}
   _allyAction: {fileID: 11400000, guid: 480d94993584a5b4f8541b5e49def86a, type: 2}
+  _archerAction: {fileID: 11400000, guid: 6fb75f8da1c03834093e62a154fd80ff, type: 2}
   _unitDiedEvent: {fileID: 11400000, guid: 602a9b26840232a448a80b9df945af2c, type: 2}
+  _unitCatalog: {fileID: 11400000, guid: 03209d13b4410b64abcc82ac9eb2a050, type: 2}
   _gridBootstrapper: {fileID: 1079848664}
-  _targetPointPosition: {x: 0, y: 0.5, z: 0}
-  _targetPointHealth: 100
   _forbiddenZones:
   - {fileID: 249363159}
   - {fileID: 348938087}
@@ -1279,6 +1384,7 @@ MonoBehaviour:
   - {fileID: 1773660159}
   - {fileID: 5167936}
   - {fileID: 149263086}
+  - {fileID: 465970069}
   _allySpawnPoints:
   - {fileID: 1375149288}
   - {fileID: 2126435255}
@@ -1381,9 +1487,17 @@ MonoBehaviour:
   _cameraController: {fileID: 1621758105}
   _selectionView: {fileID: 1079848666}
   _buildingPalette:
-  - {fileID: 11400000, guid: 50624127785269049a6404da8a369563, type: 2}
+  - {fileID: 11400000, guid: bfb8aaa69d7808d47b08802b35a0955c, type: 2}
+  - {fileID: 11400000, guid: a4a923a967998ff40a0f597b04c67021, type: 2}
+  - {fileID: 11400000, guid: c221be1379f47ad4cb23da5323eebf63, type: 2}
+  - {fileID: 11400000, guid: c3bc916d2653c0c44afc2a7a14fea1c1, type: 2}
+  - {fileID: 11400000, guid: 5544288cc047b9145b2c57623f42e57d, type: 2}
+  - {fileID: 11400000, guid: 57fa87b5533dbe24194a43fca3db64dc, type: 2}
   _buildingPlacedEvent: {fileID: 11400000, guid: 4f38cbd8708cca24398d378bf6bbb661, type: 2}
   _buildingRemovedEvent: {fileID: 11400000, guid: b42254326929c87428ae1134899b4198, type: 2}
+  _townHallConfig: {fileID: 11400000, guid: f0b61acc5d8a54f4f8303520012bb625, type: 2}
+  _townHallDestroyedEvent: {fileID: 11400000, guid: 512a2f909c9900045b5a92babe16d7f8, type: 2}
+  _buildingBonusChangedEvent: {fileID: 11400000, guid: f47c0f3055792704ea3e3365de4a52a4, type: 2}
   _buildingViewManager: {fileID: 2077261697}
   _buildingPlacementView: {fileID: 2077261696}
   _innerWallConfig: {fileID: 11400000, guid: 68f240c62f4de314ebda582ade283e49, type: 2}
@@ -1539,6 +1653,7 @@ Transform:
   - {fileID: 1773660158}
   - {fileID: 5167935}
   - {fileID: 149263085}
+  - {fileID: 465970072}
   m_Father: {fileID: 988345285}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1464960587

@@ -15,6 +15,7 @@ namespace Hackathon.Tests.EditMode
         private static readonly Vector2Int TownHallCell = new Vector2Int(6, 6);
         private static readonly Vector2Int InnerZoneCell = new Vector2Int(5, 5);
         private static readonly Vector2Int AnotherInnerZoneCell = new Vector2Int(7, 7);
+        private static readonly Vector2Int ThirdInnerZoneCell = new Vector2Int(6, 5);
         private static readonly Vector2Int InnerWallCell = new Vector2Int(4, 5);
         private static readonly Vector2Int OuterWallCell = new Vector2Int(2, 5);
         private static readonly Vector2Int CorridorCell = new Vector2Int(3, 5);
@@ -465,6 +466,132 @@ namespace Hackathon.Tests.EditMode
             Assert.Throws<ArgumentOutOfRangeException>(() => deployment.TryReserveStation(-1, CreateUnit(), InnerZoneCell));
         }
 
+        // ---------- Клетка под лучом (клик по сетке) ----------
+
+        [Test]
+        public void TryGetCellUnderRay_RayStraightDown_ReturnsTheCellItHits()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryGetCellUnderRay(new Ray(new Vector3(1.2f, 10f, -0.3f), Vector3.down), out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(new Vector2Int(7, 6)));
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_ObliqueRay_ReturnsWhereItCrossesTheFloor()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryGetCellUnderRay(new Ray(new Vector3(0f, 5f, 0f), new Vector3(1f, -1f, 0f)), out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(new Vector2Int(11, 6)), "The ray reaches the floor five cells east of the origin.");
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_PointingAwayFromTheFloor_IsRejected()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryGetCellUnderRay(new Ray(new Vector3(0f, 1f, 0f), Vector3.up), out Vector2Int cell), Is.False);
+            Assert.That(cell, Is.EqualTo(default(Vector2Int)));
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_CrossingTheFloorOutsideTheMap_IsRejected()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryGetCellUnderRay(new Ray(new Vector3(30f, 10f, 0f), Vector3.down), out Vector2Int cell), Is.False);
+            Assert.That(cell, Is.EqualTo(default(Vector2Int)));
+        }
+
+        // ---------- Станция армии без номера из сцены (найм в бою) ----------
+
+        [Test]
+        public void TryReserveNewStation_TwoArmiesGetDifferentIndices()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryReserveNewStation(out int first, CreateUnit(), InnerZoneCell), Is.True);
+            Assert.That(deployment.TryReserveNewStation(out int second, CreateUnit(), AnotherInnerZoneCell), Is.True);
+
+            Assert.That(first, Is.Not.EqualTo(second));
+            Assert.That(deployment.HasStationAt(InnerZoneCell), Is.True);
+            Assert.That(deployment.HasStationAt(AnotherInnerZoneCell), Is.True);
+            Assert.That(deployment.HasStationAt(ThirdInnerZoneCell), Is.False);
+        }
+
+        [Test]
+        public void TryReserveNewStation_FreshDeployment_StartsFromZero_AndUnitsJoinByThatIndex()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.TryReserveNewStation(out int index, CreateUnit(), InnerZoneCell), Is.True);
+
+            Assert.That(index, Is.EqualTo(0));
+            Assert.That(deployment.TryReserveStation(index, CreateUnit(), InnerZoneCell), Is.True, "The second unit joins the army by the index it got.");
+        }
+
+        [Test]
+        public void TryReserveNewStation_DoesNotTakeIndexOfSceneArmies()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell);
+            deployment.TryReserveStation(AnotherArmy, CreateUnit(), AnotherInnerZoneCell);
+
+            Assert.That(deployment.TryReserveNewStation(out int index, CreateUnit(), ThirdInnerZoneCell), Is.True);
+
+            Assert.That(index, Is.EqualTo(2), "Indices of the armies placed by the scene stay theirs.");
+        }
+
+        [Test]
+        public void TryReserveNewStation_ReusesIndexOfArmyThatDiedOut()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            CombatUnit firstUnit = CreateUnit();
+            Assert.That(deployment.TryReserveNewStation(out int first, firstUnit, InnerZoneCell), Is.True);
+            Assert.That(deployment.TryReserveNewStation(out _, CreateUnit(), AnotherInnerZoneCell), Is.True);
+
+            deployment.ReleaseStation(firstUnit);
+
+            Assert.That(grid.CanPlaceUnitAt(InnerZoneCell), Is.True);
+            Assert.That(deployment.TryReserveNewStation(out int reused, CreateUnit(), InnerZoneCell), Is.True);
+            Assert.That(reused, Is.EqualTo(first), "The smallest free index goes to the next army.");
+        }
+
+        [Test]
+        public void TryReserveNewStation_OnCellOfLivingArmy_IsRejected()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            Assert.That(deployment.TryReserveNewStation(out int living, CreateUnit(), InnerZoneCell), Is.True);
+
+            Assert.That(deployment.TryReserveNewStation(out _, CreateUnit(), InnerZoneCell), Is.False, "Another army cannot share the station cell.");
+
+            Assert.That(deployment.TryReserveStation(living, CreateUnit(), InnerZoneCell), Is.True, "The army itself still accepts its own units.");
+        }
+
+        [Test]
+        public void TryReserveNewStation_OnWall_IsRejected_AndKeepsCellEmpty()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+
+            Assert.That(deployment.TryReserveNewStation(out _, CreateUnit(), InnerWallCell), Is.False);
+
+            Assert.That(grid.TryGetCell(InnerWallCell, out GridCell cell), Is.True);
+            Assert.That(cell.Occupant, Is.EqualTo(CellOccupantType.InnerWall));
+        }
+
+        [Test]
+        public void TryReserveNewStation_NullUnit_Throws()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.Throws<ArgumentNullException>(() => deployment.TryReserveNewStation(out _, null, InnerZoneCell));
+        }
+
         [Test]
         public void ReleaseStation_FreesCellForBuildingAndNewArmy()
         {
@@ -531,6 +658,340 @@ namespace Hackathon.Tests.EditMode
         public void Constructor_RejectsMissingGrid()
         {
             Assert.Throws<ArgumentNullException>(() => new CombatDeployment(null));
+        }
+
+        // ---------- Стены: на них можно поставить только лучников ----------
+
+        private const int ArcherArmy = 2;
+
+        [Test]
+        public void IsWallCell_OnObstacle_IsTrue()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            Assert.That(grid.TryPlaceObstacle(InnerZoneCell), Is.True); // стена периметра базы — запретная зона
+
+            Assert.That(deployment.IsWallCell(InnerZoneCell), Is.True);
+        }
+
+        [TestCase(4, 5)] // внутреннее кольцо
+        [TestCase(2, 5)] // внешнее кольцо
+        public void IsWallCell_OnWallRings_IsTrue(int x, int y)
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.IsWallCell(new Vector2Int(x, y)), Is.True);
+        }
+
+        [TestCase(5, 5)] // земля внутри базы
+        [TestCase(3, 5)] // коридор
+        [TestCase(6, 6)] // ратуша
+        [TestCase(-1, 5)] // за краем карты
+        public void IsWallCell_WhereThereIsNoWall_IsFalse(int x, int y)
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.IsWallCell(new Vector2Int(x, y)), Is.False);
+        }
+
+        [Test]
+        public void IsWallCell_OnGate_IsFalse()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            Assert.That(deployment.TryPlaceGate(new RectInt(CorridorCell.x, CorridorCell.y, 1, 1), 100f, out _), Is.True,
+                "Precondition: the gate stands on a free corridor cell.");
+            grid.TryGetCell(CorridorCell, out GridCell gateCell);
+
+            Assert.That(gateCell.Occupant, Is.EqualTo(CellOccupantType.InnerWall), "Precondition: in the grid a gate counts as wall.");
+            Assert.That(deployment.IsWallCell(CorridorCell), Is.False, "Archers do not stand in a gateway.");
+        }
+
+        [Test]
+        public void IsWallCell_WithoutAWalkableNeighbour_IsFalse()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            grid.TryPlaceObstacle(CorridorCell);  // запад
+            grid.TryPlaceObstacle(InnerZoneCell); // восток; север и юг — клетки того же кольца стены
+
+            Assert.That(deployment.IsWallCell(InnerWallCell), Is.False, "A wall cell that cannot be climbed onto is not offered.");
+        }
+
+        [Test]
+        public void CanHostOnWall_FreeWallCell_IsTrue_UntilAnotherArmyTakesIt()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.CanHostOnWall(InnerWallCell), Is.True);
+            Assert.That(deployment.CanHostOnWall(InnerZoneCell), Is.False, "Ground is not for wall units.");
+
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), InnerWallCell, onWall: true), Is.True);
+
+            Assert.That(deployment.CanHostOnWall(InnerWallCell), Is.False, "One wall cell hosts one army.");
+        }
+
+        [Test]
+        public void TryReserveStation_OnWall_DoesNotOccupyTheCell_AndSquadUnitsJoin()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+
+            Assert.That(deployment.TryReserveNewStation(out int index, CreateUnit(), InnerWallCell, onWall: true), Is.True);
+
+            Assert.That(index, Is.Zero);
+            Assert.That(deployment.HasStationAt(InnerWallCell), Is.True);
+            grid.TryGetCell(InnerWallCell, out GridCell wallCell);
+            Assert.That(wallCell.Occupant, Is.EqualTo(CellOccupantType.InnerWall), "The wall stays a wall: its cell is not taken as a unit station.");
+            Assert.That(deployment.TryReserveStation(index, CreateUnit(), InnerWallCell, onWall: true), Is.True, "The second archer of the squad joins.");
+        }
+
+        [Test]
+        public void TryReserveStation_OnWall_AnotherArmyOnTheSameCell_IsRejected()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            deployment.TryReserveStation(Army, CreateUnit(), InnerWallCell, onWall: true);
+
+            Assert.That(deployment.TryReserveStation(ArcherArmy, CreateUnit(), InnerWallCell, onWall: true), Is.False);
+            Assert.That(deployment.TryReserveNewStation(out _, CreateUnit(), InnerWallCell, onWall: true), Is.False);
+        }
+
+        [Test]
+        public void TryReserveStation_OnWall_WhereThereIsNoWall_IsRejected_AndTakesNothing()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+
+            Assert.That(deployment.TryReserveStation(Army, CreateUnit(), InnerZoneCell, onWall: true), Is.False);
+
+            Assert.That(grid.CanPlaceUnitAt(InnerZoneCell), Is.True, "Nothing was occupied.");
+            Assert.That(deployment.HasStationAt(InnerZoneCell), Is.False);
+        }
+
+        [Test]
+        public void ReleaseStation_OnWall_LeavesTheWallStanding()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            CombatUnit archer = CreateUnit();
+            deployment.TryReserveStation(Army, archer, InnerWallCell, onWall: true);
+
+            deployment.ReleaseStation(archer);
+
+            grid.TryGetCell(InnerWallCell, out GridCell wallCell);
+            Assert.That(wallCell.Occupant, Is.EqualTo(CellOccupantType.InnerWall), "A fallen archer does not tear down the wall it stood on.");
+            Assert.That(deployment.HasStationAt(InnerWallCell), Is.False);
+            Assert.That(deployment.CanHostOnWall(InnerWallCell), Is.True, "The cell is free for the next squad.");
+        }
+
+        [Test]
+        public void Dispose_KeepsWallCells()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.TryReserveStation(Army, CreateUnit(), InnerWallCell, onWall: true);
+
+            deployment.Dispose();
+            _disposables.Remove(deployment);
+
+            grid.TryGetCell(InnerWallCell, out GridCell wallCell);
+            Assert.That(wallCell.Occupant, Is.EqualTo(CellOccupantType.InnerWall));
+        }
+
+        // ---------- Габариты стен: клик по стене и верх стены ----------
+
+        // куб стены над клеткой карты: от пола до высоты height
+        private static Bounds WallCube(int x, int y, float height = 1f)
+        {
+            return new Bounds(new Vector3(x - 6f, height * 0.5f, y - 6f), new Vector3(1f, height, 1f));
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_ClickOnWallTop_SelectsTheWallCell_NotTheCellBehindIt()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            // луч сверху, с юга: пересекает верх стены в её клетке, а на пол ушёл бы в клетку за стеной
+            Vector3 direction = new Vector3(0f, -1f, 1f).normalized;
+            Ray ray = new Ray(new Vector3(-2f, 1f, -0.7f) - direction * 5f, direction);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int floorCell), Is.True);
+            Assert.That(floorCell, Is.EqualTo(new Vector2Int(4, 6)), "Precondition: on the floor plane the ray lands behind the wall.");
+
+            deployment.AddWallBounds(WallCube(4, 5));
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int wallCell), Is.True);
+            Assert.That(wallCell, Is.EqualTo(InnerWallCell), "A click on the visible top of a wall picks the wall itself.");
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_ClickOnWallFace_SelectsTheWallCell()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            deployment.AddWallBounds(WallCube(4, 5));
+            // пологий луч с юга упирается в южную грань стены — на границе её клетки и клетки перед ней
+            Ray ray = new Ray(new Vector3(-2f, 2f, -8f), new Vector3(0f, -0.2f, 1f).normalized);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(InnerWallCell), "A click on the wall's front face picks the wall, not the ground behind it.");
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_WallOffTheRay_ChangesNothing()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            deployment.AddWallBounds(WallCube(4, 5));
+
+            Assert.That(deployment.TryGetCellUnderRay(new Ray(new Vector3(1.2f, 10f, -0.3f), Vector3.down), out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(new Vector2Int(7, 6)));
+        }
+
+        // ---------- Клик по постройке: её куб стоит над полом ----------
+
+        [Test]
+        public void TryGetCellUnderRay_ClickOnBuildingRoof_SelectsTheBuildingCell_NotTheCellBehindIt()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            // луч сверху, с юга, как из камеры: над клеткой постройки он идёт ниже стены, а на пол ушёл бы за ней
+            Vector3 direction = new Vector3(0f, -0.866f, 0.5f).normalized;
+            Ray ray = new Ray(new Vector3(-1f, 0f, -0.1f) - direction * 5f, direction);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int floorCell), Is.True);
+            Assert.That(floorCell, Is.EqualTo(new Vector2Int(5, 6)), "Precondition: on the floor the ray lands behind the building.");
+
+            grid.TryOccupy(InnerZoneCell, CellOccupantType.Building);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int buildingCell), Is.True);
+            Assert.That(buildingCell, Is.EqualTo(InnerZoneCell), "A click on the visible roof of a building picks the building.");
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_ClickOnTownHallRoof_SelectsTheTownHallCell()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            Vector3 direction = new Vector3(0f, -0.866f, 0.5f).normalized;
+            Ray ray = new Ray(new Vector3(0f, 0f, 0.9f) - direction * 5f, direction);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(TownHallCell), "The town hall is picked by its volume, like any building.");
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_ClickOnFloorBehindBuilding_StillSelectsTheFloor()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            grid.TryOccupy(InnerZoneCell, CellOccupantType.Building);
+            Vector3 direction = new Vector3(0f, -0.866f, 0.5f).normalized;
+            Ray ray = new Ray(new Vector3(-1f, 0f, 0.3f) - direction * 5f, direction);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(new Vector2Int(5, 6)), "Above the building's height the ray reaches the floor behind it: that cell is picked.");
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_ClickOnArmyPointCell_SelectsTheFloorCell()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            grid.TryOccupy(InnerZoneCell, CellOccupantType.Unit); // точка армии — не постройка, у неё нет куба
+            Vector3 direction = new Vector3(0f, -0.866f, 0.5f).normalized;
+            Ray ray = new Ray(new Vector3(-1f, 0f, -0.1f) - direction * 5f, direction);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(new Vector2Int(5, 6)));
+        }
+
+        [Test]
+        public void TryGetCellUnderRay_BuildingInFrontOfWall_SelectsTheBuilding()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            deployment.AddWallBounds(WallCube(5, 6)); // стена сразу за клеткой постройки
+            // пологий луч с юга входит в куб постройки через его южную грань и упирается в южную грань стены
+            Vector3 direction = new Vector3(0f, -0.5f, 1f).normalized;
+            Ray ray = new Ray(new Vector3(-1f, 0f, -0.2f) - direction * 8f, direction);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int wallCell), Is.True);
+            Assert.That(wallCell, Is.EqualTo(new Vector2Int(5, 6)), "Precondition: without the building the ray hits the wall.");
+
+            grid.TryOccupy(InnerZoneCell, CellOccupantType.Building);
+
+            Assert.That(deployment.TryGetCellUnderRay(ray, out Vector2Int cell), Is.True);
+            Assert.That(cell, Is.EqualTo(InnerZoneCell), "The ray reaches the building's cube before the wall behind it.");
+        }
+
+        [Test]
+        public void GetWallTop_FollowsTheHighestWallOverTheCell()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.GetWallTop(InnerWallCell), Is.Zero, "No wall over the cell: floor level.");
+
+            deployment.AddWallBounds(WallCube(4, 5, height: 0.5f));
+
+            Assert.That(deployment.GetWallTop(InnerWallCell), Is.EqualTo(0.5f).Within(0.001f));
+            Assert.That(deployment.GetWallTop(InnerZoneCell), Is.Zero, "A wall over another cell does not count.");
+
+            deployment.AddWallBounds(WallCube(4, 5, height: 2f));
+
+            Assert.That(deployment.GetWallTop(InnerWallCell), Is.EqualTo(2f).Within(0.001f), "Of overlapping walls the archer stands on the highest.");
+        }
+
+        // ---------- Клетка выхода из казармы ----------
+
+        [Test]
+        public void TryGetDeploymentCell_IsTheFreeNeighbourNearestToTheArmyPoint()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            Vector2Int[] barracks = { ThirdInnerZoneCell };
+            Assert.That(grid.TryOccupy(ThirdInnerZoneCell, CellOccupantType.Building), Is.True);
+
+            Assert.That(deployment.TryGetDeploymentCell(barracks, new Vector2Int(8, 5), out Vector2Int east), Is.True);
+            Assert.That(east, Is.EqualTo(new Vector2Int(7, 5)), "North and south of the barracks stand the wall and the town hall; east is nearer.");
+
+            Assert.That(deployment.TryGetDeploymentCell(barracks, new Vector2Int(4, 7), out Vector2Int west), Is.True);
+            Assert.That(west, Is.EqualTo(InnerZoneCell), "For a target in the west the squad leaves on the west side.");
+        }
+
+        [Test]
+        public void TryGetDeploymentCell_TwoCellBuilding_ChecksEverySide()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+            Vector2Int[] barracks = { InnerZoneCell, new Vector2Int(5, 6) }; // казарма 1×2 к западу от ратуши
+            Assert.That(deployment.PlaceObstacles(new RectInt(5, 5, 1, 2)), Is.EqualTo(2), "Precondition: both cells are taken.");
+
+            Assert.That(deployment.TryGetDeploymentCell(barracks, new Vector2Int(6, 8), out Vector2Int cell), Is.True);
+
+            Assert.That(cell, Is.EqualTo(new Vector2Int(5, 7)), "Only the north end of the building faces the target.");
+        }
+
+        [Test]
+        public void TryGetDeploymentCell_BuildingSurrounded_ReturnsFalse()
+        {
+            GridSystem grid = CreateGrid();
+            CombatDeployment deployment = Track(new CombatDeployment(grid));
+            Vector2Int[] barracks = { ThirdInnerZoneCell };
+            grid.TryOccupy(ThirdInnerZoneCell, CellOccupantType.Building);
+            grid.TryOccupy(new Vector2Int(7, 5), CellOccupantType.Building);
+            grid.TryOccupy(InnerZoneCell, CellOccupantType.Building);
+
+            Assert.That(deployment.TryGetDeploymentCell(barracks, InnerZoneCell, out Vector2Int cell), Is.False);
+            Assert.That(cell, Is.EqualTo(default(Vector2Int)));
+        }
+
+        [Test]
+        public void TryGetDeploymentCell_WithoutCells_Throws()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.Throws<ArgumentNullException>(() => deployment.TryGetDeploymentCell(null, InnerZoneCell, out _));
         }
 
         private GridSystem CreateGrid(float cellSize = 1f)

@@ -1,6 +1,6 @@
 # Contracts Guide — Краткий гид по общим контрактам
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 218/218 EditMode-тестов зелёные; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`; добавлен `IWalkabilityGrid`, реализованный `GridSystem`). Решения: `Docs/local/decisions.md` (D-019, D-020). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, EditMode-тесты зелёные: 564/564 после лучников и ратуши-цели; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit`, `PointTarget` и воротами (`Gate`); добавлен `IWalkabilityGrid`, реализованный `GridSystem`, и боевая сетка `PathfindingGrid` боёвки переведена на него). Решения: `Docs/local/decisions.md` (D-019, D-020). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`.
 
 Краткая памятка для команды и агентов о том, как устроены общие контракты (`Hackathon.Core`, папка `Core/Contracts/`) и как подключать к ним новые классы.
 
@@ -48,6 +48,7 @@ public interface IDamageable
 | `WallSegment` | `Hackathon.Walls` | неявно — имена совпадают | `IsBreached` = `!IsAlive` |
 | `CombatUnit` | `Hackathon.Combat` | явно | `Health` / `MaxHealth` / `IsDead` |
 | `PointTarget` | `Hackathon.Combat` | явно | `Health` / `MaxHealth` / `IsDestroyed` |
+| `Gate` | `Hackathon.Combat` | явно | `Health` / `MaxHealth` / `IsBreached` |
 
 **Шаблон А — новый класс** (имена контракта и так подходят):
 ```csharp
@@ -114,9 +115,10 @@ public sealed class MyUnit : IDamageable
 | Здание | `BuildingBase` → событие `Destroyed` | `BuildingSystem` освобождает клетки (кроме ратуши), убирает здание и поднимает `BuildingRemoved(Destroyed)` |
 | Стена | `WallSegment` → событие `Breached` (один раз) | `WallSystem` освобождает клетку и поднимает `WallBreached` |
 | Юнит | `CombatUnit.TakeDamage` ставит `IsDead` | `CombatSystem` на следующем `Tick` убирает юнита (`RemoveDead`) и поднимает SO-событие `UnitDiedEvent` |
-| Точка | `PointTarget.Health == 0`, `IsDestroyed` вычисляется | Ничего: `AttackPointActionSO` просто перестаёт атаковать |
+| Ратуша — главная цель врагов | `BuildingBase` → событие `Destroyed`; `PointTarget`, обёрнутый над ратушей, повторяет его своим `Destroyed` (один раз) | `BuildingSystem` убирает здание и поднимает `TownHallDestroyed`; `CombatBootstrapper` пишет в лог, подпись ратуши (`StructureView`) остаётся со словами «Ратуша разрушена» |
+| Ворота | `Gate` → событие `Breached` (один раз) | `CombatDeployment` освобождает клетки ворот (`TryRelease`), `CombatBootstrapper` перестраивает маршруты врагов |
 
-Код, написанный на `IDamageable`, не должен рассчитывать ни на какое событие: у зданий и стен свои события (`Destroyed`/`Breached`) поднимаются прямо внутри `TakeDamage`, у юнитов событие приходит позже, от системы. После смертельного удара ориентируйтесь на `IsAlive`.
+Код, написанный на `IDamageable`, не должен рассчитывать ни на какое событие: у зданий, стен, точки и ворот свои события (`Destroyed`/`Breached`) поднимаются прямо внутри `TakeDamage`, у юнитов событие приходит позже, от системы. После смертельного удара ориентируйтесь на `IsAlive`.
 
 ## 6. Как пользоваться из других модулей
 Один и тот же код бьёт по чему угодно, не зная конкретного класса:
@@ -135,7 +137,7 @@ public static void ApplyHit(IDamageable target, float amount)
 ```
 - Передавать цели можно как `IDamageable`: `ApplyHit(building)`, `ApplyHit(wallSegment)`, `ApplyHit(combatUnit)`, `ApplyHit(pointTarget)`.
 - Возвращаемое значение проверяйте только тогда, когда от него что-то зависит (серийный удар, перезарядка). `CombatUnit` и `AttackPointActionSO` его игнорируют — это нормально.
-- **Пока не работает:** враги не бьют по зданиям и стенам. У `CombatUnit` цель боя — только другой `CombatUnit`, а у `AttackPointActionSO` — только `PointTarget`. Чтобы это появилось, нужна отдельная абстракция цели (см. §8), а не расширение `IDamageable`.
+- **Пока не работает:** враги не бьют по зданиям и обычным стенам. У `CombatUnit` цель боя — только другой `CombatUnit`; у `AttackPointActionSO` — `PointTarget` и ворота на маршруте (`CombatUnit.GateTarget`, удар — прямой вызов `Gate.TakeDamage`, без абстракции цели). Чтобы появилось остальное, нужна отдельная абстракция цели (см. §8), а не расширение `IDamageable`.
 
 ## 7. Тесты
 - `DamageableContract.AssertCoreContract(create, maxHp)` — весь контракт за один вызов: старт с полным HP, отказ для `0`/`-1`/`NaN`/`±Infinity` без изменения состояния, дробный урон без округления, летальный урон с клампом в ноль, отказ мёртвой цели.
@@ -150,7 +152,7 @@ public void Tower_FulfillsDamageableContract()
 ```
 
 ## 8. Как расширять
-- **Атака зданий и стен из боя** → отдельный `ICombatTarget { IDamageable Damageable; Vector3 Position; }` (или адаптер), который `CombatUnit` сможет выбрать целью. Не добавлять позицию, команду и выбор цели в `IDamageable`.
+- **Атака зданий и стен из боя** → отдельный `ICombatTarget { IDamageable Damageable; Vector3 Position; }` (или адаптер), который `CombatUnit` сможет выбрать целью. Не добавлять позицию, команду и выбор цели в `IDamageable`. Ворота — единственный частный случай, который пока бьётся напрямую (`AttackPointActionSO` → `Gate`); при появлении `ICombatTarget` их стоит перевести на него.
 - **Лечение** → отдельный `IHealable`.
 - **Типы урона** (огонь/физический) → только когда появится реальный потребитель; сигнатура `TakeDamage(float)` остаётся.
 - **Изменение контракта** — одним изменением: интерфейс + все реализации + контрактные тесты + этот гайд + `ARCHITECTURE.md` §4.
@@ -175,8 +177,9 @@ public interface IWalkabilityGrid
 1. **Кто реализует:** `GridSystem` (`Hackathon.Grid`). `IsWalkable(cell)` читает живое состояние клетки без кэширования: `true` только для клеток в границах с типом занятости `CellOccupantType.None` или `CellOccupantType.Unit`. Статика (`TownHall`, `Building`, `InnerWall`, `OuterWall`, `Obstacle`) и выход за границы карты возвращают `false` без исключений.
 2. **Почему `Unit` проходим:** юнит игрока не должен наглухо запирать 1-клеточный `UnitCorridor` как стена — враги должны подходить к нему на дистанцию ближнего боя, а сам юнит возвращаться на `StationPoint`.
 3. **Реакция на постройку и пролом стены:** так как `IsWalkable` смотрит напрямую в `_cells`, возведение/снос здания и пролом/восстановление стены видны поиску пути мгновенно.
-4. **Совпадение координат с `PathfindingGrid`:** индексы клеток и мировые центры `GridSystem` и `PathfindingGrid` совпадают 1-в-1 при `origin = new Vector3(-grid.WorldWidth * 0.5f, 0f, -grid.WorldHeight * 0.5f)` (проверено тестом в `WalkabilityGridContractTests`).
-5. **Следующий шаг для боевого модуля (Максим):** перевести `PathfindingGrid` на реализацию `IWalkabilityGrid`, принимать `IWalkabilityGrid` в A* и подавать `GridSystem` из бустрэппера (плюс замер производительности A* на карте `111×111`).
+4. **Координаты `PathfindingGrid`:** боевая сетка (`Hackathon.Combat.PathfindingGrid`) больше не хранит ни размера, ни начала координат — её конструктор принимает `IWalkabilityGrid`, и перевод `World ↔ Cell` идёт напрямую в него. Совпадение координат гарантируется самой конструкцией (проверено тестом `GridSystem_And_PathfindingGrid_AgreeOnCells` в `WalkabilityGridContractTests`).
+5. **Боевой модуль на контракте:** `PathfindingGrid(IWalkabilityGrid)` — A* читает проходимость вживую; `CombatBootstrapper` берёт `GridSystem` у `GridBootstrapper.Grid` (в `Start`, после всех `Awake`). Запретные зоны и точки сбора боёвки расставляет `CombatDeployment` (`Scripts/Runtime/Combat/`): клетки под маркёром зоны становятся `Obstacle`, а станция армии союзников занимает одну клетку как `Unit` — сразу за всю армию (`TryReserveStation(armyIndex, unit, cell)`): юниты одной армии (до 5, стоят в слотах внутри клетки) делят её, другая армия на ту же клетку не проходит, клетка освобождается, когда погибает последний юнит армии. Строить на ней нельзя, ходить — можно (п. 2). Клетки ворот (`Gate`, `CombatDeployment.TryPlaceGate`) занимаются как `InnerWall` — единственный блокирующий тип, который освобождает `TryRelease` (`Obstacle` он не отпускает): строить и ставить станции там нельзя, после разрушения ворот клетки освобождаются. Для поиска пути клетки ворот проходимы всегда, но с ценой по команде: `FindPath`/`FindPathToAdjacent`/`SegmentBlocked` принимают `UnitTeam` — для союзника ворота стоят как обычный шаг, для врага вход в целые ворота стоит `1 + цена ломки` (по умолчанию `PathfindingGrid.DefaultIntactGatePathCost` = 10 клеток), в сломанные — 1. `IsWalkable` при этом для клеток ворот возвращает `false` — это состояние сетки, а не правило прохода. Для армии, нанятой в бою (у неё нет номера из сцены), станцию занимает `TryReserveNewStation(out stationIndex, unit, cell)` — номер подбирает развёртка (наименьший свободный), а `HasStationAt(cell)` отвечает, держит ли клетку какая-нибудь армия. Клетка под лучом из камеры (клик по сетке) находится через `TryGetCellUnderRay(ray, out cell)` — пересечение луча с полом сетки; стена или ворота, встреченные лучом раньше пола, дают свою клетку (габариты вносит `AddWallBounds`), а `GetWallTop(cell)` — верх стены над клеткой, на нём стоят лучники. Станция лучников — на клетке стены (`IsWallCell`/`CanHostOnWall`, резерв `TryReserveStation(..., onWall: true)`): клетку она не занимает и не освобождает, но другую армию на неё не пускает. `TryGetDeploymentCell(cells, toward, out cell)` — свободная клетка рядом с казармой, из которой выходит нанятый отряд.
+6. **Производительность A* на `111×111` (замер порта алгоритма вне Unity):** путь внутри внутренней зоны — сотые доли миллисекунды; длинный путь снаружи или через пролом — единицы миллисекунд; недостижимая цель (юнит снаружи замкнутых стен) — разворачивается вся внешняя область, ~11 000 клеток. Пока кольца стен замкнуты, точки появления врагов внутри базы — не проблема; перед спавном снаружи нужна оптимизация A* и отказ от повтора поиска каждый кадр (отложено, §11).
 
 ## 11. Отложено на потом
-`ICombatTarget` и адаптер «враг бьёт по зданию/стене», `IHealable`, типы урона, перевод `PathfindingGrid`/A* на `IWalkabilityGrid`, замена `PointTarget` на настоящие постройки.
+`ICombatTarget` и адаптер «враг бьёт по зданию/стене» (сейчас враг бьёт по ратуше через обёртку `PointTarget` и по воротам напрямую), `IHealable`, типы урона, оптимизация A* на большой карте (бинарная куча вместо перебора открытого списка; повтор поиска при недостижимой цели не каждый кадр).

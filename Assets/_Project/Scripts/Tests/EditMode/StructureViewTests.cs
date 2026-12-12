@@ -185,6 +185,58 @@ namespace Hackathon.Tests.EditMode
             Assert.That(cube.transform.childCount, Is.Zero, "The label created at runtime does not outlive its view.");
         }
 
+        // ---------- подпись без куба (ратушу рисует BuildingViewManager) ----------
+
+        [Test]
+        public void Bind_OnLabelOnlyObject_HangsTheLabelAtTheGivenHeight()
+        {
+            GameObject owner = new GameObject("Ратуша (подпись)");
+            _createdObjects.Add(owner);
+            StructureView view = owner.AddComponent<StructureView>();
+            Assert.That(owner.GetComponent<Renderer>(), Is.Null, "Precondition: there is no cube to colour.");
+
+            view.Bind(new PointTarget(Vector3.zero, 1000f), "Ратуша", "Ратуша разрушена", null, 2.2f);
+
+            Assert.That(LabelText(view), Is.EqualTo("Ратуша 1000 / 1000 HP"));
+            Assert.That(Label(view).transform.position.y, Is.EqualTo(2.2f).Within(FloatTolerance),
+                "The label hangs above the town hall building, which is taller than a cube.");
+        }
+
+        [Test]
+        public void Sync_DestroyedLabelOnlyObject_ShowsDestroyedName_AndKeepsItsPlace()
+        {
+            GameObject owner = new GameObject("Ратуша (подпись)");
+            _createdObjects.Add(owner);
+            StructureView view = owner.AddComponent<StructureView>();
+            view.Bind(new PointTarget(Vector3.zero, 100f), "Ратуша", "Ратуша разрушена", null, 2.2f);
+            Transform label = Label(view).transform;
+            Vector3 labelPosition = label.position;
+
+            ((PointTarget)view.Structure).TakeDamage(100f);
+            Assert.DoesNotThrow(() => view.Sync()); // куба нет — раскрашивать нечего
+
+            Assert.That(LabelText(view), Is.EqualTo("Ратуша разрушена"), "The label outlives the building and names its fall.");
+            Assert.That(Vector3.Distance(label.position, labelPosition), Is.LessThan(FloatTolerance));
+        }
+
+        // куб стоит основанием на полу, а не центром на высоте 0.5: руина всё равно лежит на полу
+        [Test]
+        public void Sync_DestroyedTallCube_RuinRestsOnTheFloor()
+        {
+            GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cube.transform.position = new Vector3(0f, 0.9f, 0f);
+            cube.transform.localScale = new Vector3(2.7f, 1.8f, 2.7f);
+            _createdObjects.Add(cube);
+            StructureView view = cube.AddComponent<StructureView>();
+            view.Bind(new PointTarget(Vector3.zero, 100f), "Ратуша", "Ратуша разрушена");
+
+            ((PointTarget)view.Structure).TakeDamage(100f);
+            view.Sync();
+
+            Assert.That(view.transform.position.y - view.transform.localScale.y * 0.5f, Is.EqualTo(0f).Within(0.001f),
+                "The ruin's base is on the floor.");
+        }
+
         private StructureView CreatePointView(PointTarget point)
         {
             GameObject cube = CreateCube(scale: Vector3.one);

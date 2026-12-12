@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Hackathon.Combat
+{
+    // Найм отряда из казармы: выбор юнита и числа → постановка точки армии. Чистый C#: панель только
+    // показывает состояние и вызывает методы, а армию по ArmyRequested спавнит CombatBootstrapper.
+    // Отряд — один тип юнитов; юниты появляются сразу, без очереди и стоимости.
+    public sealed class RecruitFlow
+    {
+        public enum Phase
+        {
+            Idle,     // панель закрыта
+            Choosing, // казарма выбрана: выбирается юнит и число
+            Placing   // отряд выбран: ждёт клетку точки армии
+        }
+
+        private readonly UnitCatalog _catalog;
+        private readonly Func<UnitCatalog.Unit, Vector2Int, bool> _canPlace;
+        private readonly List<UnitCatalog.Unit> _options = new List<UnitCatalog.Unit>();
+
+        // canPlace — можно ли поставить точку армии этого юнита в клетку: правило зависит от типа юнита
+        // (лучник — только на стену).
+        public RecruitFlow(UnitCatalog catalog, Func<UnitCatalog.Unit, Vector2Int, bool> canPlace)
+        {
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            _canPlace = canPlace ?? throw new ArgumentNullException(nameof(canPlace));
+        }
+
+        public Phase CurrentPhase { get; private set; }
+
+        // Что открывает найм — попадает в заголовок панели (например, «Казарма (2, 3)»).
+        public string SourceName { get; private set; } = string.Empty;
+
+        // Юниты, которых открывают и казарма, и каталог, в порядке казармы.
+        public IReadOnlyList<UnitCatalog.Unit> Options => _options;
+
+        public int SelectedIndex { get; private set; } = -1;
+
+        public UnitCatalog.Unit? Selected => SelectedIndex >= 0 ? _options[SelectedIndex] : (UnitCatalog.Unit?)null;
+
+        public int Count { get; private set; } = 1;
+
+        // Предел отряда: сколько юнитов помещается в точку армии, но не больше, чем открыла казарма.
+        public int MaxCount { get; private set; } = 1;
+
+        public event Action Changed;
+
+        public event Action<UnitCatalog.Unit, int, Vector2Int> ArmyRequested;
+
+        // Клик по клетке, где точке армии стоять нельзя; найм остаётся в режиме постановки.
+        public event Action PlacementRejected;
+
+        // Открывает найм. skippedIds — через запятую id казармы, которых нет в каталоге (пусто, если все нашлись).
+        // false — казарма не открывает ни одного юнита из каталога; найм остаётся закрытым.
+        public bool TryOpen(string sourceName, IReadOnlyList<string> unlockedUnitIds, int maxBatchSize, out string skippedIds)
+        {
+            if (string.IsNullOrWhiteSpace(sourceName))
+            {
+                throw new ArgumentException("Source name must not be empty.", nameof(sourceName));
+            }
+
+            if (unlockedUnitIds == null)
+            {
+                throw new ArgumentNullException(nameof(unlockedUnitIds));
+            }
+
+            if (maxBatchSize < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxBatchSize));
+            }
+
+            _options.Clear();
+            var skipped = new List<string>();
+            for (int i = 0; i < unlockedUnitIds.Count; i++)
+            {
+                string id = unlockedUnitIds[i];
+                if (_catalog.TryGet(id, out UnitCatalog.Unit unit))
+                {
+                    _options.Add(unit);
+                }
+                else
+                {
+                    skipped.Add(id);
+                }
+            }
+
+            skippedIds = string.Join(", ", skipped.ToArray());
+            if (_options.Count == 0)
+            {
+                Cancel();
+                return false;
+            }
+
+            SourceName = sourceName;
+            MaxCount = Mathf.Min(maxBatchSize, ArmyFormation.MaxUnits);
+            SelectedIndex = 0;
+            Count = 1;
+            CurrentPhase = Phase.Choosing;
+            Changed?.Invoke();
+            return true;
+        }
+
+        public bool TrySelect(int optionIndex)
+        {
+            if (CurrentPhase != Phase.Choosing || optionIndex < 0 || optionIndex >= _options.Count)
+            {
+                return false;
+            }
+
+            if (SelectedIndex == optionIndex)
+            {
+                return true;
+            }
+
+            SelectedIndex = optionIndex;
+            Changed?.Invoke();
+            return true;
+        }
+
+        // Число юнитов отряда; за пределы 1..MaxCount не выходит.
+        public void ChangeCount(int delta)
+        {
+            int next = Mathf.Clamp(Count + delta, 1, MaxCount);
+            if (next == Count)
+            {
+                return;
+            }
+
+            Count = next;
+            Changed?.Invoke();
+        }
+
+        // Отряд выбран — дальше казарма ждёт клетку точки армии.
+        public bool TryConfirm()
+        {
+            if (CurrentPhase != Phase.Choosing)
+            {
+                return false;
+            }
+
+            CurrentPhase = Phase.Placing;
+            Changed?.Invoke();
+            return true;
+        }
+
+        // Ставит точку армии в клетку. false — клетка не подошла выбранному юниту (canPlace): найм остаётся
+        // в режиме постановки.
+        public bool TryPlace(Vector2Int cell)
+        {
+            if (CurrentPhase != Phase.Placing)
+            {
+                return false;
+            }
+
+            UnitCatalog.Unit unit = Selected.Value;
+            if (!_canPlace(unit, cell))
+            {
+                PlacementRejected?.Invoke();
+                return false;
+            }
+
+            int count = Count;
+            Reset();
+            Changed?.Invoke(); // панель закрывается ещё до того, как появится армия
+            // найм уже закрыт: обработчик ArmyRequested может открыть его заново
+            ArmyRequested?.Invoke(unit, count, cell);
+            return true;
+        }
+
+        // Esc и короткий правый клик: отменяют постановку точки и закрывают найм. Пока выбирается отряд, панель
+        // открыта и жест остаётся другим системам — тем же Esc игрок выходит из режима стройки грида, и найм
+        // не должен пропадать вместе с ним.
+        public void CancelPlacement()
+        {
+            if (CurrentPhase != Phase.Placing)
+            {
+                return;
+            }
+
+            Cancel();
+        }
+
+        public void Cancel()
+        {
+            if (CurrentPhase == Phase.Idle)
+            {
+                return;
+            }
+
+            Reset();
+            Changed?.Invoke();
+        }
+
+        private void Reset()
+        {
+            CurrentPhase = Phase.Idle;
+            SourceName = string.Empty;
+            _options.Clear();
+            SelectedIndex = -1;
+            Count = 1;
+            MaxCount = 1;
+        }
+    }
+}

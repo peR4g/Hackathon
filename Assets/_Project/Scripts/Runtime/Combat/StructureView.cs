@@ -3,8 +3,9 @@ using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Тонкая вьюха разрушаемой постройки (главная точка, ворота): плавающая подпись с запасом прочности,
-    // а когда постройка разрушена — осевший на пол тёмный куб вместо целого.
+    // Тонкая вьюха разрушаемой постройки (ворота): плавающая подпись с запасом прочности, а когда постройка
+    // разрушена — осевший на пол тёмный куб вместо целого. Она же — подпись без куба (ратушу рисует
+    // BuildingViewManager, а её прочность показывает эта вьюха на пустом объекте).
     // Состояние только читается через IDamageable; что делать дальше, вьюха не решает.
     public sealed class StructureView : MonoBehaviour
     {
@@ -22,16 +23,18 @@ namespace Hackathon.Combat
         private string _name;            // «Главная точка», «Ворота 1»
         private string _destroyedName;   // «Главная точка разрушена», «Ворота 1 разрушены»
         private TextMesh _label;
-        private Renderer _renderer;
+        private Renderer _renderer;      // куб постройки; null — подпись без куба
         private Vector3 _intactScale;
         private bool _destroyedShown;
 
         public IDamageable Structure => _structure;
 
-        // Привязывает вьюху к постройке. Объект вьюхи — куб постройки.
+        // Привязывает вьюху к постройке. Объект вьюхи — куб постройки или пустой объект-подпись.
         // name — как постройка зовётся в подписи, пока цела; destroyedName — подпись после разрушения.
         // intactTint — цвет куба, пока постройка цела; null — оставить цвет, заданный в сцене.
-        public void Bind(IDamageable structure, string name, string destroyedName, Color? intactTint = null)
+        // labelHeight — на какой высоте над объектом висит подпись (куб бывает выше стандартного).
+        public void Bind(IDamageable structure, string name, string destroyedName, Color? intactTint = null,
+            float labelHeight = LabelHeight)
         {
             _structure = structure;
             _name = name;
@@ -44,7 +47,7 @@ namespace Hackathon.Combat
                 ApplyTint(intactTint.Value);
             }
 
-            CreateLabel();
+            CreateLabel(labelHeight);
             Sync();
         }
 
@@ -99,9 +102,11 @@ namespace Hackathon.Combat
             _destroyedShown = true;
 
             Vector3 labelPosition = _label != null ? _label.transform.position : Vector3.zero;
+            // куб стоит основанием на полу (y = 0): во столько же раз сжимается его высота и высота центра
             Vector3 destroyedScale = new Vector3(_intactScale.x, _intactScale.y * DestroyedHeightFraction, _intactScale.z);
             transform.localScale = destroyedScale;
-            transform.position -= Vector3.up * (_intactScale.y - destroyedScale.y) * 0.5f;
+            transform.position = new Vector3(
+                transform.position.x, transform.position.y * DestroyedHeightFraction, transform.position.z);
 
             ApplyTint(DestroyedColor);
 
@@ -115,6 +120,11 @@ namespace Hackathon.Combat
 
         private void ApplyTint(Color color)
         {
+            if (_renderer == null)
+            {
+                return; // подпись без куба: раскрашивать нечего
+            }
+
             var tint = new MaterialPropertyBlock();
             tint.SetColor(ColorId, color);
             tint.SetColor(BaseColorId, color);
@@ -122,14 +132,14 @@ namespace Hackathon.Combat
         }
 
         // подпись над кубом, тем же шрифтом и стилем, что и подписи юнитов
-        private void CreateLabel()
+        private void CreateLabel(float labelHeight)
         {
             GameObject labelObject = new GameObject("Label");
             labelObject.transform.SetParent(transform, false);
 
             // масштаб куба может быть любым (маркёр шириной в несколько клеток) — подпись в мире не растягивается
             Vector3 ownerScale = transform.lossyScale;
-            labelObject.transform.localPosition = new Vector3(0f, LabelHeight / ownerScale.y, 0f);
+            labelObject.transform.localPosition = new Vector3(0f, labelHeight / ownerScale.y, 0f);
             labelObject.transform.localScale = InverseOf(ownerScale);
 
             _label = labelObject.AddComponent<TextMesh>();

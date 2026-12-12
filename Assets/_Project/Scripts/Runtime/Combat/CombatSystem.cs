@@ -70,9 +70,9 @@ namespace Hackathon.Combat
             for (int i = 0; i < _units.Count; i++)
             {
                 CombatUnit unit = _units[i];
-                if (unit.IsDead)
+                if (unit.IsDead || unit.IsMarching)
                 {
-                    continue;
+                    continue; // идущий на станцию не начинает боёв: он дерётся, когда дойдёт
                 }
 
                 CombatUnit best = FindTarget(unit, unit.Position, unit.AttackRadius, withinReachOnly: true, out int bestPriority);
@@ -94,9 +94,9 @@ namespace Hackathon.Combat
                     continue; // своя цель и тот, кто бьёт юнита, не меняются
                 }
 
-                if (best.FightTarget == null && best.CanReach(unit))
+                if (best.FightTarget == null && !best.IsMarching && best.CanReach(unit))
                 {
-                    best.EnterFight(unit);
+                    best.EnterFight(unit); // идущего на станцию можно бить, но он не отбивается
                 }
             }
         }

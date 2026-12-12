@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace Hackathon.Editor
 {
-    // Подписывает расстановку прямо в окне Scene: видно, где враги, союзники,
-    // их станции и точка атаки. В режиме Play подписи рисуют сами юниты (UnitView).
+    // Подписывает расстановку прямо в окне Scene: видно, где враги, союзники, их станции, стены и ворота.
+    // Главную цель врагов — ратушу — рисует грид. В режиме Play подписи рисуют сами юниты (UnitView).
     [CustomEditor(typeof(Hackathon.Combat.CombatBootstrapper))]
     public sealed class CombatBootstrapperEditor : UnityEditor.Editor
     {
@@ -69,9 +69,6 @@ namespace Hackathon.Editor
                     Handles.Label(marker.position + Vector3.up * 1.4f, "Ворота " + (i + 1));
                 }
             }
-
-            SerializedProperty point = so.FindProperty("_targetPointPosition");
-            Handles.Label(point.vector3Value + Vector3.up * 0.7f, "Точка атаки врагов");
         }
     }
 }

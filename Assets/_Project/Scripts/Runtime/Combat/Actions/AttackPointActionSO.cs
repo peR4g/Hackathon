@@ -15,6 +15,17 @@ namespace Hackathon.Combat
                 return;
             }
 
+            // лучник не подходит вплотную: бьёт издалека, как только постройка в радиусе выстрела и видна
+            if (unit.IsRanged && unit.CanReach(point.Footprint))
+            {
+                if (unit.TryAttack(deltaTime))
+                {
+                    point.TakeDamage(unit.Damage);
+                }
+
+                return;
+            }
+
             // враг всегда идёт прямо в точку; если она стоит на запретных клетках (здание) —
             // к свободной клетке рядом с ней, ближайшей к нему по маршруту
             if (!unit.PathRequested && !unit.RequestPath(point.Position) && !unit.RequestPathToAdjacent(point.Position))
@@ -41,6 +52,7 @@ namespace Hackathon.Combat
 
         // Ворота на маршруте врага. В радиусе удара — стоим и бьём по таймеру, вне радиуса — подходим.
         // Разрушенные ворота больше не мешают: маршрут строится заново, с учётом их новой цены.
+        // Лучнику нужна ещё и прямая до ворот: сквозь стены он не бьёт.
         private static void BreakGate(CombatUnit unit, Gate gate, float deltaTime)
         {
             if (gate.IsBreached)
@@ -49,7 +61,10 @@ namespace Hackathon.Combat
                 return;
             }
 
-            if (gate.DistanceTo(unit.Position) <= unit.AttackRadius)
+            bool inReach = unit.IsRanged
+                ? unit.CanReach(gate.Footprint)
+                : gate.DistanceTo(unit.Position) <= unit.AttackRadius;
+            if (inReach)
             {
                 if (unit.TryAttack(deltaTime))
                 {

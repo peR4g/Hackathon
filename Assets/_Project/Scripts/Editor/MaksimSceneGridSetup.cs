@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hackathon.Buildings;
 using Hackathon.Combat;
 using Hackathon.Grid;
 using UnityEditor;
@@ -10,7 +11,9 @@ using UnityEngine.SceneManagement;
 namespace Hackathon.Editor
 {
     // Копирует грид из Alexey.unity в MaksimScene (GridView, камера, BuildingsRoot, WallsRoot) и привязывает
-    // расстановку боёвки к сетке; вторым пунктом меню замыкает базу стенами с воротами.
+    // расстановку боёвки к сетке; вторым пунктом меню замыкает базу стенами с воротами; третьим переносит
+    // в GridBootstrapper ссылки на ассеты из Alexey.unity (палитра зданий, ратуша, события, стены);
+    // четвёртый добавляет лучников (конфиги, действие лучника, найм из казармы и армия вражеских лучников).
     // YAML сцены руками не правим (AGENTS.md) — только через этот инструмент.
     // Повторный запуск безопасен: грид и маркёры не дублируются, обновляются только привязка и положение маркёров.
     // Отчёт пишется в консоль (без модальных окон, чтобы инструмент можно было запускать извне, через MCP).
@@ -18,6 +21,8 @@ namespace Hackathon.Editor
     {
         private const string MenuPath = "Hackathon/Scenes/Maksim Scene - Copy Grid From Alexey";
         private const string EncloseMenuPath = "Hackathon/Scenes/Maksim Scene - Enclose Base With Gates";
+        private const string SyncMenuPath = "Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey";
+        private const string ArchersMenuPath = "Hackathon/Scenes/Maksim Scene - Add Archers";
         private const string LogPrefix = "[MaksimSceneGridSetup] ";
 
         private const string SourceScenePath = "Assets/_Project/Scenes/TestScenes/Alexey.unity";
@@ -42,6 +47,36 @@ namespace Hackathon.Editor
         // конфиги типов юнитов, которые ставятся на точки армии
         private const string EnemyConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyConfig.asset";
         private const string AllyConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/AllyConfig.asset";
+
+        // каталог юнитов для найма: id, под которым казарма открывает юнита, → конфиг юнита
+        private const string UnitCatalogPath = "Assets/_Project/ScriptableObjects/Configs/Combat/UnitCatalog.asset";
+        private const string DefaultRecruitUnitId = "melee";     // так юнит записан в BarracksConfig
+        private const string DefaultRecruitUnitName = "Мечник"; // как он зовётся в панели найма
+
+        // лучники: конфиги юнитов и действие ставятся рядом с остальной боёвкой
+        private const string CombatConfigFolder = "Assets/_Project/ScriptableObjects/Configs/Combat";
+        private const string ArcherConfigName = "ArcherConfig";
+        private const string EnemyArcherConfigName = "EnemyArcherConfig";
+        private const string ArcherActionName = "ShootFromStationAction";
+        private const string ArcherTag = "Archer";
+        private const string EnemyArcherTag = "EnemyArcher";
+        private const string ArcherRecruitUnitId = "archer";
+        private const string ArcherRecruitUnitName = "Лучник";
+        private const string BarracksConfigPath = "Assets/_Project/ScriptableObjects/Configs/Buildings/BarracksConfig.asset";
+
+        // стартовые характеристики лучников; дальше правятся в конфигах
+        private const float ArcherMaxHealth = 40f;
+        private const float EnemyArcherMaxHealth = 45f;
+        private const float ArcherDamage = 4f;
+        private const float ArcherAttackInterval = 1.5f;
+        private const float ArcherMoveSpeed = 2f;
+        private const float ArcherAttackRadius = 7f;
+        private const float ArcherDetectionRadius = 7f;
+
+        // армия вражеских лучников: к северу от базы, за стеной — видно, как они держат дистанцию и идут к воротам
+        private const string EnemyArcherPointName = "Точка врага 4";
+        private const int EnemyArcherCount = 5;
+        private static readonly Vector3 EnemyArcherPointPosition = new Vector3(0f, 0.5f, 9f);
 
         // сколько колец клеток обходить, если маркёр стоит там, где сетка его не принимает
         private const int NearestCellSearchRadius = 4;
@@ -103,7 +138,23 @@ namespace Hackathon.Editor
             });
         }
 
-        // Общая часть обоих пунктов меню: открывает сцену, выполняет настройку одной группой Undo и сохраняет результат.
+        // Переносит в GridBootstrapper ссылки на ассеты из Alexey.unity — когда коллега добавляет в бустраппер
+        // новое поле, в MaksimScene оно остаётся пустым, и грид в Play не создаётся.
+        [MenuItem(SyncMenuPath)]
+        public static void SyncGridWiringFromAlexeyScene()
+        {
+            RunSetup("Sync Grid Wiring From Alexey Scene", SyncGridWiring);
+        }
+
+        // Добавляет лучников: конфиги союзного и вражеского лучника, действие лучника, запись в каталоге найма
+        // и в списке юнитов казармы, теги юнитов, армию вражеских лучников в сцене и привязку действия к боёвке.
+        [MenuItem(ArchersMenuPath)]
+        public static void AddArchers()
+        {
+            RunSetup("Add Archers", AddArchersToScene);
+        }
+
+        // Общая часть пунктов меню: открывает сцену, выполняет настройку одной группой Undo и сохраняет результат.
         private static void RunSetup(string undoName, Action<Scene, List<string>> setup)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -141,14 +192,20 @@ namespace Hackathon.Editor
 
             Undo.CollapseUndoOperations(undoGroup);
 
-            // вместе со сценой Unity записывает и другие изменённые (dirty) ассеты проекта — как Ctrl+S в редакторе
-            if (!EditorSceneManager.SaveScene(target))
+            // в файл уходит только сцена: несохранённые правки ассетов остаются в редакторе несохранёнными
+            List<string> keptUnsaved = new List<string>();
+            if (!SaveGuard.SaveScene(target, keptUnsaved))
             {
                 Debug.LogError(LogPrefix + "The scene was not saved:\n" + string.Join("\n", report));
                 return;
             }
 
             Debug.Log(LogPrefix + "Done, " + target.name + " is saved.");
+            foreach (string path in keptUnsaved)
+            {
+                Debug.LogWarning(LogPrefix + "⚠ Unsaved changes of '" + path + "' are left unsaved in the editor.");
+            }
+
             foreach (string line in report)
             {
                 if (line.StartsWith("⚠"))
@@ -286,6 +343,328 @@ namespace Hackathon.Editor
             report.Add("Старая «" + OldCameraName + "» удалена; AudioListener перенесён на «" + GridCameraName + "».");
         }
 
+        // ---------- Синхронизация привязки грида ----------
+
+        // Ссылки на ассеты переносятся по имени поля; ссылки на объекты сцены — нет: в MaksimScene свои
+        // GridView, BuildingsRoot, WallsRoot и камера. Пустая такая ссылка попадает в отчёт предупреждением.
+        private static void SyncGridWiring(Scene target, List<string> report)
+        {
+            if (IsLoaded(SceneManager.GetSceneByPath(SourceScenePath)))
+            {
+                throw new InvalidOperationException("Alexey.unity is open in the editor. Close it and run the tool again.");
+            }
+
+            GameObject gridView = FindRoot(target, GridViewName);
+            GridBootstrapper gridBootstrapper = gridView != null ? gridView.GetComponent<GridBootstrapper>() : null;
+            if (gridBootstrapper == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
+            }
+
+            int copied = 0;
+            List<string> missing = new List<string>();
+            Scene source = EditorSceneManager.OpenScene(SourceScenePath, OpenSceneMode.Additive);
+            try
+            {
+                GameObject sourceView = FindRoot(source, GridViewName);
+                GridBootstrapper sourceBootstrapper = sourceView != null ? sourceView.GetComponent<GridBootstrapper>() : null;
+                if (sourceBootstrapper == null)
+                {
+                    throw new InvalidOperationException($"{SourceScenePath} has no '{GridViewName}' with a GridBootstrapper.");
+                }
+
+                SerializedObject serialized = new SerializedObject(gridBootstrapper);
+                SerializedProperty sourceProperty = new SerializedObject(sourceBootstrapper).GetIterator();
+                bool enterChildren = true;
+                while (sourceProperty.NextVisible(enterChildren))
+                {
+                    enterChildren = false;
+                    if (sourceProperty.propertyPath == "m_Script")
+                    {
+                        continue;
+                    }
+
+                    SerializedProperty targetProperty = serialized.FindProperty(sourceProperty.propertyPath);
+                    if (targetProperty == null)
+                    {
+                        continue;
+                    }
+
+                    if (sourceProperty.propertyType == SerializedPropertyType.ObjectReference)
+                    {
+                        copied += CopyAssetReference(sourceProperty, targetProperty, missing);
+                        continue;
+                    }
+
+                    // массив переносится по элементам; лишние элементы целевого массива не трогаются
+                    if (!sourceProperty.isArray || sourceProperty.arraySize == 0
+                        || sourceProperty.GetArrayElementAtIndex(0).propertyType != SerializedPropertyType.ObjectReference)
+                    {
+                        continue;
+                    }
+
+                    if (targetProperty.arraySize < sourceProperty.arraySize)
+                    {
+                        targetProperty.arraySize = sourceProperty.arraySize;
+                    }
+
+                    for (int i = 0; i < sourceProperty.arraySize; i++)
+                    {
+                        copied += CopyAssetReference(
+                            sourceProperty.GetArrayElementAtIndex(i), targetProperty.GetArrayElementAtIndex(i), missing);
+                    }
+                }
+
+                serialized.ApplyModifiedProperties();
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(source, true); // без сохранения: Alexey.unity остаётся нетронутой
+            }
+
+            report.Add("GridBootstrapper: перенесено ссылок на ассеты " + copied + ".");
+            foreach (string field in missing)
+            {
+                report.Add("⚠ Поле «" + field + "» в Alexey.unity указывает на объект сцены, а здесь пусто — привяжите вручную.");
+            }
+        }
+
+        // 1 — ссылка перенесена. Ассет переносится всегда; вместо объекта сцены-источника остаётся
+        // значение целевой сцены, и оно же проверяется на пустоту.
+        private static int CopyAssetReference(SerializedProperty source, SerializedProperty target, List<string> missing)
+        {
+            if (source.propertyType != SerializedPropertyType.ObjectReference)
+            {
+                return 0;
+            }
+
+            UnityEngine.Object value = source.objectReferenceValue;
+            if (value == null)
+            {
+                return 0;
+            }
+
+            if (!EditorUtility.IsPersistent(value))
+            {
+                if (target.objectReferenceValue == null)
+                {
+                    missing.Add(source.propertyPath);
+                }
+
+                return 0;
+            }
+
+            target.objectReferenceValue = value;
+            return 1;
+        }
+
+        // ---------- Лучники ----------
+
+        private static void AddArchersToScene(Scene target, List<string> report)
+        {
+            CombatUnitConfig archer = EnsureArcherConfig(ArcherConfigName, ArcherTag, ArcherMaxHealth, wallOnly: true, report);
+            CombatUnitConfig enemyArcher = EnsureArcherConfig(
+                EnemyArcherConfigName, EnemyArcherTag, EnemyArcherMaxHealth, wallOnly: false, report);
+            UnitActionSO archerAction = EnsureArcherAction(report);
+            EnsureCatalogEntry(archer, report);
+            EnsureBarracksUnlocks(ArcherRecruitUnitId, report);
+
+            // объекты юнитов получают тег типа при спавне
+            int tags = UnitTagSync.EnsureTagsExist(new[] { ArcherTag, EnemyArcherTag });
+            report.Add("Теги юнитов «" + ArcherTag + "», «" + EnemyArcherTag + "»: добавлено в TagManager " + tags + ".");
+
+            EnsureEnemyArcherPoint(target, enemyArcher, report);
+            SnapCombatMarkers(target, report); // новая точка армии встаёт в клетку и попадает в привязку боёвки
+
+            GameObject combatRoot = FindRoot(target, TargetCombatRootName);
+            SetReference(combatRoot.GetComponent<CombatBootstrapper>(), "_archerAction", archerAction);
+            report.Add("CombatBootstrapper: действие лучника привязано.");
+        }
+
+        // Конфиг юнита-лучника. Существующий конфиг не меняется: характеристики правятся в инспекторе.
+        // wallOnly — союзный лучник: его точку армии можно поставить только на стену.
+        private static CombatUnitConfig EnsureArcherConfig(
+            string assetName, string tag, float maxHealth, bool wallOnly, List<string> report)
+        {
+            CombatUnitConfig config = AssetDatabase.LoadAssetAtPath<CombatUnitConfig>(CombatConfigFolder + "/" + assetName + ".asset");
+            if (config != null)
+            {
+                report.Add("Конфиг «" + assetName + "» уже есть.");
+                return config;
+            }
+
+            config = ScriptableObject.CreateInstance<CombatUnitConfig>();
+            AssetDatabase.CreateAsset(config, CombatConfigFolder + "/" + assetName + ".asset");
+
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_unitTag").stringValue = tag;
+            SetNumber(serialized, "_maxHealth", maxHealth);
+            SetNumber(serialized, "_damage", ArcherDamage);
+            SetNumber(serialized, "_attackInterval", ArcherAttackInterval);
+            SetNumber(serialized, "_moveSpeed", ArcherMoveSpeed);
+            SetNumber(serialized, "_attackRadius", ArcherAttackRadius);
+            SetNumber(serialized, "_detectionRadius", ArcherDetectionRadius);
+            SetFlag(serialized, "_isRanged", true);
+            SetFlag(serialized, "_wallOnly", wallOnly);
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssetIfDirty(config); // только этот конфиг
+
+            report.Add("Создан конфиг «" + assetName + "»: тег " + tag + ", прочность " + maxHealth + ", урон " + ArcherDamage
+                + " раз в " + ArcherAttackInterval + " с, радиус выстрела " + ArcherAttackRadius + "."
+                + (wallOnly ? " Ставится только на стену." : string.Empty));
+            return config;
+        }
+
+        private static UnitActionSO EnsureArcherAction(List<string> report)
+        {
+            string path = CombatConfigFolder + "/" + ArcherActionName + ".asset";
+            UnitActionSO action = AssetDatabase.LoadAssetAtPath<UnitActionSO>(path);
+            if (action != null)
+            {
+                report.Add("Действие лучника «" + ArcherActionName + "» уже есть.");
+                return action;
+            }
+
+            action = ScriptableObject.CreateInstance<ShootFromStationActionSO>();
+            AssetDatabase.CreateAsset(action, path);
+            report.Add("Создано действие лучника «" + ArcherActionName + "».");
+            return action;
+        }
+
+        // Запись лучника в каталоге найма (id казармы → имя в панели → конфиг юнита).
+        private static void EnsureCatalogEntry(CombatUnitConfig archer, List<string> report)
+        {
+            UnitCatalog catalog = AssetDatabase.LoadAssetAtPath<UnitCatalog>(UnitCatalogPath) ?? EnsureUnitCatalog(report);
+            SerializedObject serialized = new SerializedObject(catalog);
+            SerializedProperty units = serialized.FindProperty("_units");
+            for (int i = 0; i < units.arraySize; i++)
+            {
+                if (units.GetArrayElementAtIndex(i).FindPropertyRelative("_id").stringValue == ArcherRecruitUnitId)
+                {
+                    report.Add("Каталог юнитов: запись «" + ArcherRecruitUnitId + "» уже есть.");
+                    return;
+                }
+            }
+
+            units.arraySize++;
+            SerializedProperty entry = units.GetArrayElementAtIndex(units.arraySize - 1);
+            entry.FindPropertyRelative("_id").stringValue = ArcherRecruitUnitId;
+            entry.FindPropertyRelative("_displayName").stringValue = ArcherRecruitUnitName;
+            entry.FindPropertyRelative("_config").objectReferenceValue = archer;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssetIfDirty(catalog); // только каталог
+
+            report.Add("Каталог юнитов: добавлена запись " + ArcherRecruitUnitId + " («" + ArcherRecruitUnitName + "») → " + archer.name + ".");
+        }
+
+        // Казарма открывает лучника: id дописывается в список юнитов казармы.
+        private static void EnsureBarracksUnlocks(string unitId, List<string> report)
+        {
+            BuildingConfigBase barracks = AssetDatabase.LoadAssetAtPath<BuildingConfigBase>(BarracksConfigPath);
+            if (barracks == null)
+            {
+                throw new InvalidOperationException($"Building config '{BarracksConfigPath}' is missing.");
+            }
+
+            if (EditorUtility.IsDirty(barracks))
+            {
+                // сохраняли бы и чужие несохранённые правки конфига
+                throw new InvalidOperationException($"'{BarracksConfigPath}' has unsaved changes in the editor. Save or revert them first.");
+            }
+
+            SerializedObject serialized = new SerializedObject(barracks);
+            SerializedProperty ids = serialized.FindProperty("_unlockedUnitIds");
+            if (ids == null)
+            {
+                throw new InvalidOperationException($"'{BarracksConfigPath}' has no serialized field '_unlockedUnitIds'.");
+            }
+
+            for (int i = 0; i < ids.arraySize; i++)
+            {
+                if (ids.GetArrayElementAtIndex(i).stringValue == unitId)
+                {
+                    report.Add("Казарма уже открывает юнита «" + unitId + "».");
+                    return;
+                }
+            }
+
+            ids.arraySize++;
+            ids.GetArrayElementAtIndex(ids.arraySize - 1).stringValue = unitId;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssetIfDirty(barracks); // только конфиг казармы
+
+            report.Add("Казарма: добавлен юнит «" + unitId + "».");
+        }
+
+        // Точка армии вражеских лучников — маркёр с ArmyPoint в папке «Точки врагов», как «Точка врага 1–3».
+        // Существующий маркёр не дублируется; число лучников на нём не меняется.
+        private static void EnsureEnemyArcherPoint(Scene target, CombatUnitConfig enemyArcher, List<string> report)
+        {
+            GameObject combatRoot = FindRoot(target, TargetCombatRootName);
+            if (combatRoot == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{TargetCombatRootName}'.");
+            }
+
+            Transform group = FindOrCreateGroup(combatRoot.transform, EnemySpawnGroup);
+            Transform existing = group.Find(EnemyArcherPointName);
+            ArmyPoint point = existing != null ? existing.GetComponent<ArmyPoint>() : null;
+            if (point != null)
+            {
+                report.Add("«" + EnemyArcherPointName + "» уже есть.");
+            }
+            else
+            {
+                GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Undo.RegisterCreatedObjectUndo(marker, "Add Archers");
+                if (marker.scene != target)
+                {
+                    SceneManager.MoveGameObjectToScene(marker, target);
+                }
+
+                marker.name = EnemyArcherPointName;
+                marker.transform.SetParent(group, false);
+                marker.transform.position = EnemyArcherPointPosition;
+                marker.transform.localScale = Vector3.one;
+                Undo.DestroyObjectImmediate(marker.GetComponent<Collider>()); // у остальных маркёров коллайдера нет
+                point = Undo.AddComponent<ArmyPoint>(marker);
+                SerializedObject pointData = new SerializedObject(point);
+                SerializedProperty count = pointData.FindProperty("_unitCount");
+                if (count == null)
+                {
+                    throw new InvalidOperationException($"{nameof(ArmyPoint)} has no serialized field '_unitCount'.");
+                }
+
+                count.intValue = EnemyArcherCount;
+                pointData.ApplyModifiedPropertiesWithoutUndo();
+                report.Add("Создана «" + EnemyArcherPointName + "»: " + EnemyArcherCount + " вражеских лучника к северу от базы.");
+            }
+
+            SetReference(point, "_unitConfig", enemyArcher);
+        }
+
+        private static void SetNumber(SerializedObject serialized, string propertyName, float value)
+        {
+            SerializedProperty property = serialized.FindProperty(propertyName);
+            if (property == null)
+            {
+                throw new InvalidOperationException($"{nameof(CombatUnitConfig)} has no serialized field '{propertyName}'.");
+            }
+
+            property.floatValue = value;
+        }
+
+        private static void SetFlag(SerializedObject serialized, string propertyName, bool value)
+        {
+            SerializedProperty property = serialized.FindProperty(propertyName);
+            if (property == null)
+            {
+                throw new InvalidOperationException($"{nameof(CombatUnitConfig)} has no serialized field '{propertyName}'.");
+            }
+
+            property.boolValue = value;
+        }
+
         // ---------- Расстановка боёвки на сетке ----------
 
         private static void SnapCombatMarkers(Scene target, List<string> report)
@@ -349,9 +728,45 @@ namespace Hackathon.Editor
             SetArray(combat, "_enemySpawnPoints", enemySpawnPoints);
             SetArray(combat, "_allySpawnPoints", allySpawnPoints);
             SetArray(combat, "_allyStationPoints", allyStationPoints);
+            SetReference(combat, "_unitCatalog", EnsureUnitCatalog(report));
             Selection.activeGameObject = combatRoot;
             report.Add("CombatBootstrapper привязан к GridBootstrapper; массивы маркёров и точек армии заполнены по папкам сцены."
                 + (gateMarkers.Length == 0 ? " Ворота не привязаны: нет папки «" + GateGroup + "»." : string.Empty));
+        }
+
+        // Каталог юнитов для найма. Создаётся с одной записью — id из казармы и конфиг союзника;
+        // существующий каталог не меняется: состав юнитов в нём правится в инспекторе.
+        private static UnitCatalog EnsureUnitCatalog(List<string> report)
+        {
+            UnitCatalog catalog = AssetDatabase.LoadAssetAtPath<UnitCatalog>(UnitCatalogPath);
+            if (catalog != null)
+            {
+                report.Add("Каталог юнитов уже есть: «" + catalog.name + "», записей " + catalog.Count + ".");
+                return catalog;
+            }
+
+            CombatUnitConfig allyConfig = AssetDatabase.LoadAssetAtPath<CombatUnitConfig>(AllyConfigPath);
+            if (allyConfig == null)
+            {
+                throw new InvalidOperationException($"Unit config '{AllyConfigPath}' is missing.");
+            }
+
+            catalog = ScriptableObject.CreateInstance<UnitCatalog>();
+            AssetDatabase.CreateAsset(catalog, UnitCatalogPath);
+
+            SerializedObject serialized = new SerializedObject(catalog);
+            SerializedProperty units = serialized.FindProperty("_units");
+            units.arraySize = 1;
+            SerializedProperty entry = units.GetArrayElementAtIndex(0);
+            entry.FindPropertyRelative("_id").stringValue = DefaultRecruitUnitId;
+            entry.FindPropertyRelative("_displayName").stringValue = DefaultRecruitUnitName;
+            entry.FindPropertyRelative("_config").objectReferenceValue = allyConfig;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssetIfDirty(catalog);
+
+            report.Add("Создан каталог юнитов «" + catalog.name + "»: " + DefaultRecruitUnitId + " («" + DefaultRecruitUnitName + "») → " + allyConfig.name
+                + ". Состав юнитов правится в инспекторе каталога.");
+            return catalog;
         }
 
         // Замыкает базу: создаёт недостающие маркёры периметра — как «Стена 1–3», куб без коллайдера

@@ -15,6 +15,7 @@ namespace Hackathon.Combat
         private float _attackTimer;
         private float _pathRetryIn;            // > 0 — пути до цели охоты нет, ждём перед новой попыткой
         private Vector2Int _pursuedCell;       // клетка, где стояла цель охоты, когда строился маршрут
+        private bool _wallStation;             // станция марша на стене: маршрут ведёт к соседней клетке, дальше — напрямую
 
         // расстояние по XZ, меньше которого юнит считается уже стоящим в точке
         private const float ArrivalTolerance = 0.001f;
@@ -49,6 +50,13 @@ namespace Hackathon.Combat
         public float MaxHealth => _config.MaxHealth;
         public float DetectionRadius => _config.DetectionRadius;
         public float AttackRadius => _config.AttackRadius;
+
+        // Лучник: бьёт издалека, по прямой.
+        public bool IsRanged => _config.IsRanged;
+
+        // Юнит идёт на станцию (нанят в казарме): в пути он не выбирает целей и не отбивается —
+        // дерётся, когда дойдёт. Снимается в MarchToStation.
+        public bool IsMarching { get; private set; }
 
         // Тип юнита из конфига — тот же тег стоит на его объекте в сцене.
         public string Tag => _config.UnitTag;
@@ -141,10 +149,110 @@ namespace Hackathon.Combat
 
         // Достаёт ли юнит ударов до противника: тот в радиусе атаки, и между ними нет стены
         // или закрытых для юнита ворот (та же проверка отрезка, что при движении).
+        // Лучник бьёт по прямой, и клетка цели не считается: так он стреляет со стены и сам становится
+        // целью других лучников, а мечнику стоящий на стене недосягаем — клетка стены непроходима.
         public bool CanReach(CombatUnit target)
         {
-            return SqrDistanceXZ(Position, target.Position) <= AttackRadius * AttackRadius
-                && !_grid.SegmentBlocked(Position, target.Position, Team);
+            if (SqrDistanceXZ(Position, target.Position) > AttackRadius * AttackRadius)
+            {
+                return false;
+            }
+
+            return _config.IsRanged
+                ? !_grid.SightBlocked(Position, target.Position, Team)
+                : !_grid.SegmentBlocked(Position, target.Position, Team);
+        }
+
+        // Выстрел по постройке (ратуша, ворота): расстояние до её ближайшей точки в радиусе атаки,
+        // и на прямой до неё нет стены или закрытых ворот. Клетки самой постройки не считаются.
+        public bool CanReach(CellFootprint target)
+        {
+            return target.DistanceTo(Position) <= AttackRadius
+                && !_grid.SightBlocked(Position, target.NearestPointTo(Position), Team, target.Cells);
+        }
+
+        // Юнит отправляется на свою станцию пешком (вышел из казармы) — см. IsMarching.
+        public void StartMarch()
+        {
+            IsMarching = true;
+        }
+
+        // Шаг марша на станцию: по маршруту, а на стену — с соседней клетки напрямую. true — ещё идёт.
+        // Вызывается действием юнита; CombatSystem идущему целей не даёт.
+        public bool MarchToStation(float deltaTime)
+        {
+            if (!IsMarching)
+            {
+                return false;
+            }
+
+            if (ArrivedAtStation())
+            {
+                FinishMarch();
+                return false;
+            }
+
+            if (!PathRequested)
+            {
+                // пути нет — новая попытка не раньше чем через PathRetryDelay (как в погоне)
+                if (_pathRetryIn > 0f)
+                {
+                    _pathRetryIn -= deltaTime;
+                    if (_pathRetryIn > PathRetryTolerance)
+                    {
+                        return true;
+                    }
+                }
+
+                // станция на стене: по сетке до неё не дойти, последние метры — напрямую
+                _wallStation = !_grid.IsWalkable(_grid.WorldToCell(StationPoint));
+                bool found = _wallStation ? RequestPathToAdjacent(StationPoint) : RequestPath(StationPoint);
+                if (!found)
+                {
+                    _pathRetryIn = PathRetryDelay;
+                    return true;
+                }
+            }
+
+            if (Path.Count > 0)
+            {
+                MoveAlongPath(deltaTime);
+                if (Path.Count > 0)
+                {
+                    return true;
+                }
+
+                if (ArrivedAtStation())
+                {
+                    FinishMarch(); // маршрут довёл точно до слота станции
+                    return false;
+                }
+            }
+
+            if (!_wallStation)
+            {
+                return true; // маршрут кончился не у станции (путь сброшен) — новый построит следующий тик
+            }
+
+            Position = Vector3.MoveTowards(Position, StationPoint, _config.MoveSpeed * deltaTime);
+            if (ArrivedAtStation())
+            {
+                FinishMarch();
+                return false;
+            }
+
+            return true;
+        }
+
+        private bool ArrivedAtStation()
+        {
+            return SqrDistanceXZ(Position, StationPoint) <= ArrivalTolerance * ArrivalTolerance;
+        }
+
+        private void FinishMarch()
+        {
+            IsMarching = false;
+            InvalidatePath();
         }
 
         // Расстояние между точками по XZ: высота, на которой юнита оставили в окне Scene, на бой не влияет.

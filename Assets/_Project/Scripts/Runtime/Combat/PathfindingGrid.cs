@@ -108,17 +108,78 @@ namespace Hackathon.Combat
         // intactGate — целые ворота на отрезке, если отрезок упирается именно в них.
         public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team, out Gate intactGate)
         {
+            return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false);
+        }
+
+        public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team = UnitTeam.Ally)
+        {
+            return Blocked(from, to, team, out _, new RectInt(), alongWalls: false);
+        }
+
+        // Обзор стрелка до юнита: чужая стена или (для врага) целые ворота на прямой. Не считаются клетка самой
+        // цели и стена, на которой стоит стрелок или цель, — иначе лучник на стене не мог бы ни стрелять с неё
+        // (в том числе вдоль своей стены), ни быть целью.
+        public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team)
+        {
+            Vector2Int targetCell = WorldToCell(to);
+            return Blocked(from, to, team, out _, new RectInt(targetCell.x, targetCell.y, 1, 1), alongWalls: true);
+        }
+
+        // Обзор стрелка до постройки (ратуша, ворота): её собственные клетки не считаются.
+        public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team, RectInt targetCells)
+        {
+            return Blocked(from, to, team, out _, targetCells, alongWalls: false);
+        }
+
+        // Общая проверка прямой: отрезок from → to, клетки targetCells пропускаются. alongWalls — проверка
+        // обзора: непроходимые клетки, идущие по прямой от клетки стрелка и к клетке цели, не мешают (стена,
+        // на которой кто-то из них стоит); мешает только стена между ними.
+        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out Gate intactGate, RectInt targetCells, bool alongWalls)
+        {
             Vector2Int currentCell = WorldToCell(from);
             float cellSize = _grid.CellSize;
             float length = Vector3.Distance(from, to);
             int samples = Mathf.Max(2, Mathf.CeilToInt(length / (cellSize * 0.4f)));
+
+            // стена вплотную к цели: от конца прямой назад до первой проходимой клетки
+            int targetWallFrom = int.MaxValue;
+            if (alongWalls && !IsPassable(WorldToCell(to)))
+            {
+                for (int i = samples; i >= 1; i--)
+                {
+                    Vector2Int cell = WorldToCell(Vector3.Lerp(from, to, (float)i / samples));
+                    if (cell == currentCell || targetCells.Contains(cell))
+                    {
+                        continue;
+                    }
+
+                    if (IsPassable(cell))
+                    {
+                        break;
+                    }
+
+                    targetWallFrom = i;
+                }
+            }
+
+            bool onShootersWall = alongWalls && !IsPassable(currentCell);
             for (int i = 1; i <= samples; i++)
             {
                 float t = (float)i / samples;
                 Vector2Int cell = WorldToCell(Vector3.Lerp(from, to, t));
-                if (cell == currentCell)
+                if (cell == currentCell || targetCells.Contains(cell) || i >= targetWallFrom)
                 {
                     continue;
+                }
+
+                if (onShootersWall)
+                {
+                    if (!IsPassable(cell))
+                    {
+                        continue; // та же стена, на которой стоит стрелок
+                    }
+
+                    onShootersWall = false; // прямая сошла со стены — дальше стены чужие
                 }
 
                 if (team == UnitTeam.Enemy && _gatesByCell.TryGetValue(cell, out Gate gate) && !gate.IsBreached)
@@ -136,11 +197,6 @@ namespace Hackathon.Combat
 
             intactGate = null;
             return false;
-        }
-
-        public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team = UnitTeam.Ally)
-        {
-            return SegmentBlocked(from, to, team, out _);
         }
 
         // Кратчайший путь по свободным клеткам; для врага — самый дешёвый с учётом ворот.

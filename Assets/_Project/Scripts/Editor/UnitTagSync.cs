@@ -69,10 +69,12 @@ namespace Hackathon.Editor
                 created++;
             }
 
+            // на диск уходит только TagManager: обычное сохранение его не пишет, а SaveAssets записала бы
+            // и другие изменённые ассеты проекта
             if (created > 0)
             {
                 tagManager.ApplyModifiedProperties();
-                AssetDatabase.SaveAssets();
+                SaveGuard.SaveAsset(tagManager.targetObject);
             }
 
             return created;

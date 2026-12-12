@@ -1,19 +1,30 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using Hackathon.Buildings;
 using Hackathon.Core;
 using Hackathon.Grid;
+using Hackathon.Walls;
 
 namespace Hackathon.Combat
 {
     // Минимальный бустрап боевого модуля для личной тестовой сцены (сцена-локальный вход,
     // отдельный от GameBootstrapper — см. Docs/BOOTSTRAP_GUIDE.md).
     // Берёт готовую сетку карты у GridBootstrapper, расставляет по ней запретные зоны, ворота и точки армии,
-    // строит точку атаки и юнитов, затем каждый кадр тикает систему боёв.
+    // делает главной целью врагов ратушу, строит юнитов, затем каждый кадр тикает систему боёв. Он же проводит
+    // найм из казарм: клик по казарме открывает панель; выбранный отряд выходит из казармы и идёт к поставленной
+    // точке армии.
     public sealed class CombatBootstrapper : MonoBehaviour
     {
         // толщина таблички-плейсхолдера станции
         private const float StationPlateThickness = 0.02f;
+
+        // подпись ратуши висит над её зданием (высота 1.8 у TownHall_Placeholder)
+        private const float TownHallLabelHeight = 2.2f;
+
+        // правый клик считается коротким (отменяет найм), если кнопка отпущена не дальше этого от нажатия
+        private const float CancelClickMaxPixels = 5f;
 
         // цвет ворот: деревянный куб в Play и рамка того же цвета в Scene
         private static readonly Color GateTint = new Color(0.55f, 0.36f, 0.2f);
@@ -24,17 +35,16 @@ namespace Hackathon.Combat
         [SerializeField] private AttackPointActionSO _enemyAction;
         [Tooltip("Действие союзника: охранять свою станцию и атаковать врагов в радиусе")]
         [SerializeField] private UnitActionSO _allyAction;
+        [Tooltip("Действие лучника союзников: дойти до точки армии на стене и стрелять с места")]
+        [SerializeField] private UnitActionSO _archerAction;
         [Tooltip("Событие, которое срабатывает при смерти любого юнита")]
         [SerializeField] private UnitDiedEvent _unitDiedEvent;
+        [Tooltip("Каталог юнитов для найма: связывает id юнита из казармы с конфигом юнита")]
+        [SerializeField] private UnitCatalog _unitCatalog;
 
         [Header("Сетка карты")]
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
         [SerializeField] private GridBootstrapper _gridBootstrapper;
-
-        [Header("Точка, которую атакуют враги (жёлтая рамка в Scene)")]
-        [SerializeField] private Vector3 _targetPointPosition = Vector3.zero;
-        [Tooltip("Сколько урона выдержит точка")]
-        [SerializeField] private float _targetPointHealth = 100f;
 
         [Header("Расстановка на сцене")]
         [Tooltip("Маркеры запретных зон: позиция = центр, масштаб = размер. Клетки сетки под маркером становятся препятствиями — юниты их обходят")]
@@ -55,15 +65,28 @@ namespace Hackathon.Combat
         [SerializeField, Min(1)] private int _intactGatePathCost = PathfindingGrid.DefaultIntactGatePathCost;
 
         private GridSystem _grid;
+        private BuildingSystem _buildings;
+        private Camera _camera;
         private CombatDeployment _deployment;
         private PathfindingGrid _pathfinding;
         private CombatSystem _system;
         private PointTarget _pointTarget;
-        private StructureView _pointView;
+        private TownHallBuilding _townHall;
+        private StructureView _townHallView;
         private readonly List<UnitView> _views = new List<UnitView>();
         private readonly List<Gate> _gates = new List<Gate>();
         private readonly List<Transform> _gateMarkersOfGates = new List<Transform>(); // маркёр i — ворота из _gates[i]
         private readonly List<StructureView> _gateViews = new List<StructureView>();
+
+        // найм из казарм
+        private RecruitFlow _recruitFlow;
+        private RecruitPanelView _recruitPanel;
+        private int _recruitedArmies;
+        private IReadOnlyList<Vector2Int> _recruitSourceCells = Array.Empty<Vector2Int>(); // клетки казармы, из которой идёт найм
+        private Vector2 _rightPressPosition;
+        private bool _rightPressActive;
+        private readonly Dictionary<Vector2Int, GameObject> _armyPointPlates = new Dictionary<Vector2Int, GameObject>(); // клетка → табличка нанятой точки армии
+        private bool _tornDown; // TearDown уже выполнен: при выходе из Play он приходит и в OnApplicationQuit, и в OnDestroy
 
         // Start, а не Awake: сетку создаёт GridBootstrapper в своём Awake, а Start гарантированно
         // выполняется после всех Awake сцены — порядок задан без ScriptExecutionOrder.
@@ -84,8 +107,26 @@ namespace Hackathon.Combat
                 return;
             }
 
+            // постройки грида нужны найму (клик по казарме), камера — чтобы узнать клетку под курсором
+            _buildings = _gridBootstrapper.Buildings;
+            _camera = Camera.main;
+            if (_buildings == null || _camera == null)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    "CombatBootstrapper: GridBootstrapper exposes no buildings or the scene has no MainCamera; recruiting is impossible.");
+                enabled = false;
+                return;
+            }
+
+            if (!ValidateUnitCatalog())
+            {
+                enabled = false;
+                return;
+            }
+
             _deployment = new CombatDeployment(_grid);
             ApplyForbiddenZones();
+            CollectWallBounds();
 
             if (!PlaceGates() || !ArePointsOnGrid())
             {
@@ -99,16 +140,22 @@ namespace Hackathon.Combat
                 _pathfinding.RegisterGate(_gates[i]);
             }
 
-            _pointTarget = new PointTarget(_targetPointPosition, _targetPointHealth);
+            if (!TryCreatePointTarget())
+            {
+                enabled = false;
+                return;
+            }
+
             _pointTarget.Destroyed += HandlePointDestroyed;
             _system = new CombatSystem(_unitDiedEvent);
             _unitDiedEvent.Raised += HandleUnitDied;
 
             int enemyCount = SpawnEnemies();
             int allyCount = SpawnAllies();
+            CreateRecruitFlow();
             CreateStationPlaceholders();
             CreateGateViews();
-            CreatePointPlaceholder();
+            CreateTownHallLabel();
 
             GameLog.Info(LogCategory.Gameplay,
                 $"Combat demo started on a {_grid.Width}x{_grid.Height} grid: {enemyCount} enemies in {_enemySpawnPoints.Length} army point(s), {allyCount} allies in {_allySpawnPoints.Length}, {_gates.Count} gate(s).");
@@ -118,16 +165,18 @@ namespace Hackathon.Combat
         {
             bool valid = true;
 
-            if (_enemyAction == null || _allyAction == null || _unitDiedEvent == null || _gridBootstrapper == null)
+            if (_enemyAction == null || _allyAction == null || _unitDiedEvent == null || _unitCatalog == null
+                || _gridBootstrapper == null)
             {
                 GameLog.Error(LogCategory.Gameplay,
-                    "CombatBootstrapper requires both actions, a UnitDiedEvent and a GridBootstrapper.");
+                    "CombatBootstrapper requires both actions, a UnitDiedEvent, a UnitCatalog and a GridBootstrapper.");
                 valid = false;
             }
 
-            if (_targetPointHealth <= 0f)
+            if (_unitCatalog != null && UsesAlliedArchers() && _archerAction == null)
             {
-                GameLog.Error(LogCategory.Gameplay, "CombatBootstrapper requires positive target point health.");
+                GameLog.Error(LogCategory.Gameplay,
+                    "CombatBootstrapper: allied archers (a ranged unit in the UnitCatalog or at an ally army point) need their own action.");
                 valid = false;
             }
 
@@ -137,6 +186,33 @@ namespace Hackathon.Combat
             }
 
             return valid;
+        }
+
+        // Есть ли лучники союзников в каталоге найма или среди точек армии — им нужно действие лучника.
+        private bool UsesAlliedArchers()
+        {
+            for (int i = 0; i < _unitCatalog.Count; i++)
+            {
+                if (IsArcher(_unitCatalog.GetAt(i).Config))
+                {
+                    return true;
+                }
+            }
+
+            for (int i = 0; i < _allySpawnPoints.Length; i++)
+            {
+                if (_allySpawnPoints[i] != null && IsArcher(_allySpawnPoints[i].UnitConfig))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsArcher(CombatUnitConfig config)
+        {
+            return config != null && config.IsRanged;
         }
 
         // Клетки под каждым маркером становятся препятствиями сетки: их видно в выделении клетки,
@@ -161,6 +237,42 @@ namespace Hackathon.Combat
 
                 int placed = _deployment.PlaceObstacles(cells);
                 GameLog.Info(LogCategory.Gameplay, $"Forbidden zone {marker.name}: {placed} obstacle cell(s) at {cells}.");
+            }
+        }
+
+        // Габариты стен сцены: свои стены — маркёры запретных зон, кольца стен — их виды (WallViewManager);
+        // ворота — их маркёры. По ним клик по стене выбирает её клетку, а лучник встаёт на верх стены
+        // (CombatDeployment).
+        private void CollectWallBounds()
+        {
+            for (int i = 0; i < _forbiddenZones.Length; i++)
+            {
+                Transform marker = _forbiddenZones[i];
+                if (marker != null)
+                {
+                    _deployment.AddWallBounds(new Bounds(marker.position, marker.lossyScale));
+                }
+            }
+
+            for (int i = 0; i < _gateMarkers.Length; i++)
+            {
+                Transform marker = _gateMarkers[i];
+                if (marker != null)
+                {
+                    _deployment.AddWallBounds(new Bounds(marker.position, marker.lossyScale)); // клик по воротам выбирает ворота, а не стену за ними
+                }
+            }
+
+            WallViewManager wallViews = FindAnyObjectByType<WallViewManager>();
+            if (wallViews == null)
+            {
+                return; // кольца стен в сцене нет
+            }
+
+            Renderer[] renderers = wallViews.GetComponentsInChildren<Renderer>();
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                _deployment.AddWallBounds(renderers[i].bounds);
             }
         }
 
@@ -271,6 +383,34 @@ namespace Hackathon.Combat
             }
         }
 
+        // Каталог найма должен быть верным, а тег каждого его юнита — существовать как Unity-тег:
+        // нанятый юнит получает тег типа при спавне (то же, что проверяется у точек армии).
+        private bool ValidateUnitCatalog()
+        {
+            bool valid = true;
+            if (!_unitCatalog.TryValidate(out string error))
+            {
+                GameLog.Error(LogCategory.Gameplay, $"Unit catalog '{_unitCatalog.name}' is invalid: {error}");
+                valid = false;
+            }
+
+            var checkedTags = new HashSet<string>();
+            for (int i = 0; i < _unitCatalog.Count; i++)
+            {
+                UnitCatalog.Unit unit = _unitCatalog.GetAt(i);
+                if (unit.Config == null || !checkedTags.Add(unit.Config.UnitTag) || IsUnityTagDefined(unit.Config.UnitTag))
+                {
+                    continue; // неверный конфиг уже отмечён TryValidate
+                }
+
+                GameLog.Error(LogCategory.Gameplay,
+                    $"Unit tag '{unit.Config.UnitTag}' (unit '{unit.Id}' in '{_unitCatalog.name}') is not defined in Project Settings > Tags and Layers. Run Hackathon/Combat/Sync Unit Tags.");
+                valid = false;
+            }
+
+            return valid;
+        }
+
         private bool AreSpawnCellsWalkable(ArmyPoint[] points, string role)
         {
             bool valid = true;
@@ -372,7 +512,9 @@ namespace Hackathon.Combat
                     continue;
                 }
 
-                Vector3 cellCenter = CellCenter(point.transform, point.UnitConfig);
+                // клетка точки проверена в ArePointsOnGrid — здесь она точно на карте
+                _deployment.TryGetCellPosition(point.transform.position, out Vector2Int spawnCell, out _);
+                Vector3 cellCenter = CellCenter(spawnCell, point.UnitConfig);
                 int count = point.UnitCount;
                 for (int slot = 0; slot < count; slot++)
                 {
@@ -390,8 +532,7 @@ namespace Hackathon.Combat
             return spawned;
         }
 
-        // Армии союзников: юнит слота j появляется в слоте j клетки точки и возвращается
-        // в тот же слот клетки станции.
+        // Армии союзников сцены: юниты точки появляются в клетке точки, а станция у них — маркер с тем же номером.
         private int SpawnAllies()
         {
             int spawned = 0;
@@ -403,22 +544,226 @@ namespace Hackathon.Combat
                     continue;
                 }
 
-                Vector3 spawnCenter = CellCenter(point.transform, point.UnitConfig);
-                Transform stationMarker = GetStationMarker(i);
-                Vector3 stationCenter = CellCenter(stationMarker, point.UnitConfig);
-                int count = point.UnitCount;
-                for (int slot = 0; slot < count; slot++)
-                {
-                    Vector3 position = ArmyFormation.GetPosition(spawnCenter, slot, count, _grid.CellSize);
-                    CombatUnit ally = SpawnUnit(
-                        point.UnitConfig, UnitTeam.Ally, position, _allyAction, null, (i + 1) + "." + (slot + 1));
-                    ally.StationPoint = ReserveStation(
-                        i, ally, stationMarker, ArmyFormation.GetPosition(stationCenter, slot, count, _grid.CellSize));
-                    spawned++;
-                }
+                // клетки точек проверены в ArePointsOnGrid — здесь они точно на карте
+                _deployment.TryGetCellPosition(point.transform.position, out Vector2Int spawnCell, out _);
+                _deployment.TryGetCellPosition(GetStationMarker(i).position, out Vector2Int stationCell, out _);
+                spawned += SpawnAllyArmy(point.UnitConfig, point.UnitCount, spawnCell, stationCell, i, (i + 1) + ".");
             }
 
             return spawned;
+        }
+
+        // Армия союзников: юнит слота j появляется в слоте j клетки появления и возвращается в тот же слот
+        // клетки станции. Станция занимается за армию: armyIndex — номер армии сцены, а для армии без номера
+        // (нанята в бою) передаётся −1, и развёртка подбирает свободный. onWall — станция на клетке стены
+        // (лучники): юниты встают на верх стены. march — отряд вышел из казармы: до станции он идёт пешком
+        // и в пути не дерётся. Возвращает число появившихся юнитов.
+        private int SpawnAllyArmy(
+            CombatUnitConfig config, int count, Vector2Int spawnCell, Vector2Int stationCell, int armyIndex, string numberPrefix,
+            bool onWall = false, bool march = false)
+        {
+            Vector3 spawnCenter = CellCenter(spawnCell, config);
+            Vector3 stationCenter = CellCenter(stationCell, config);
+            if (onWall)
+            {
+                stationCenter.y += _deployment.GetWallTop(stationCell); // на стену лучник поднимается с пола
+            }
+
+            int stationIndex = armyIndex;
+            for (int slot = 0; slot < count; slot++)
+            {
+                CombatUnit ally = SpawnUnit(
+                    config, UnitTeam.Ally, ArmyFormation.GetPosition(spawnCenter, slot, count, _grid.CellSize),
+                    config.IsRanged ? _archerAction : _allyAction, null, numberPrefix + (slot + 1));
+                ally.StationPoint = ArmyFormation.GetPosition(stationCenter, slot, count, _grid.CellSize);
+                if (march)
+                {
+                    ally.StartMarch(); // нанят в казарме: сначала идёт к точке армии, дерётся — когда дойдёт
+                }
+
+                stationIndex = ReserveStation(stationIndex, ally, stationCell, onWall);
+            }
+
+            return count;
+        }
+
+        // Точка сбора армии: её союзники делят одну клетку станции, занятую за армию на время её жизни.
+        // armyIndex < 0 — у армии ещё нет номера, развёртка выделяет свободный. Возвращает номер армии.
+        private int ReserveStation(int armyIndex, CombatUnit unit, Vector2Int cell, bool onWall)
+        {
+            int stationIndex = armyIndex;
+            bool reserved = stationIndex >= 0
+                ? _deployment.TryReserveStation(stationIndex, unit, cell, onWall)
+                : _deployment.TryReserveNewStation(out stationIndex, unit, cell, onWall);
+            if (!reserved)
+            {
+                // после AreStationsFree и проверки клетки найма сюда попасть нельзя — значит, сетку поменяли между проверкой и спавном
+                GameLog.Error(LogCategory.Gameplay, $"Ally army could not reserve station cell {cell}.");
+                return armyIndex;
+            }
+
+            return stationIndex;
+        }
+
+        // ---------- Найм из казарм ----------
+
+        private void CreateRecruitFlow()
+        {
+            _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint);
+            _recruitFlow.ArmyRequested += HandleArmyRequested;
+
+            _recruitPanel = gameObject.AddComponent<RecruitPanelView>();
+            _recruitPanel.Bind(_recruitFlow);
+        }
+
+        // Где можно поставить точку армии: лучник — только на свободную клетку стены, остальные юниты —
+        // там, где сетка разрешает юнитов. И отряд должен суметь выйти из казармы: рядом с ней нужна
+        // свободная клетка.
+        private bool CanPlaceArmyPoint(UnitCatalog.Unit unit, Vector2Int cell)
+        {
+            bool cellFree = unit.Config.WallOnly ? _deployment.CanHostOnWall(cell) : _deployment.CanPlaceStation(cell);
+            return cellFree && _deployment.TryGetDeploymentCell(_recruitSourceCells, cell, out _);
+        }
+
+        // Ввод найма. Клик левой кнопкой по сетке: казарма открывает найм, клик мимо — закрывает, в режиме
+        // постановки клетка становится точкой армии. Короткий правый клик (длинный ведёт камеру) отменяет
+        // постановку точки; на открытом выборе юнита он остаётся за гридом (снятие выделения, выход из стройки).
+        // Клетка считается здесь, а не берётся из выделения грида: повторный клик по уже выделенной клетке
+        // событие не вызывает, а клетку казармы только что выделили, когда её строили.
+        private void HandleRecruitInput()
+        {
+            Mouse mouse = Mouse.current;
+            if (mouse == null)
+            {
+                _rightPressActive = false;
+                return;
+            }
+
+            Vector2 position = mouse.position.ReadValue();
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                _rightPressPosition = position;
+                _rightPressActive = true;
+            }
+
+            if (_rightPressActive && mouse.rightButton.wasReleasedThisFrame)
+            {
+                _rightPressActive = false;
+                if ((position - _rightPressPosition).sqrMagnitude <= CancelClickMaxPixels * CancelClickMaxPixels)
+                {
+                    _recruitFlow.CancelPlacement();
+                }
+            }
+
+            if (!mouse.leftButton.wasPressedThisFrame || _recruitPanel.IsPointerOverPanel)
+            {
+                return; // клик по панели найма — не команда сетке
+            }
+
+            Ray ray = _camera.ScreenPointToRay(position);
+            HandleCellClick(_deployment.TryGetCellUnderRay(ray, out Vector2Int hit) ? hit : (Vector2Int?)null);
+        }
+
+        private void HandleCellClick(Vector2Int? cell)
+        {
+            if (!cell.HasValue)
+            {
+                _recruitFlow.Cancel(); // мимо карты
+                return;
+            }
+
+            if (_recruitFlow.CurrentPhase == RecruitFlow.Phase.Placing)
+            {
+                _recruitFlow.TryPlace(cell.Value);
+                return;
+            }
+
+            if (_buildings.TryGetBuilding(cell.Value, out BuildingBase building) && building is RecruitBuilding barracks)
+            {
+                OpenRecruit(barracks);
+            }
+            else
+            {
+                _recruitFlow.Cancel();
+            }
+        }
+
+        private void OpenRecruit(RecruitBuilding barracks)
+        {
+            Vector2Int cell = barracks.OriginCell;
+            Vector3 center = _grid.CellToWorldCenter(cell);
+            string source = "Казарма (" + center.x.ToString("0") + ", " + center.z.ToString("0") + ")";
+            if (!_recruitFlow.TryOpen(source, barracks.UnlockedUnitIds, barracks.MaxQueueSize, out string skippedIds))
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    $"Barracks at {cell} unlocks no unit from '{_unitCatalog.name}': '{string.Join("', '", ToArray(barracks.UnlockedUnitIds))}'.");
+                return;
+            }
+
+            _recruitSourceCells = barracks.OccupiedCells; // отряд выйдет из этой казармы
+            if (skippedIds.Length > 0)
+            {
+                GameLog.Warn(LogCategory.Gameplay,
+                    $"Barracks at {cell} unlocks units missing from '{_unitCatalog.name}': '{skippedIds}'. They are not offered.");
+            }
+        }
+
+        private static string[] ToArray(IReadOnlyList<string> values)
+        {
+            var array = new string[values.Count];
+            for (int i = 0; i < array.Length; i++)
+            {
+                array[i] = values[i];
+            }
+
+            return array;
+        }
+
+        // Отряд нанят: выходит из казармы в соседнюю клетку и идёт к поставленной точке армии.
+        private void HandleArmyRequested(UnitCatalog.Unit unit, int count, Vector2Int cell)
+        {
+            // клетка выхода проверена, когда точку ставили (CanPlaceArmyPoint)
+            if (!_deployment.TryGetDeploymentCell(_recruitSourceCells, cell, out Vector2Int exitCell))
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    $"Recruited army cannot leave the barracks: no free cell next to it (army point {cell}).");
+                return;
+            }
+
+            bool onWall = unit.Config.WallOnly;
+            _recruitedArmies++;
+            SpawnAllyArmy(unit.Config, count, exitCell, cell, -1, "найм " + _recruitedArmies + ".", onWall, march: true);
+            if (onWall)
+            {
+                GameLog.Info(LogCategory.Gameplay,
+                    $"Recruited {count} x '{unit.Id}': the squad leaves the barracks at {exitCell} and marches to the wall at {cell}.");
+                return; // на стене табличка не нужна: точку армии видно по самим лучникам
+            }
+
+            // табличка на полу, как у станций сцены: видно, куда поставлена точка армии
+            Vector3 center = _grid.CellToWorldCenter(cell);
+            GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plate.name = "Точка армии (найм " + _recruitedArmies + ")";
+            plate.transform.position = new Vector3(center.x, center.y + StationPlateThickness * 0.5f, center.z);
+            plate.transform.localScale = new Vector3(_grid.CellSize * 0.9f, StationPlateThickness, _grid.CellSize * 0.9f);
+            _armyPointPlates.Add(cell, plate);
+
+            GameLog.Info(LogCategory.Gameplay,
+                $"Recruited {count} x '{unit.Id}': the squad leaves the barracks at {exitCell} and marches to the army point at {cell}.");
+        }
+
+        // Табличка нанятой точки армии уходит вместе с погибшей армией; станции сцены она не касается.
+        private void RemoveArmyPointPlate(CombatUnit unit)
+        {
+            if (!_deployment.TryGetCellPosition(unit.StationPoint, out Vector2Int cell, out _)
+                || !_armyPointPlates.TryGetValue(cell, out GameObject plate)
+                || _deployment.HasStationAt(cell))
+            {
+                return;
+            }
+
+            Destroy(plate);
+            _armyPointPlates.Remove(cell);
         }
 
         private CombatUnit SpawnUnit(CombatUnitConfig config, UnitTeam team, Vector3 position, UnitActionSO action,
@@ -432,7 +777,7 @@ namespace Hackathon.Combat
             // понятные имена в иерархии: Враг 2.3 — третий юнит второй точки армии
             placeholder.name = (team == UnitTeam.Enemy ? "Враг " : "Союзник ") + number;
             placeholder.transform.position = position;
-            placeholder.tag = config.UnitTag; // тег проверен до спавна (AreArmyPointsValid)
+            placeholder.tag = config.UnitTag; // тег проверен до спавна (AreArmyPointsValid, ValidateUnitCatalog)
 
             UnitView view = placeholder.AddComponent<UnitView>();
             view.Bind(unit, config.ViewScale);
@@ -440,28 +785,13 @@ namespace Hackathon.Combat
             return unit;
         }
 
-        // Центр клетки маркера на полу сетки. Юнит — шар или куб единичного размера, уменьшенный
+        // Центр клетки на полу сетки. Юнит — шар или куб единичного размера, уменьшенный
         // до ViewScale, поэтому его центр стоит на высоте половины размера.
-        private Vector3 CellCenter(Transform marker, CombatUnitConfig config)
+        private Vector3 CellCenter(Vector2Int cell, CombatUnitConfig config)
         {
-            _deployment.TryGetCellPosition(marker.position, out Vector2Int cell, out _);
             Vector3 center = _grid.CellToWorldCenter(cell);
             center.y += 0.5f * config.ViewScale;
             return center;
-        }
-
-        // Точка сбора армии: её союзники делят одну клетку станции, занятую за армию на время её жизни.
-        private Vector3 ReserveStation(int armyIndex, CombatUnit unit, Transform marker, Vector3 slotPosition)
-        {
-            _deployment.TryGetCellPosition(marker.position, out Vector2Int cell, out _);
-            if (!_deployment.TryReserveStation(armyIndex, unit, cell))
-            {
-                // после AreStationsFree сюда попасть нельзя — значит, сетку поменяли между проверкой и спавном
-                GameLog.Error(LogCategory.Gameplay,
-                    $"Ally station point {marker.name} {marker.position} could not reserve cell {cell}.");
-            }
-
-            return slotPosition;
         }
 
         // Табличка на полу под армией: показывает клетку станции.
@@ -485,15 +815,34 @@ namespace Hackathon.Combat
             }
         }
 
-        // Куб-плейсхолдер главной точки с подписью здоровья — по нему видно, как враги её рушат.
-        private void CreatePointPlaceholder()
+        // Главная цель врагов — ратуша: BuildingSystem создаёт её первой. false — ратуши в постройках нет.
+        private bool TryCreatePointTarget()
         {
-            GameObject placeholder = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            placeholder.name = "Точка атаки врагов (placeholder)";
-            placeholder.transform.position = _targetPointPosition;
+            IReadOnlyList<BuildingBase> buildings = _buildings.Buildings;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                if (buildings[i] is TownHallBuilding townHall)
+                {
+                    _townHall = townHall;
+                    _pointTarget = new PointTarget(townHall, _grid);
+                    return true;
+                }
+            }
 
-            _pointView = placeholder.AddComponent<StructureView>();
-            _pointView.Bind(_pointTarget, "Главная точка", "Главная точка разрушена");
+            GameLog.Error(LogCategory.Gameplay,
+                "CombatBootstrapper: the grid has no town hall, so the enemies would have nothing to attack.");
+            return false;
+        }
+
+        // Подпись ратуши с её прочностью — по ней видно, как враги её рушат. Здание рисует BuildingViewManager,
+        // поэтому подпись висит на собственном пустом объекте в центре ратуши и переживает его: после
+        // разрушения она остаётся со словами «Ратуша разрушена».
+        private void CreateTownHallLabel()
+        {
+            GameObject labelObject = new GameObject("Ратуша (подпись)");
+            labelObject.transform.position = _grid.CellToWorldCenter(_townHall.OriginCell);
+            _townHallView = labelObject.AddComponent<StructureView>();
+            _townHallView.Bind(_townHall, "Ратуша", "Ратуша разрушена", null, TownHallLabelHeight);
         }
 
         // Куб-маркёр ворот получает подпись с прочностью и деревянный цвет — так ворота отличить от стен.
@@ -530,9 +879,6 @@ namespace Hackathon.Combat
                     Gizmos.DrawWireCube(_gateMarkers[i].position, _gateMarkers[i].lossyScale);
                 }
             }
-
-            Gizmos.color = Color.yellow;
-            Gizmos.DrawWireCube(_targetPointPosition, Vector3.one * 0.6f);
 
             Gizmos.color = Color.red;
             for (int i = 0; i < _enemySpawnPoints.Length; i++)
@@ -577,20 +923,24 @@ namespace Hackathon.Combat
                 _views[i].Sync();
             }
 
-            if (_pointView != null)
+            if (_townHallView != null)
             {
-                _pointView.Sync();
+                _townHallView.Sync();
             }
 
             for (int i = 0; i < _gateViews.Count; i++)
             {
                 _gateViews[i].Sync();
             }
+
+            _recruitPanel.Tick();
+            HandleRecruitInput();
         }
 
         private void HandleUnitDied(CombatUnit unit)
         {
             _deployment.ReleaseStation(unit); // клетка станции освобождается, когда армия погибла целиком
+            RemoveArmyPointPlate(unit);
 
             for (int i = _views.Count - 1; i >= 0; i--)
             {
@@ -604,10 +954,10 @@ namespace Hackathon.Combat
             }
         }
 
-        // Главная цель врагов достигнута. Враги после этого точку не атакуют (AttackPointActionSO).
+        // Ратуша разрушена — главная цель врагов достигнута. Враги после этого точку не атакуют (AttackPointActionSO).
         private void HandlePointDestroyed()
         {
-            GameLog.Info(LogCategory.Gameplay, $"Target point {_targetPointPosition} is destroyed.");
+            GameLog.Info(LogCategory.Gameplay, "Town hall is destroyed: the enemies reached their goal.");
         }
 
         // Ворота разрушены: проход открыт, и для поиска пути он дешевле целых ворот —
@@ -626,8 +976,29 @@ namespace Hackathon.Combat
             }
         }
 
+        // Разбор боёвки заявлен и на выходе из приложения, и на OnDestroy. При выходе из Play порядок OnDestroy
+        // между объектами сцены не гарантирован: если сначала разобран GridBootstrapper, освобождать клетки его
+        // сетки уже не в чем (ObjectDisposedException). OnApplicationQuit приходит раньше всех OnDestroy —
+        // пока сетка и панель найма ещё живы.
+        private void OnApplicationQuit()
+        {
+            TearDown();
+        }
+
         private void OnDestroy()
         {
+            TearDown();
+        }
+
+        private void TearDown()
+        {
+            if (_tornDown)
+            {
+                return;
+            }
+
+            _tornDown = true;
+
             if (_unitDiedEvent != null)
             {
                 _unitDiedEvent.Raised -= HandleUnitDied;
@@ -636,12 +1007,32 @@ namespace Hackathon.Combat
             if (_pointTarget != null)
             {
                 _pointTarget.Destroyed -= HandlePointDestroyed;
+                _pointTarget.Dispose(); // отписывает точку от событий ратуши
             }
 
             for (int i = 0; i < _gates.Count; i++)
             {
                 _gates[i].Breached -= HandleGateBreached;
             }
+
+            if (_recruitFlow != null)
+            {
+                _recruitFlow.ArmyRequested -= HandleArmyRequested;
+                _recruitFlow = null;
+            }
+
+            // панель найма висит на этом же объекте — её OnDestroy сам отпишется от потока найма
+            _recruitPanel = null;
+
+            foreach (KeyValuePair<Vector2Int, GameObject> plate in _armyPointPlates)
+            {
+                if (plate.Value != null)
+                {
+                    Destroy(plate.Value);
+                }
+            }
+
+            _armyPointPlates.Clear();
 
             for (int i = 0; i < _views.Count; i++)
             {
@@ -652,10 +1043,13 @@ namespace Hackathon.Combat
             }
 
             _views.Clear();
-            if (_pointView != null)
+            if (_townHallView != null)
             {
-                Destroy(_pointView.gameObject);
+                Destroy(_townHallView.gameObject); // подпись ратуши — вместе с её объектом
             }
+
+            _townHallView = null;
+            _townHall = null;
 
             // маркёры ворот — объекты сцены, убираются только вьюха и её подпись
             for (int i = 0; i < _gateViews.Count; i++)
@@ -674,7 +1068,6 @@ namespace Hackathon.Combat
             _system = null;
             _pathfinding = null;
             _grid = null;
-            _pointView = null;
             _pointTarget = null;
         }
     }

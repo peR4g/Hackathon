@@ -13,6 +13,11 @@ namespace Hackathon.Combat
 
         public override void Execute(CombatUnit unit, float deltaTime)
         {
+            if (unit.MarchToStation(deltaTime))
+            {
+                return; // нанят в казарме: сначала идёт к точке армии, дерётся — когда дойдёт
+            }
+
             // цель погибла или вышла из зоны охраны — отпускаем её и маршрут к ней
             if (unit.HuntTarget != null && (unit.HuntTarget.IsDead || !InGuardZone(unit, unit.HuntTarget)))
             {

@@ -25,7 +25,17 @@ namespace Hackathon.Combat
         [Tooltip("Радиус охраны: как далеко от своей станции охранник атакует врагов")]
         [SerializeField, Min(0.1f)] private float _detectionRadius = 6f;
 
+        [Header("Лучник")]
+        [Tooltip("Лучник: бьёт издалека — в радиус атаки, а не вплотную. Между ним и целью не должно быть стены или закрытых ворот")]
+        [SerializeField] private bool _isRanged = false;
+        [Tooltip("Ставится только на стену: точку армии этому юниту можно поставить на клетку стены, где он стоит, не сходя с места")]
+        [SerializeField] private bool _wallOnly = false;
+
         public string UnitTag => _unitTag;
+
+        public bool IsRanged => _isRanged;
+
+        public bool WallOnly => _wallOnly;
 
         public float ViewScale => _viewScale;
 
