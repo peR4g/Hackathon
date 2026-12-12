@@ -1,6 +1,6 @@
 # Buildings Guide — Краткий гид по постройкам и стенам
 
-> **Статус:** Stage 1–3 реализованы и проверены (компиляция 0 error / 0 warning CS, 300/300 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; в сцене 224 wall-сегмента и автоспавн ратуши). План: `Docs/local/buildings-system-plan.md`. Общий контракт урона — `Docs/CONTRACTS_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-021).
+> **Статус:** Stage 1–3 реализованы и проверены (компиляция 0 error / 0 warning CS, 308/308 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; в сцене 224 wall-сегмента на 3D FBX-моделях с ориентацией углов и прямых, автоспавн ратуши). План: `Docs/local/buildings-system-plan.md`. Общий контракт урона — `Docs/CONTRACTS_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-022).
 
 Краткая памятка для команды и агентов о том, как устроены постройки (`Hackathon.Buildings`) и как с ними работать из других модулей.
 
@@ -96,16 +96,17 @@ Assets/_Project/Scripts/Runtime/Buildings/
 
 ## 6. Стены (Stage 2)
 Стены — отдельный namespace/папка `Hackathon.Walls` внутри `Hackathon.Runtime.asmdef`:
-- `WallLayer` — `Inner`/`Outer`; `WallConfig` (SO) хранит `_layer`, `_maxHp`, `_prefab` (prefab обязан содержать `MeshFilter`/`MeshRenderer`); `TryValidate` проверяет всё это.
+- `WallLayer` — `Inner`/`Outer`; `WallConfig` (SO) хранит `_layer`, `_maxHp`, `_prefab` (прямой сегмент) и `_cornerPrefab` (угловой сегмент); `TryValidate` проверяет оба префаба через `TryValidatePrefab` (каждый обязан содержать `MeshFilter`/`MeshRenderer`).
+- `WallPiecePlacement` и `WallRingGeometry.Resolve` — pure C# резолвер ориентации для клеток `InnerWallRect`/`OuterWallRect`: определяет прямые и угловые сегменты и дискретный поворот наружу (`0°`/`90°`/`180°`/`270°`).
 - `WallSegment` — pure C# `IDamageable`: `Cell`, `Layer`, `Config`, `CurrentHp`, `IsAlive`, `IsBreached`, событие `Breached` (один раз на переход alive → 0). `Dispose` чистит подписки.
 - `WallSystem` — pure C# `IDisposable`, конструктор `WallSystem(GridSystem, WallConfig inner, WallConfig outer)`:
   - автоматически создаёт сегменты для всех клеток `InnerWallRect`/`OuterWallRect` с occupant `InnerWall`/`OuterWall` (224 сегмента на текущей карте `111×111`: 104 + 120);
   - на breach вызывает `GridSystem.TryRelease(cell)` и поднимает `WallBreached`;
   - `TryRestoreOrBuildWall(layer, cell)` принимает только клетки строго своего ring (`InnerWallRect` минус `InnerZoneRect`, `OuterWallRect` минус `UnitCorridorRect`), занимает клетку через `TryOccupy`, восстанавливает HP до `MaxHp` и поднимает `WallRestored`; живой сегмент повторно не «строится»;
   - `Segments`/`TryGetWall` — чтение; `Dispose` идемпотентен и не мутирует грид.
-- `WallViewManager` — thin `MonoBehaviour`: `Initialize(GridSystem, WallSystem)`, один pooled prefab instance на сегмент в `CellToWorldCenter(cell)` со scale `_grid.CellSize`, initial sync из `Segments`; на `WallBreached` скрывает view, на `WallRestored` показывает. `Dispose`/`OnDestroy` уничтожают view.
+- `WallViewManager` — thin `MonoBehaviour`: `Initialize(GridSystem, WallSystem)`, на каждый сегмент выбирает прямой `_prefab` или угловой `_cornerPrefab` и поворот через `WallRingGeometry.Resolve`, создаёт один pooled instance в `CellToWorldCenter(cell)` со scale `_grid.CellSize` и initial sync из `Segments`; на `WallBreached` скрывает view через `SetActive(false)`, на `WallRestored` показывает через `SetActive(true)`. `Dispose`/`OnDestroy` уничтожают view.
 - Сцена `Alexey.unity`: `WallsRoot` (origin, scale `1,1,1`) с `WallViewManager`; `GridBootstrapper` хранит `_innerWallConfig`, `_outerWallConfig`, `_wallViewManager`, создаёт `WallSystem` после `BuildingSystem` и диспозит в порядке `WallViewManager` → `WallSystem` до грида.
-- Границы Stage 2: нет repair cost, wall pushing/`TryMoveWall`, юнитов на стенах и `IAttacker`.
+- Границы Stage 2: нет repair cost, wall pushing/`TryMoveWall`, юнитов на стенах и `IAttacker`; модели `Gates.fbx`/`OuterGates.fbx` только импортированы и на стены пока не ставятся.
 
 ## 7. Ассеты
 | Ассет | Тип | Роль |
@@ -123,11 +124,12 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | урон 8, радиус 6, интервал 1.0, AoE 0; клавиша `6` |
 | `Art/Materials/Building_<Name>_Placeholder.mat` (7 шт.) | URP Lit | цвет по роли: ратуша белая, resource зелёный, booster жёлтый, recruit синий, attack красный |
 | `Prefabs/Buildings/<Name>_Placeholder.prefab` (7 шт.) | prefab | 1×1 cube без коллайдеров; ратуша — 3×3, pivot в центре футпринта |
-| `ScriptableObjects/Configs/Walls/InnerWallConfig.asset` | `WallConfig` | inner ring |
-| `ScriptableObjects/Configs/Walls/OuterWallConfig.asset` | `WallConfig` | outer ring |
-| `Art/Materials/Wall_Inner_Placeholder.mat`, `Wall_Outer_Placeholder.mat` | URP Lit | плейсхолдеры стен |
-| `Prefabs/Walls/InnerWall_Placeholder.prefab`, `OuterWall_Placeholder.prefab` | prefab | визуал стены |
+| `ScriptableObjects/Configs/Walls/InnerWallConfig.asset` | `WallConfig` | inner ring (`InnerWall` + `InnerCorner`) |
+| `ScriptableObjects/Configs/Walls/OuterWallConfig.asset` | `WallConfig` | outer ring (`OuterWall` + `OuterCorner`) |
+| `Art/Models/walls/` (`Wall`, `Tower`, `Gates`, `OuterWall`, `OuterCorner`, `OuterGates`) | FBX | 3D-модели стен со встроенными URP Lit материалами (дополнительные `.mat` не создавались) |
+| `Prefabs/Walls/InnerWall.prefab`, `InnerCorner.prefab`, `OuterWall.prefab`, `OuterCorner.prefab` | prefab | откалиброванные 3D-префабы прямых и углов стен |
 
+- Старые плейсхолдеры стен (`InnerWall_Placeholder.prefab`, `OuterWall_Placeholder.prefab`, `Wall_Inner_Placeholder.mat`, `Wall_Outer_Placeholder.mat`) удалены после перепроводки конфигов и проверки GUID (никем не использовались).
 - `_id` каждого конфига — имя ассета без `Config` в lower camel case (`townHall`, `farm`, `watchtower`).
 - Ассеты Stage 1 `BasicBuildingConfig.asset`, `BasicBuilding_Placeholder.prefab` и `Building_Basic_Placeholder.mat` удалены после перепроводки палитры. Классы `BasicBuildingConfig`/`BasicBuilding` остались как простейшая конкретная пара для тестов и ассетов не имеют.
 - Все числа 7 конфигов — плейсхолдеры: они лежат только в ассетах, в коде не захардкожены и заменяются значениями ДизДока правкой данных.
@@ -136,10 +138,11 @@ Assets/_Project/Scripts/Runtime/Buildings/
 ## 8. Тесты и границы Stage 1–3
 - `Assets/_Project/Scripts/Tests/EditMode/BuildingSystemTests.cs` (89) — контрактные тесты: валидация базового конфига и всех ролей (включая `NaN`/`Infinity`), фабрики/footprint ролей, все запрещённые клетки, занятость, cost rollback (place/demolish), повреждение/разрушение, SO-события, post-dispose.
 - `Assets/_Project/Scripts/Tests/EditMode/BuildingAdjacencyTests.cs` (31) — автоспавн ратуши, её защита от сноса и гибель (клетки остаются `TownHall`), правила adjacency (радиус, кольцо ратуши 3×3, не-цели, один ассет — один раз, разные ассеты суммируются), реактивность и порядок событий, lifecycle.
-- `Assets/_Project/Scripts/Tests/EditMode/WallSystemTests.cs` (17) — валидация `WallConfig`, точные counts 16+32, breach/release + `WallBreached`, ring-валидация restore, восстановление HP/клетки + `WallRestored`, dispose/post-dispose.
+- `Assets/_Project/Scripts/Tests/EditMode/WallSystemTests.cs` (19) — валидация `WallConfig`, точные counts 16+32, breach/release + `WallBreached`, ring-валидация restore, восстановление HP/клетки + `WallRestored`, dispose/post-dispose.
+- `Assets/_Project/Scripts/Tests/EditMode/WallRingGeometryTests.cs` (6) — геометрия колец стен: углы, стороны, прямоугольники (`InnerWallRect`/`OuterWallRect`), кольца сетки и неквадратные прямоугольники.
 - Общие правила `IDamageable` для `BuildingBase` и `WallSegment` (невалидный урон, дробный урон, смерть) проверяются один раз на все реализации в `Assets/_Project/Scripts/Tests/EditMode/DamageableContractTests.cs` — см. `Docs/CONTRACTS_GUIDE.md`.
-- Весь набор `Hackathon.Tests.EditMode` — 300/300 (базовая линия до Stage 3 — 218).
-- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); экономический тик и хранилище (`ResourceType.Trophies` в Stage 3 никем не производится); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); найм юнитов из `RecruitBuilding`; победа/поражение по `TownHallDestroyed`; юниты на стенах, wall pushing, repair cost.
+- Весь набор `Hackathon.Tests.EditMode` — 308/308 (базовая линия до Stage 3 — 218).
+- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); экономический тик и хранилище (`ResourceType.Trophies` в Stage 3 никем не производится); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); найм юнитов из `RecruitBuilding`; победа/поражение по `TownHallDestroyed`; юниты на стенах, wall pushing, repair cost, размещение ворот на кольцах стен (`Gates`/`OuterGates` с интеграцией `Combat/Gate`).
 
 ## 9. Ратуша и adjacency (Stage 3)
 - **Автоспавн.** Если `BuildingSystem` получил `townHallConfig`, он создаёт ровно одну ратушу в конструкторе: валидирует конфиг, требует `Footprint == размер Layout.TownHallRect` (источник истины — сетка) и проверяет, что все клетки всё ещё держат `CellOccupantType.TownHall`. Иначе конструктор бросает `ArgumentException` с `ParamName == "townHallConfig"` (невалидный конфиг, не тот футпринт, `null` от фабрики) или `InvalidOperationException` (грид не в стартовом состоянии). Клетки уже заняты сеткой, поэтому нет `TryOccupy`, cost, `BuildingPlaced` и adjacency-прохода.

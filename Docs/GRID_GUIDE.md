@@ -1,6 +1,6 @@
 # Grid Guide — Краткий гид по сетке
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 300/300 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; добавлены hover/LMB/RMB-выбор, ShaderGraph-подсветка, камера 60°, Stage 1 Buildings, Stage 2 Walls и `IWalkabilityGrid`). Общие контракты (`IDamageable`, `IWalkabilityGrid`, ресурсы) — `Docs/CONTRACTS_GUIDE.md`. План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 308/308 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; добавлены hover/LMB/RMB-выбор, ShaderGraph-подсветка, камера 60°, Stage 1 Buildings, Stage 2 Walls и `IWalkabilityGrid`). Общие контракты (`IDamageable`, `IWalkabilityGrid`, ресурсы) — `Docs/CONTRACTS_GUIDE.md`. План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
 
 Краткая памятка для команды и агентов о том, как устроена сетка (`Hackathon.Grid`) и как с ней работать из других модулей.
 
