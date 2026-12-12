@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using Hackathon.Buildings;
 using Hackathon.CameraControl;
 using Hackathon.Core;
+using Hackathon.Economy;
+using Hackathon.UI;
 using Hackathon.Walls;
 using UnityEngine;
 
@@ -15,7 +17,12 @@ namespace Hackathon.Grid
         [SerializeField] private GridDebugView _debugView;
         [SerializeField] private Camera _camera;
         [SerializeField] private CameraController _cameraController;
+        [SerializeField] private CameraConfig _cameraConfig;
         [SerializeField] private GridSelectionView _selectionView;
+        [SerializeField] private EconomyConfig _economyConfig;
+        [SerializeField] private GameEvent _economyChangedEvent;
+        [SerializeField] private ResourceHudView _resourceHudView;
+        [SerializeField] private BuildPaletteHudView _buildPaletteHudView;
         [SerializeField] private BuildingConfigBase[] _buildingPalette;
         [SerializeField] private BuildingEvent _buildingPlacedEvent;
         [SerializeField] private BuildingRemovedEvent _buildingRemovedEvent;
@@ -30,8 +37,12 @@ namespace Hackathon.Grid
 
         private GridSystem _grid;
         private GridSelectionService _selection;
+        private EconomySystem _economySystem;
         private BuildingSystem _buildingSystem;
         private WallSystem _wallSystem;
+
+        /// <summary>Read-only access to the wall system for other scene-local bootstrappers; null until Awake succeeds.</summary>
+        public WallSystem Walls => _wallSystem;
 
         private void Awake()
         {
@@ -65,9 +76,39 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (_cameraConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_cameraConfig)} is not assigned.");
+                return;
+            }
+
             if (_selectionView == null)
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_selectionView)} is not assigned.");
+                return;
+            }
+
+            if (_economyConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_economyConfig)} is not assigned.");
+                return;
+            }
+
+            if (_economyChangedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_economyChangedEvent)} is not assigned.");
+                return;
+            }
+
+            if (_resourceHudView == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_resourceHudView)} is not assigned.");
+                return;
+            }
+
+            if (_buildPaletteHudView == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildPaletteHudView)} is not assigned.");
                 return;
             }
 
@@ -175,27 +216,60 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (!_cameraConfig.TryValidate(out string cameraError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(CameraConfig)}. {cameraError}");
+                return;
+            }
+
+            // One RMB gesture: the camera turns a press into a drag past its deadzone, the views clear selection
+            // and build mode below their own threshold. Different numbers would move the camera on a short click.
+            if (!_cameraConfig.TryValidateDragDeadzoneMatches(GridSelectionView.ClearClickMaxPixels, nameof(GridSelectionView), out string selectionDeadzoneError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {selectionDeadzoneError}");
+                return;
+            }
+
+            if (!_cameraConfig.TryValidateDragDeadzoneMatches(BuildingPlacementView.ClearClickMaxPixels, nameof(BuildingPlacementView), out string placementDeadzoneError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {placementDeadzoneError}");
+                return;
+            }
+
+            if (!_economyConfig.TryValidate(out string economyError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(EconomyConfig)}. {economyError}");
+                return;
+            }
+
             _grid = new GridSystem(_config);
             _floorView.Initialize(_grid.WorldWidth, _grid.WorldHeight, _grid.CellSize);
             _debugView.Initialize(_grid);
             _selection = new GridSelectionService(_grid);
-            _cameraController.Initialize(_camera);
+            _cameraController.Initialize(
+                _camera,
+                _cameraConfig,
+                new Rect(-_grid.WorldWidth * 0.5f, -_grid.WorldHeight * 0.5f, _grid.WorldWidth, _grid.WorldHeight));
             _selectionView.Initialize(_grid, _selection, _camera);
+            _economySystem = new EconomySystem(_economyConfig, _economyChangedEvent);
             _buildingSystem = new BuildingSystem(
                 _grid,
-                new FreeResourceCostHandler(),
+                _economySystem,
                 _buildingPlacedEvent,
                 _buildingRemovedEvent,
                 _townHallConfig,
                 _townHallDestroyedEvent,
                 _buildingBonusChangedEvent);
+            _economySystem.BindBuildings(_buildingSystem);
             _buildingViewManager.Initialize(_grid, _buildingSystem);
             _buildingPlacementView.Initialize(_grid, _selection, _buildingSystem, _buildingPalette);
             _wallSystem = new WallSystem(_grid, _innerWallConfig, _outerWallConfig);
             _wallViewManager.Initialize(_grid, _wallSystem);
+            _resourceHudView.Initialize(_economySystem);
+            _buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView);
             GameLog.Info(
                 LogCategory.Grid,
-                $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s).");
+                $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s), {_wallSystem.Gates.Count} gate(s).");
         }
 
         private void Update()
@@ -214,10 +288,25 @@ namespace Hackathon.Grid
             {
                 _buildingPlacementView.Tick();
             }
+
+            if (_economySystem != null)
+            {
+                _economySystem.Tick(Time.deltaTime);
+            }
         }
 
         private void OnDestroy()
         {
+            if (_buildPaletteHudView != null)
+            {
+                _buildPaletteHudView.Dispose();
+            }
+
+            if (_resourceHudView != null)
+            {
+                _resourceHudView.Dispose();
+            }
+
             if (_buildingPlacementView != null)
             {
                 _buildingPlacementView.Dispose();
@@ -245,9 +334,20 @@ namespace Hackathon.Grid
                 _buildingSystem = null;
             }
 
+            if (_economySystem != null)
+            {
+                _economySystem.Dispose();
+                _economySystem = null;
+            }
+
             if (_selectionView != null)
             {
                 _selectionView.Dispose();
+            }
+
+            if (_cameraController != null)
+            {
+                _cameraController.Dispose();
             }
 
             if (_selection != null)

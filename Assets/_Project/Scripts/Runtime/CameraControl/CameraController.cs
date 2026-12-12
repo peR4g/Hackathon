@@ -1,26 +1,23 @@
 using Hackathon.Core;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 namespace Hackathon.CameraControl
 {
-    /// <summary>Thin RTS camera controller: WASD pan, RMB drag, Q/E yaw, R/F + wheel dolly zoom. Keeps the pitch unchanged.</summary>
+    /// <summary>Thin MonoBehaviour adapter feeding input into <see cref="CameraRig"/> and applying its pose.</summary>
     public sealed class CameraController : MonoBehaviour
     {
-        [SerializeField] private float _moveSpeed = 30f;
-        [SerializeField] private float _yawSpeed = 90f;
-        [SerializeField] private float _zoomSpeed = 40f;
-        [SerializeField] private float _wheelZoomStep = 4f;
-        [SerializeField] private float _dragSensitivity = 0.12f;
-        [SerializeField] private float _minHeight = 25f;
-        [SerializeField] private float _maxHeight = 200f;
+        private static readonly Plane GroundPlane = new Plane(Vector3.up, Vector3.zero);
 
         private Camera _targetCamera;
+        private CameraConfig _config;
+        private CameraRig _rig;
+        private readonly CameraDragGesture _drag = new CameraDragGesture();
+        private bool _orbiting;
         private bool _initialized;
-        private bool _dragging;
-        private Vector2 _lastDragPosition;
 
-        public void Initialize(Camera targetCamera)
+        public void Initialize(Camera targetCamera, CameraConfig config, Rect worldBounds)
         {
             if (_initialized)
             {
@@ -30,215 +27,167 @@ namespace Hackathon.CameraControl
 
             if (targetCamera == null)
             {
-                FailInitialize($"{nameof(CameraController)}: target camera is not assigned.");
+                GameLog.Error(LogCategory.Input, $"{nameof(CameraController)}: target camera is not assigned.");
                 return;
             }
 
-            if (!IsFiniteNonNegative(_moveSpeed) ||
-                !IsFiniteNonNegative(_yawSpeed) ||
-                !IsFiniteNonNegative(_zoomSpeed) ||
-                !IsFiniteNonNegative(_wheelZoomStep) ||
-                !IsFiniteNonNegative(_dragSensitivity) ||
-                !IsFinitePositive(_minHeight) ||
-                !IsFinitePositive(_maxHeight) ||
-                _maxHeight < _minHeight)
+            if (config == null)
             {
-                FailInitialize($"{nameof(CameraController)}: speed/drag values must be finite and non-negative, heights positive, maxHeight >= minHeight.");
+                GameLog.Error(LogCategory.Input, $"{nameof(CameraController)}: {nameof(CameraConfig)} is not assigned.");
                 return;
             }
 
+            if (!config.TryValidate(out string configError))
+            {
+                GameLog.Error(LogCategory.Input, $"{nameof(CameraController)}: invalid {nameof(CameraConfig)}. {configError}");
+                return;
+            }
+
+            Transform cameraTransform = targetCamera.transform;
+            if (!CameraRig.TryExtractInitialRigState(
+                    cameraTransform.position,
+                    cameraTransform.rotation,
+                    out Vector2 focus,
+                    out float yaw,
+                    out float distance))
+            {
+                GameLog.Error(
+                    LogCategory.Input,
+                    $"{nameof(CameraController)}: initial camera pose must look down at the ground plane (Y = 0).");
+                return;
+            }
+
+            if (float.IsNaN(worldBounds.x) || float.IsInfinity(worldBounds.x) ||
+                float.IsNaN(worldBounds.y) || float.IsInfinity(worldBounds.y) ||
+                float.IsNaN(worldBounds.width) || float.IsInfinity(worldBounds.width) ||
+                float.IsNaN(worldBounds.height) || float.IsInfinity(worldBounds.height) ||
+                worldBounds.width < 0f || worldBounds.height < 0f)
+            {
+                GameLog.Error(LogCategory.Input, $"{nameof(CameraController)}: invalid world bounds {worldBounds}.");
+                return;
+            }
+
+            CameraRig rig = new CameraRig(config, worldBounds, focus, yaw, distance);
+            _rig = rig;
             _targetCamera = targetCamera;
+            _config = config;
+            _drag.Release();
+            _orbiting = false;
+
+            CameraPose initialPose = _rig.CurrentPose;
+            _targetCamera.transform.SetPositionAndRotation(initialPose.Position, initialPose.Rotation);
             _initialized = true;
         }
 
         public void Tick()
         {
-            if (!_initialized)
+            if (!_initialized || _targetCamera == null)
             {
                 return;
             }
 
-            float deltaTime = Time.deltaTime;
-            if (deltaTime <= 0f)
-            {
-                return;
-            }
-
+            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            bool focused = Application.isFocused;
             Keyboard keyboard = Keyboard.current;
             Mouse mouse = Mouse.current;
 
-            ApplyYaw(keyboard, deltaTime);
-            ApplyMovement(keyboard, deltaTime);
-            ApplyZoom(keyboard, mouse, deltaTime);
-            ApplyDrag(mouse);
-        }
-
-        private void ApplyMovement(Keyboard keyboard, float deltaTime)
-        {
-            if (keyboard == null)
+            if (mouse == null || !focused)
             {
-                return;
-            }
-
-            float horizontal = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
-            float vertical = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
-            if (horizontal == 0f && vertical == 0f)
-            {
-                return;
-            }
-
-            Transform cameraTransform = _targetCamera.transform;
-            Vector3 forward = Vector3.ProjectOnPlane(cameraTransform.forward, Vector3.up);
-            Vector3 right = Vector3.ProjectOnPlane(cameraTransform.right, Vector3.up);
-            if (forward.sqrMagnitude < 1e-6f)
-            {
-                forward = Vector3.forward;
+                _drag.Release();
+                _orbiting = false;
             }
             else
             {
-                forward.Normalize();
+                ProcessMouseInput(mouse, overUi);
             }
 
-            if (right.sqrMagnitude < 1e-6f)
-            {
-                right = Vector3.right;
-            }
-            else
-            {
-                right.Normalize();
-            }
+            float deltaTime = Time.deltaTime;
+            Vector2 pan = Vector2.zero;
 
-            Vector3 movement = forward * vertical + right * horizontal;
-            if (movement.sqrMagnitude > 1f)
-            {
-                movement.Normalize();
-            }
-
-            cameraTransform.position += movement * (_moveSpeed * deltaTime);
-        }
-
-        private void ApplyYaw(Keyboard keyboard, float deltaTime)
-        {
-            if (keyboard == null)
-            {
-                return;
-            }
-
-            float yaw = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
-            if (yaw != 0f)
-            {
-                _targetCamera.transform.Rotate(0f, yaw * (_yawSpeed * deltaTime), 0f, Space.World);
-            }
-        }
-
-        private void ApplyZoom(Keyboard keyboard, Mouse mouse, float deltaTime)
-        {
-            float zoomInput = 0f;
             if (keyboard != null)
             {
-                zoomInput = (keyboard.rKey.isPressed ? 1f : 0f) - (keyboard.fKey.isPressed ? 1f : 0f);
+                pan.x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
+                pan.y = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
+
+                float yawInput = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
+                float zoomInput = (keyboard.rKey.isPressed ? 1f : 0f) - (keyboard.fKey.isPressed ? 1f : 0f);
+                _rig.AddYawInput(yawInput, deltaTime);
+                _rig.AddZoomKeyInput(zoomInput, deltaTime);
             }
 
-            float zoomDelta = zoomInput * (_zoomSpeed * deltaTime);
-            if (mouse != null)
+            if (mouse != null && _config.EdgeScrollEnabled && focused && !overUi && !_drag.IsPressed && !_orbiting)
             {
-                float wheel = mouse.scroll.ReadValue().y;
-                if (Mathf.Abs(wheel) > 0.01f)
-                {
-                    zoomDelta += Mathf.Sign(wheel) * _wheelZoomStep;
-                }
+                Vector2 edge = CameraRig.ComputeEdgeScrollInput(
+                    mouse.position.ReadValue(),
+                    new Vector2(Screen.width, Screen.height),
+                    _config.EdgeScrollBorderPixels);
+                pan += edge * _config.EdgeScrollSpeedMultiplier;
             }
 
-            if (zoomDelta == 0f)
-            {
-                return;
-            }
+            pan = Vector2.ClampMagnitude(pan, 1f);
+            _rig.AddPanInput(pan, deltaTime);
 
-            Transform cameraTransform = _targetCamera.transform;
-            Vector3 forward = cameraTransform.forward;
-            if (forward.y >= 0f)
-            {
-                return;
-            }
-
-            float minDelta = (_minHeight - cameraTransform.position.y) / forward.y;
-            float maxDelta = (_maxHeight - cameraTransform.position.y) / forward.y;
-            zoomDelta = Mathf.Clamp(zoomDelta, maxDelta, minDelta);
-            cameraTransform.position += forward * zoomDelta;
+            CameraPose pose = _rig.Tick(deltaTime);
+            _targetCamera.transform.SetPositionAndRotation(pose.Position, pose.Rotation);
         }
 
-        private void ApplyDrag(Mouse mouse)
+        public void Dispose()
         {
-            if (mouse == null)
-            {
-                _dragging = false;
-                return;
-            }
-
-            if (mouse.rightButton.wasPressedThisFrame)
-            {
-                _dragging = true;
-                _lastDragPosition = mouse.position.ReadValue();
-            }
-
-            if (!_dragging)
-            {
-                return;
-            }
-
-            if (mouse.rightButton.wasReleasedThisFrame)
-            {
-                _dragging = false;
-                return;
-            }
-
-            Vector2 currentPosition = mouse.position.ReadValue();
-            Vector2 delta = currentPosition - _lastDragPosition;
-            _lastDragPosition = currentPosition;
-            if (delta.sqrMagnitude < 1e-4f)
-            {
-                return;
-            }
-
-            Transform cameraTransform = _targetCamera.transform;
-            Vector3 forward = Vector3.ProjectOnPlane(cameraTransform.forward, Vector3.up);
-            Vector3 right = Vector3.ProjectOnPlane(cameraTransform.right, Vector3.up);
-            if (forward.sqrMagnitude < 1e-6f)
-            {
-                forward = Vector3.forward;
-            }
-            else
-            {
-                forward.Normalize();
-            }
-
-            if (right.sqrMagnitude < 1e-6f)
-            {
-                right = Vector3.right;
-            }
-            else
-            {
-                right.Normalize();
-            }
-
-            Vector3 movement = -(right * delta.x + forward * delta.y) * _dragSensitivity;
-            cameraTransform.position += movement;
-        }
-
-        private void FailInitialize(string message)
-        {
-            GameLog.Error(LogCategory.Input, message);
+            _drag.Release();
+            _orbiting = false;
+            _rig = null;
+            _targetCamera = null;
+            _config = null;
             _initialized = false;
         }
 
-        private static bool IsFiniteNonNegative(float value)
+        private void ProcessMouseInput(Mouse mouse, bool overUi)
         {
-            return !float.IsNaN(value) && !float.IsInfinity(value) && value >= 0f;
-        }
+            Vector2 mousePosition = mouse.position.ReadValue();
 
-        private static bool IsFinitePositive(float value)
-        {
-            return !float.IsNaN(value) && !float.IsInfinity(value) && value > 0f;
+            if (mouse.rightButton.wasPressedThisFrame && !overUi)
+            {
+                _drag.Press(mousePosition);
+            }
+
+            if (!mouse.rightButton.isPressed)
+            {
+                _drag.Release();
+            }
+
+            if (_drag.TryGetDragSegment(mousePosition, _config.DragDeadzonePixels, out Vector2 fromScreen, out Vector2 toScreen))
+            {
+                Ray fromRay = _targetCamera.ScreenPointToRay(fromScreen);
+                Ray toRay = _targetCamera.ScreenPointToRay(toScreen);
+                if (GroundPlane.Raycast(fromRay, out float fromEnter) &&
+                    GroundPlane.Raycast(toRay, out float toEnter))
+                {
+                    Vector3 fromHit = fromRay.GetPoint(fromEnter);
+                    Vector3 toHit = toRay.GetPoint(toEnter);
+                    _rig.AddWorldPanDelta(new Vector2(fromHit.x - toHit.x, fromHit.z - toHit.z));
+                }
+            }
+
+            if (mouse.middleButton.wasPressedThisFrame && !overUi)
+            {
+                _orbiting = true;
+            }
+
+            if (!mouse.middleButton.isPressed)
+            {
+                _orbiting = false;
+            }
+
+            if (mouse.middleButton.isPressed && (_orbiting || !overUi))
+            {
+                _rig.AddYawDeltaDegrees(mouse.delta.ReadValue().x * _config.MouseYawSensitivity);
+            }
+
+            float wheel = mouse.scroll.ReadValue().y;
+            if (!overUi && Mathf.Abs(wheel) > 0.01f)
+            {
+                _rig.AddZoomWheelSteps(Mathf.Sign(wheel) * Mathf.Max(1f, Mathf.Round(Mathf.Abs(wheel))));
+            }
         }
     }
 }
