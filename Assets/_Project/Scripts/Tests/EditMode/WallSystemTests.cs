@@ -158,6 +158,26 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void TryValidate_NullCornerPrefab_Fails()
+        {
+            WallConfig config = CreateWallConfig(WallLayer.Inner, cornerPrefab: null, assignCornerPrefab: false);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_cornerPrefab"));
+        }
+
+        [Test]
+        public void TryValidate_CornerPrefabWithoutMeshComponents_Fails()
+        {
+            GameObject empty = new GameObject("EmptyCornerPrefab");
+            _createdObjects.Add(empty);
+            WallConfig config = CreateWallConfig(WallLayer.Inner, cornerPrefab: empty);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("MeshFilter"));
+        }
+
+        [Test]
         public void TryValidate_UndefinedLayer_Fails()
         {
             WallConfig config = CreateWallConfig(WallLayer.Inner);
@@ -305,7 +325,9 @@ namespace Hackathon.Tests.EditMode
             WallLayer layer,
             int maxHp = 100,
             GameObject prefab = null,
-            bool assignPrefab = true)
+            bool assignPrefab = true,
+            GameObject cornerPrefab = null,
+            bool assignCornerPrefab = true)
         {
             WallConfig config = ScriptableObject.CreateInstance<WallConfig>();
             _createdObjects.Add(config);
@@ -321,6 +343,16 @@ namespace Hackathon.Tests.EditMode
             else
             {
                 serialized.FindProperty("_prefab").objectReferenceValue = null;
+            }
+
+            if (assignCornerPrefab)
+            {
+                serialized.FindProperty("_cornerPrefab").objectReferenceValue =
+                    cornerPrefab != null ? cornerPrefab : CreateWallPrefab();
+            }
+            else
+            {
+                serialized.FindProperty("_cornerPrefab").objectReferenceValue = null;
             }
 
             serialized.ApplyModifiedPropertiesWithoutUndo();

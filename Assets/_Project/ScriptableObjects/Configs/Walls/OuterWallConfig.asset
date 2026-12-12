@@ -14,4 +14,5 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Walls.WallConfig
   _layer: 1
   _maxHp: 100
-  _prefab: {fileID: 7822334207556516560, guid: c5e2f00b6d5441d41a28628f1bceb57d, type: 3}
+  _prefab: {fileID: 5168459623183828546, guid: 2999c65a81979fb4e90a078b2926a6bd, type: 3}
+  _cornerPrefab: {fileID: 1183081792642214482, guid: 819dfec479370bc409a5892521d70e23, type: 3}

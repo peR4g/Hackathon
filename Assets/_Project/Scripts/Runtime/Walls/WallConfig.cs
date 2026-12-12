@@ -10,12 +10,15 @@ namespace Hackathon.Walls
         [SerializeField] private WallLayer _layer;
         [SerializeField] private int _maxHp = 100;
         [SerializeField] private GameObject _prefab;
+        [SerializeField] private GameObject _cornerPrefab;
 
         public WallLayer Layer => _layer;
 
         public int MaxHp => _maxHp;
 
         public GameObject Prefab => _prefab;
+
+        public GameObject CornerPrefab => _cornerPrefab;
 
         public bool TryValidate(out string error)
         {
@@ -31,21 +34,33 @@ namespace Hackathon.Walls
                 return false;
             }
 
-            if (_prefab == null)
+            if (!TryValidatePrefab(_prefab, nameof(_prefab), out error) ||
+                !TryValidatePrefab(_cornerPrefab, nameof(_cornerPrefab), out error))
             {
-                error = $"{nameof(_prefab)} must be assigned.";
                 return false;
             }
 
-            if (_prefab.GetComponentInChildren<MeshFilter>() == null)
+            error = null;
+            return true;
+        }
+
+        private static bool TryValidatePrefab(GameObject prefab, string fieldName, out string error)
+        {
+            if (prefab == null)
             {
-                error = $"{nameof(_prefab)} must contain a {nameof(MeshFilter)}.";
+                error = $"{fieldName} must be assigned.";
                 return false;
             }
 
-            if (_prefab.GetComponentInChildren<MeshRenderer>() == null)
+            if (prefab.GetComponentInChildren<MeshFilter>() == null)
             {
-                error = $"{nameof(_prefab)} must contain a {nameof(MeshRenderer)}.";
+                error = $"{fieldName} must contain a {nameof(MeshFilter)}.";
+                return false;
+            }
+
+            if (prefab.GetComponentInChildren<MeshRenderer>() == null)
+            {
+                error = $"{fieldName} must contain a {nameof(MeshRenderer)}.";
                 return false;
             }
 

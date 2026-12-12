@@ -232,6 +232,7 @@ namespace Hackathon.Tests.EditMode
             serialized.FindProperty("_layer").enumValueIndex = (int)layer;
             serialized.FindProperty("_maxHp").intValue = 100;
             serialized.FindProperty("_prefab").objectReferenceValue = prefab;
+            serialized.FindProperty("_cornerPrefab").objectReferenceValue = prefab;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             return config;
         }

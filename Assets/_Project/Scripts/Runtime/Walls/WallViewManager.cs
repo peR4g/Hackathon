@@ -83,9 +83,9 @@ namespace Hackathon.Walls
 
         private void CreateView(WallSegment segment)
         {
-            if (segment == null || segment.Config == null || segment.Config.Prefab == null)
+            if (segment == null || segment.Config == null)
             {
-                GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)}: wall segment or its prefab is missing, view skipped.");
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)}: wall segment or its config is missing, view skipped.");
                 return;
             }
 
@@ -94,10 +94,19 @@ namespace Hackathon.Walls
                 return;
             }
 
+            RectInt ringRect = segment.Layer == WallLayer.Inner ? _grid.Layout.InnerWallRect : _grid.Layout.OuterWallRect;
+            WallPiecePlacement placement = WallRingGeometry.Resolve(ringRect, segment.Cell);
+            GameObject prefab = placement.IsCorner ? segment.Config.CornerPrefab : segment.Config.Prefab;
+            if (prefab == null)
+            {
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)}: wall prefab for {segment.Cell} is missing, view skipped.");
+                return;
+            }
+
             GameObject view = Instantiate(
-                segment.Config.Prefab,
+                prefab,
                 _grid.CellToWorldCenter(segment.Cell),
-                Quaternion.identity,
+                Quaternion.Euler(0f, placement.YawDegrees, 0f),
                 transform);
             view.name = $"{segment.Layer}_Wall_{segment.Cell.x}_{segment.Cell.y}";
             view.transform.localScale = Vector3.one * _grid.CellSize;
