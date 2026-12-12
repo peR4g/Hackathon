@@ -331,6 +331,16 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void TryValidate_ResourceUndefinedProducedResource_Fails()
+        {
+            ResourceBuildingConfig config = CreateResourceConfig();
+            Modify(config, serialized => serialized.FindProperty("_producedResource").intValue = 99);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_producedResource"));
+        }
+
+        [Test]
         public void TryValidate_ValidRecruitConfig_ReturnsTrue()
         {
             RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxQueueSize: 3);

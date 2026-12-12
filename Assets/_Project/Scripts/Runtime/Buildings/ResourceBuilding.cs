@@ -1,3 +1,4 @@
+using Hackathon.Core;
 using UnityEngine;
 
 namespace Hackathon.Buildings
@@ -14,6 +15,8 @@ namespace Hackathon.Buildings
         {
             _config = config;
         }
+
+        public ResourceType ProducedResource => _config.ProducedResource;
 
         public float EffectiveOutput => _config.BaseOutputPerCycle * AdjacencyBonusMultiplier;
     }

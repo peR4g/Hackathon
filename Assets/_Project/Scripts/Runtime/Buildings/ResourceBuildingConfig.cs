@@ -1,3 +1,4 @@
+using System;
 using Hackathon.Core;
 using UnityEngine;
 
@@ -23,6 +24,12 @@ namespace Hackathon.Buildings
         {
             if (!base.TryValidate(out error))
             {
+                return false;
+            }
+
+            if (!Enum.IsDefined(typeof(ResourceType), _producedResource))
+            {
+                error = $"{nameof(_producedResource)} has undefined {nameof(ResourceType)} value {(int)_producedResource}.";
                 return false;
             }
 

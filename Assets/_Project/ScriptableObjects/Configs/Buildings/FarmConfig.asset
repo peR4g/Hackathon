@@ -17,7 +17,9 @@ MonoBehaviour:
   _prefab: {fileID: 640613365963314196, guid: 2c3d2618b804036418d0aff7fa4b4002, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}
-  _buildCost: []
+  _buildCost:
+  - _type: 1
+    _amount: 10
   _demolishCost: []
   _producedResource: 0
   _baseOutputPerCycle: 8

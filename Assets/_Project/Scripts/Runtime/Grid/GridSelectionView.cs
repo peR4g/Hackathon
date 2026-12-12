@@ -1,5 +1,6 @@
 using Hackathon.Core;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 
@@ -9,7 +10,7 @@ namespace Hackathon.Grid
     public sealed class GridSelectionView : MonoBehaviour
     {
         private const float FadePower = 1.5f;
-        private const float ClearClickMaxPixels = 5f;
+        public const float ClearClickMaxPixels = 5f;
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
         private static readonly int FadePowerId = Shader.PropertyToID("_FadePower");
@@ -91,6 +92,13 @@ namespace Hackathon.Grid
         {
             if (!_initialized)
             {
+                return;
+            }
+
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            {
+                _selection.SetHover(null);
+                _rightPressActive = false;
                 return;
             }
 

@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using Hackathon.Core;
 using Hackathon.Grid;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 namespace Hackathon.Buildings
@@ -9,7 +11,7 @@ namespace Hackathon.Buildings
     /// <summary>Thin input adapter for build mode, placement and demolition in the test scene.</summary>
     public sealed class BuildingPlacementView : MonoBehaviour
     {
-        private const float ClearClickMaxPixels = 5f;
+        public const float ClearClickMaxPixels = 5f;
 
         private GridSystem _grid;
         private GridSelectionService _selection;
@@ -17,9 +19,16 @@ namespace Hackathon.Buildings
         private BuildingConfigBase[] _palette;
         private Key[] _paletteKeys;
         private int _selectedIndex = -1;
+        private bool _isDemolishMode;
         private bool _initialized;
         private Vector2 _rightPressPosition;
         private bool _rightPressActive;
+
+        public event Action ModeChanged;
+
+        public int SelectedIndex => _selectedIndex;
+
+        public bool IsDemolishMode => _isDemolishMode;
 
         public void Initialize(
             GridSystem grid,
@@ -90,6 +99,7 @@ namespace Hackathon.Buildings
                 return;
             }
 
+            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             Keyboard keyboard = Keyboard.current;
             Mouse mouse = Mouse.current;
             if (keyboard == null && mouse == null)
@@ -102,20 +112,20 @@ namespace Hackathon.Buildings
             {
                 if (keyboard.escapeKey.wasPressedThisFrame)
                 {
-                    ClearBuildMode();
+                    ExitMode();
                 }
 
                 for (int i = 0; i < _paletteKeys.Length; i++)
                 {
                     if (keyboard[_paletteKeys[i]].wasPressedThisFrame)
                     {
-                        ToggleBuildMode(i);
+                        SelectPaletteIndex(i);
                     }
                 }
 
                 if (keyboard.tabKey.wasPressedThisFrame)
                 {
-                    StepBuildMode(keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? -1 : 1);
+                    StepPalette(keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? -1 : 1);
                 }
 
                 if (keyboard.xKey.wasPressedThisFrame)
@@ -124,7 +134,7 @@ namespace Hackathon.Buildings
                 }
             }
 
-            if (mouse == null)
+            if (mouse == null || overUi)
             {
                 _rightPressActive = false;
                 return;
@@ -141,23 +151,35 @@ namespace Hackathon.Buildings
                 if ((mouse.position.ReadValue() - _rightPressPosition).sqrMagnitude <=
                     ClearClickMaxPixels * ClearClickMaxPixels)
                 {
-                    ClearBuildMode();
+                    ExitMode();
                 }
 
                 _rightPressActive = false;
             }
 
-            if (_selectedIndex < 0 || !mouse.leftButton.wasPressedThisFrame)
-            {
-                return;
-            }
-
-            if (!_selection.HoveredCell.HasValue)
+            if (!mouse.leftButton.wasPressedThisFrame || !_selection.HoveredCell.HasValue)
             {
                 return;
             }
 
             Vector2Int cell = _selection.HoveredCell.Value;
+            if (_isDemolishMode)
+            {
+                if (!_buildingSystem.TryDemolish(cell))
+                {
+                    GameLog.Info(
+                        LogCategory.Gameplay,
+                        $"{nameof(BuildingPlacementView)}: demolition at {cell} was rejected.");
+                }
+
+                return;
+            }
+
+            if (_selectedIndex < 0)
+            {
+                return;
+            }
+
             BuildingConfigBase config = _palette[_selectedIndex];
             if (!_grid.CanBuildAt(cell))
             {
@@ -175,83 +197,67 @@ namespace Hackathon.Buildings
             }
         }
 
-        public void Dispose()
+        public void SelectPaletteIndex(int index)
         {
-            _grid = null;
-            _selection = null;
-            _buildingSystem = null;
-            _palette = null;
-            _paletteKeys = null;
-            _selectedIndex = -1;
-            _rightPressActive = false;
-            _initialized = false;
-        }
-
-        private void ToggleBuildMode(int index)
-        {
-            if (index < 0 || index >= _palette.Length)
+            if (!_initialized || _palette == null || index < 0 || index >= _palette.Length)
             {
                 return;
             }
 
-            if (_selectedIndex == index)
+            if (_selectedIndex == index && !_isDemolishMode)
             {
-                ClearBuildMode();
+                SetMode(-1, false);
                 return;
             }
 
-            _selectedIndex = index;
-            GameLog.Info(LogCategory.Gameplay, $"{nameof(BuildingPlacementView)}: build mode '{_palette[index].Id}'.");
-        }
-
-        private void ClearBuildMode()
-        {
-            if (_selectedIndex < 0)
-            {
-                return;
-            }
-
-            _selectedIndex = -1;
-            GameLog.Info(LogCategory.Gameplay, $"{nameof(BuildingPlacementView)}: build mode off.");
+            SetMode(index, false);
         }
 
         /// <summary>
-        /// Steps forward or backward through the whole palette with wrap-around. From build mode off it starts at
-        /// the first (forward) or last (backward) entry; a palette too small to step in is left untouched.
+        /// Steps forward or backward through the whole palette with wrap-around. From idle it starts at
+        /// the first (forward) or last (backward) entry; a single-entry palette already selected is left untouched.
         /// </summary>
-        private void StepBuildMode(int step)
+        public void StepPalette(int step)
         {
-            int next = _selectedIndex < 0
-                ? (step > 0 ? 0 : _palette.Length - 1)
-                : (_selectedIndex + step + _palette.Length) % _palette.Length;
-            if (next == _selectedIndex)
+            if (!_initialized || _palette == null || _palette.Length == 0)
             {
                 return;
             }
 
-            ToggleBuildMode(next);
+            int next = _selectedIndex < 0
+                ? (step > 0 ? 0 : _palette.Length - 1)
+                : ((_selectedIndex + step) % _palette.Length + _palette.Length) % _palette.Length;
+
+            SetMode(next, false);
         }
 
-        /// <summary>Digit hotkeys in palette order: Digit1..Digit9 for entries 0..8 and Digit0 for entry 9.</summary>
-        private static Key[] BuildPaletteKeys(int paletteLength)
+        public void ToggleDemolishMode()
         {
-            var digitKeys = new[]
+            if (!_initialized)
             {
-                Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5,
-                Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9, Key.Digit0
-            };
-
-            var paletteKeys = new Key[Mathf.Min(paletteLength, digitKeys.Length)];
-            for (int i = 0; i < paletteKeys.Length; i++)
-            {
-                paletteKeys[i] = digitKeys[i];
+                return;
             }
 
-            return paletteKeys;
+            SetMode(-1, !_isDemolishMode);
         }
 
-        private void DemolishAtTarget()
+        public void ExitMode()
         {
+            if (!_initialized)
+            {
+                return;
+            }
+
+            SetMode(-1, false);
+        }
+
+        public void DemolishAtTarget()
+        {
+            if (!_initialized)
+            {
+                return;
+            }
+
             if (_selection.SelectedCell.HasValue &&
                 _buildingSystem.TryGetBuilding(_selection.SelectedCell.Value, out _))
             {
@@ -274,6 +280,64 @@ namespace Hackathon.Buildings
                         $"{nameof(BuildingPlacementView)}: no building to demolish at {_selection.HoveredCell.Value}.");
                 }
             }
+        }
+
+        public void Dispose()
+        {
+            _grid = null;
+            _selection = null;
+            _buildingSystem = null;
+            _palette = null;
+            _paletteKeys = null;
+            _selectedIndex = -1;
+            _isDemolishMode = false;
+            _rightPressActive = false;
+            _initialized = false;
+            ModeChanged = null;
+        }
+
+        private void SetMode(int index, bool demolish)
+        {
+            if (_selectedIndex == index && _isDemolishMode == demolish)
+            {
+                return;
+            }
+
+            _selectedIndex = index;
+            _isDemolishMode = demolish;
+
+            if (demolish)
+            {
+                GameLog.Info(LogCategory.Gameplay, $"{nameof(BuildingPlacementView)}: demolish mode.");
+            }
+            else if (index >= 0)
+            {
+                GameLog.Info(LogCategory.Gameplay, $"{nameof(BuildingPlacementView)}: build mode '{_palette[index].Id}'.");
+            }
+            else
+            {
+                GameLog.Info(LogCategory.Gameplay, $"{nameof(BuildingPlacementView)}: mode off.");
+            }
+
+            ModeChanged?.Invoke();
+        }
+
+        /// <summary>Digit hotkeys in palette order: Digit1..Digit9 for entries 0..8 and Digit0 for entry 9.</summary>
+        private static Key[] BuildPaletteKeys(int paletteLength)
+        {
+            var digitKeys = new[]
+            {
+                Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5,
+                Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9, Key.Digit0
+            };
+
+            var paletteKeys = new Key[Mathf.Min(paletteLength, digitKeys.Length)];
+            for (int i = 0; i < paletteKeys.Length; i++)
+            {
+                paletteKeys[i] = digitKeys[i];
+            }
+
+            return paletteKeys;
         }
 
         private static void FailInitialize(string message)
