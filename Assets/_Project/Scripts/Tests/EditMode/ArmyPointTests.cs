@@ -101,7 +101,6 @@ namespace Hackathon.Tests.EditMode
         [TestCase("_moveSpeed")]
         [TestCase("_damage")]
         [TestCase("_attackInterval")]
-        [TestCase("_contactDistance")]
         [TestCase("_detectionRadius")]
         [TestCase("_attackRadius")]
         [TestCase("_viewScale")]

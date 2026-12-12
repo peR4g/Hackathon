@@ -20,9 +20,10 @@ namespace Hackathon.Combat
         [SerializeField, Min(0.1f)] private float _damage = 5f;         // урон за один удар
         [SerializeField, Min(0.1f)] private float _attackInterval = 1f; // сколько секунд между ударами
         [SerializeField, Min(0.1f)] private float _moveSpeed = 2f;      // скорость движения
-        [SerializeField, Min(0.1f)] private float _contactDistance = 1.25f; // с какого расстояния начинается бой
-        [SerializeField, Min(0.1f)] private float _detectionRadius = 6f;    // радиус поиска врага (для союзных юнитов)
-        [SerializeField, Min(0.1f)] private float _attackRadius = 2f;      // с какого расстояния юнит бьёт по воротам
+        [Tooltip("Радиус атаки: с какого расстояния юнит бьёт — и по вражеским юнитам, и по воротам")]
+        [SerializeField, Min(0.1f)] private float _attackRadius = 2f;
+        [Tooltip("Радиус охраны: как далеко от своей станции охранник атакует врагов")]
+        [SerializeField, Min(0.1f)] private float _detectionRadius = 6f;
 
         public string UnitTag => _unitTag;
 
@@ -32,9 +33,8 @@ namespace Hackathon.Combat
         public float Damage => _damage;
         public float AttackInterval => _attackInterval;
         public float MoveSpeed => _moveSpeed;
-        public float ContactDistance => _contactDistance;
-        public float DetectionRadius => _detectionRadius;
         public float AttackRadius => _attackRadius;
+        public float DetectionRadius => _detectionRadius;
 
         // Проверка конфига целиком: характеристики, размер и тег. false — в error причина.
         public bool TryValidate(out string error)
@@ -78,12 +78,6 @@ namespace Hackathon.Combat
             if (!IsFinitePositive(_moveSpeed))
             {
                 error = $"{nameof(MoveSpeed)} must be a finite positive number (got {_moveSpeed}).";
-                return false;
-            }
-
-            if (!IsFinitePositive(_contactDistance))
-            {
-                error = $"{nameof(ContactDistance)} must be a finite positive number (got {_contactDistance}).";
                 return false;
             }
 

@@ -42,8 +42,11 @@ namespace Hackathon.Tests.EditMode
             return cell.x >= 0 && cell.y >= 0 && cell.x < Width && cell.y < Height;
         }
 
+        public int WalkableQueries { get; set; } // сколько раз спросили проходимость клетки (поиск пути)
+
         public bool IsWalkable(Vector2Int cell)
         {
+            WalkableQueries++;
             return IsInBounds(cell) && _walkable[cell.y * Width + cell.x];
         }
 
