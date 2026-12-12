@@ -184,6 +184,33 @@ namespace Hackathon.Tests.EditMode
             }
         }
 
+        [Test]
+        public void GridSystem_IsWalkable_ReflectsGateLifecycleImmediately()
+        {
+            GridSystem gridSystem = CreateGrid();
+            IWalkabilityGrid walkability = gridSystem;
+            WallSystem wallSystem = Track(new WallSystem(
+                gridSystem,
+                CreateWallConfig(WallLayer.Inner),
+                CreateWallConfig(WallLayer.Outer)));
+
+            Vector2Int gateCell = new Vector2Int(6, 8);
+            Assert.That(wallSystem.TryGetWall(gateCell, out WallSegment segment), Is.True);
+            Assert.That(segment, Is.InstanceOf<IGate>());
+            IGate gate = (IGate)segment;
+
+            Assert.That(walkability.IsWalkable(gateCell), Is.False,
+                "Intact gate cell blocks walkability.");
+
+            Assert.That(gate.TakeDamage(gate.MaxHp), Is.True);
+            Assert.That(walkability.IsWalkable(gateCell), Is.True,
+                "Breached gate cell becomes walkable immediately.");
+
+            Assert.That(wallSystem.TryRestoreOrBuildWall(WallLayer.Inner, gateCell), Is.True);
+            Assert.That(walkability.IsWalkable(gateCell), Is.False,
+                "Restored gate cell blocks walkability immediately.");
+        }
+
         private GridSystem CreateGrid(float cellSize = 1f)
         {
             GridConfig config = ScriptableObject.CreateInstance<GridConfig>();
@@ -233,6 +260,7 @@ namespace Hackathon.Tests.EditMode
             serialized.FindProperty("_maxHp").intValue = 100;
             serialized.FindProperty("_prefab").objectReferenceValue = prefab;
             serialized.FindProperty("_cornerPrefab").objectReferenceValue = prefab;
+            serialized.FindProperty("_gatePrefab").objectReferenceValue = prefab;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             return config;
         }

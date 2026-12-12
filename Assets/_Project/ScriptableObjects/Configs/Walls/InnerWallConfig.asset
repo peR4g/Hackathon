@@ -16,3 +16,6 @@ MonoBehaviour:
   _maxHp: 100
   _prefab: {fileID: 5490082758665548282, guid: ea1c0929a1b6c46489fe7d35058bced2, type: 3}
   _cornerPrefab: {fileID: 2071770096867314823, guid: 3b14791eb5a33784c89b5012cd287c49, type: 3}
+  _gatePrefab: {fileID: 745701538062064195, guid: d5fb6a1c470f1e1439b9154decdbca02, type: 3}
+  _gateMaxHp: 200
+  _gateSides: 15

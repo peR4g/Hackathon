@@ -96,7 +96,7 @@ namespace Hackathon.Walls
 
             RectInt ringRect = segment.Layer == WallLayer.Inner ? _grid.Layout.InnerWallRect : _grid.Layout.OuterWallRect;
             WallPiecePlacement placement = WallRingGeometry.Resolve(ringRect, segment.Cell);
-            GameObject prefab = placement.IsCorner ? segment.Config.CornerPrefab : segment.Config.Prefab;
+            GameObject prefab = SelectPrefab(segment, placement);
             if (prefab == null)
             {
                 GameLog.Error(LogCategory.Gameplay, $"{nameof(WallViewManager)}: wall prefab for {segment.Cell} is missing, view skipped.");
@@ -108,10 +108,21 @@ namespace Hackathon.Walls
                 _grid.CellToWorldCenter(segment.Cell),
                 Quaternion.Euler(0f, placement.YawDegrees, 0f),
                 transform);
-            view.name = $"{segment.Layer}_Wall_{segment.Cell.x}_{segment.Cell.y}";
+            string kind = segment.IsGate ? "Gate" : "Wall";
+            view.name = $"{segment.Layer}_{kind}_{segment.Cell.x}_{segment.Cell.y}";
             view.transform.localScale = Vector3.one * _grid.CellSize;
             view.SetActive(segment.IsAlive);
             _views.Add(segment, view);
+        }
+
+        private static GameObject SelectPrefab(WallSegment segment, WallPiecePlacement placement)
+        {
+            if (segment.IsGate)
+            {
+                return segment.Config.GatePrefab;
+            }
+
+            return placement.IsCorner ? segment.Config.CornerPrefab : segment.Config.Prefab;
         }
 
         private static void DestroyOwnedObject(Object target)

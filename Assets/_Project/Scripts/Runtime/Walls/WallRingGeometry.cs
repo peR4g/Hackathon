@@ -60,5 +60,36 @@ namespace Hackathon.Walls
 
             return new WallPiecePlacement(false, sideYaw);
         }
+
+        /// <summary>
+        /// True only for the middle cell of an enabled ring side. A predicate, never an exception: corners,
+        /// other straight cells, interior/exterior cells and rings smaller than 3x3 return false.
+        /// For an even side length the cell right of / above the centre line counts as the middle.
+        /// </summary>
+        public static bool IsGateCell(RectInt ringRect, Vector2Int cell, WallGateSides gateSides)
+        {
+            if (ringRect.width < 3 || ringRect.height < 3)
+            {
+                return false;
+            }
+
+            bool onVerticalEdge = cell.x == ringRect.xMin || cell.x == ringRect.xMax - 1;
+            bool onHorizontalEdge = cell.y == ringRect.yMin || cell.y == ringRect.yMax - 1;
+            if (onVerticalEdge == onHorizontalEdge)
+            {
+                return false;
+            }
+
+            int middleX = ringRect.xMin + ringRect.width / 2;
+            int middleY = ringRect.yMin + ringRect.height / 2;
+            if (onHorizontalEdge)
+            {
+                bool north = cell.y == ringRect.yMax - 1;
+                return (gateSides & (north ? WallGateSides.North : WallGateSides.South)) != 0 && cell.x == middleX;
+            }
+
+            bool east = cell.x == ringRect.xMax - 1;
+            return (gateSides & (east ? WallGateSides.East : WallGateSides.West)) != 0 && cell.y == middleY;
+        }
     }
 }

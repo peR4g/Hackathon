@@ -5,22 +5,29 @@ using UnityEngine;
 namespace Hackathon.Walls
 {
     /// <summary>Pure C# state of one wall cell.</summary>
-    public sealed class WallSegment : IDamageable, IDisposable
+    public class WallSegment : IDamageable, IDisposable
     {
+        private readonly int _maxHp;
         private bool _disposed;
         private bool _breachedRaised;
 
         public WallSegment(Vector2Int cell, WallLayer layer, WallConfig config)
+            : this(cell, layer, config, MaxHpOf(config))
         {
-            if (config == null)
+        }
+
+        protected WallSegment(Vector2Int cell, WallLayer layer, WallConfig config, int maxHp)
+        {
+            if (maxHp <= 0)
             {
-                throw new ArgumentNullException(nameof(config));
+                throw new ArgumentOutOfRangeException(nameof(maxHp), maxHp, "A wall piece needs positive HP.");
             }
 
             Cell = cell;
             Layer = layer;
-            Config = config;
-            CurrentHp = config.MaxHp;
+            Config = config ?? throw new ArgumentNullException(nameof(config));
+            _maxHp = maxHp;
+            CurrentHp = maxHp;
         }
 
         public Vector2Int Cell { get; }
@@ -31,7 +38,9 @@ namespace Hackathon.Walls
 
         public float CurrentHp { get; private set; }
 
-        public float MaxHp => Config.MaxHp;
+        public float MaxHp => _maxHp;
+
+        public virtual bool IsGate => false;
 
         public bool IsAlive => CurrentHp > 0f;
 
@@ -70,8 +79,15 @@ namespace Hackathon.Walls
 
         internal void RestoreToFull()
         {
-            CurrentHp = Config.MaxHp;
+            CurrentHp = _maxHp;
             _breachedRaised = false;
+        }
+
+        // The null guard must run before config.MaxHp is read: chaining straight to
+        // `this(..., config.MaxHp)` would turn it into a NullReferenceException.
+        private static int MaxHpOf(WallConfig config)
+        {
+            return (config ?? throw new ArgumentNullException(nameof(config))).MaxHp;
         }
     }
 }

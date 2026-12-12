@@ -11,6 +11,9 @@ namespace Hackathon.Walls
         [SerializeField] private int _maxHp = 100;
         [SerializeField] private GameObject _prefab;
         [SerializeField] private GameObject _cornerPrefab;
+        [SerializeField] private GameObject _gatePrefab;
+        [SerializeField] private int _gateMaxHp = 200;
+        [SerializeField] private WallGateSides _gateSides = WallGateSides.All;
 
         public WallLayer Layer => _layer;
 
@@ -19,6 +22,12 @@ namespace Hackathon.Walls
         public GameObject Prefab => _prefab;
 
         public GameObject CornerPrefab => _cornerPrefab;
+
+        public GameObject GatePrefab => _gatePrefab;
+
+        public int GateMaxHp => _gateMaxHp;
+
+        public WallGateSides GateSides => _gateSides;
 
         public bool TryValidate(out string error)
         {
@@ -34,8 +43,21 @@ namespace Hackathon.Walls
                 return false;
             }
 
+            if (_gateMaxHp <= 0)
+            {
+                error = $"{nameof(_gateMaxHp)} must be positive (got {_gateMaxHp}).";
+                return false;
+            }
+
+            if (((int)_gateSides & ~(int)WallGateSides.All) != 0)
+            {
+                error = $"{nameof(_gateSides)} contains undefined flags (got {(int)_gateSides}).";
+                return false;
+            }
+
             if (!TryValidatePrefab(_prefab, nameof(_prefab), out error) ||
-                !TryValidatePrefab(_cornerPrefab, nameof(_cornerPrefab), out error))
+                !TryValidatePrefab(_cornerPrefab, nameof(_cornerPrefab), out error) ||
+                !TryValidatePrefab(_gatePrefab, nameof(_gatePrefab), out error))
             {
                 return false;
             }

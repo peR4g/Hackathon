@@ -70,6 +70,49 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void WallGate_FulfillsDamageableContract()
+        {
+            const int gateMaxHp = 200;
+            WallConfig config = CreateAsset<WallConfig>();
+            SetInt(config, "_gateMaxHp", gateMaxHp);
+
+            Hackathon.Grid.GridConfig gridConfig = CreateAsset<Hackathon.Grid.GridConfig>();
+            SerializedObject serialized = new SerializedObject(gridConfig);
+            serialized.FindProperty("_width").intValue = 13;
+            serialized.FindProperty("_height").intValue = 13;
+            serialized.FindProperty("_cellSize").floatValue = 1f;
+            serialized.FindProperty("_townHallSize").vector2IntValue = Vector2Int.one;
+            serialized.FindProperty("_innerZoneSize").vector2IntValue = new Vector2Int(3, 3);
+            serialized.FindProperty("_unitCorridorWidth").intValue = 1;
+            serialized.FindProperty("_enemySpawnBorderWidth").intValue = 1;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Hackathon.Grid.GridSystem grid = Track(new Hackathon.Grid.GridSystem(gridConfig));
+
+            DamageableContract.AssertCoreContract(
+                () => Track(new WallGate(Vector2Int.zero, WallLayer.Inner, config, grid)),
+                gateMaxHp);
+        }
+
+        [Test]
+        public void WallSegment_Constructor_RejectsMissingConfigAndNonPositiveMaxHp()
+        {
+            ArgumentNullException nullException = Assert.Throws<ArgumentNullException>(
+                () => new WallSegment(Vector2Int.zero, WallLayer.Inner, null));
+            Assert.That(nullException.ParamName, Is.EqualTo("config"));
+
+            int[] invalidMaxHps = { 0, -1 };
+            foreach (int invalidMaxHp in invalidMaxHps)
+            {
+                WallConfig config = CreateAsset<WallConfig>();
+                SetInt(config, "_maxHp", invalidMaxHp);
+
+                Assert.Throws<ArgumentOutOfRangeException>(
+                    () => new WallSegment(Vector2Int.zero, WallLayer.Inner, config),
+                    $"WallSegment must reject MaxHp={invalidMaxHp}.");
+            }
+        }
+
+        [Test]
         public void CombatUnit_FulfillsDamageableContract()
         {
             CombatSystem system = new CombatSystem(CreateAsset<UnitDiedEvent>());

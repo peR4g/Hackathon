@@ -254,6 +254,204 @@ namespace Hackathon.Tests.EditMode
             Assert.That(westCount, Is.EqualTo(1));
         }
 
+        [Test]
+        public void IsGateCell_AllFourSideMidpoints_MatchTheirFlag()
+        {
+            RectInt ringRect = new RectInt(2, 3, 5, 5);
+            var midpoints = new[]
+            {
+                (Cell: new Vector2Int(4, 7), Flag: WallGateSides.North),
+                (Cell: new Vector2Int(6, 5), Flag: WallGateSides.East),
+                (Cell: new Vector2Int(4, 3), Flag: WallGateSides.South),
+                (Cell: new Vector2Int(2, 5), Flag: WallGateSides.West),
+            };
+            WallGateSides[] singleFlags =
+            {
+                WallGateSides.North,
+                WallGateSides.East,
+                WallGateSides.South,
+                WallGateSides.West,
+            };
+
+            foreach (var midpoint in midpoints)
+            {
+                Assert.That(WallRingGeometry.IsGateCell(ringRect, midpoint.Cell, WallGateSides.All), Is.True,
+                    $"Midpoint {midpoint.Cell} must be a gate cell for All.");
+
+                foreach (WallGateSides flag in singleFlags)
+                {
+                    bool expected = flag == midpoint.Flag;
+                    Assert.That(WallRingGeometry.IsGateCell(ringRect, midpoint.Cell, flag), Is.EqualTo(expected),
+                        $"Midpoint {midpoint.Cell} with flag {flag} expected {expected}.");
+                }
+            }
+        }
+
+        [Test]
+        public void IsGateCell_CornersAndOtherStraightCells_ReturnFalse()
+        {
+            RectInt ringRect = new RectInt(2, 3, 5, 5);
+            Vector2Int[] nonGatePerimeterCells =
+            {
+                new Vector2Int(2, 3),
+                new Vector2Int(6, 3),
+                new Vector2Int(6, 7),
+                new Vector2Int(2, 7),
+                new Vector2Int(3, 7),
+                new Vector2Int(5, 7),
+                new Vector2Int(6, 4),
+                new Vector2Int(6, 6),
+                new Vector2Int(3, 3),
+                new Vector2Int(5, 3),
+                new Vector2Int(2, 4),
+                new Vector2Int(2, 6),
+            };
+
+            foreach (Vector2Int cell in nonGatePerimeterCells)
+            {
+                Assert.That(WallRingGeometry.IsGateCell(ringRect, cell, WallGateSides.All), Is.False,
+                    $"Cell {cell} must not be a gate cell.");
+            }
+        }
+
+        [Test]
+        public void IsGateCell_DisabledSides_ReturnFalse()
+        {
+            RectInt ringRect = new RectInt(2, 3, 5, 5);
+            Vector2Int north = new Vector2Int(4, 7);
+            Vector2Int east = new Vector2Int(6, 5);
+            Vector2Int south = new Vector2Int(4, 3);
+            Vector2Int west = new Vector2Int(2, 5);
+
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, north, WallGateSides.None), Is.False);
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, east, WallGateSides.None), Is.False);
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, south, WallGateSides.None), Is.False);
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, west, WallGateSides.None), Is.False);
+
+            WallGateSides northAndWest = WallGateSides.North | WallGateSides.West;
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, north, northAndWest), Is.True);
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, west, northAndWest), Is.True);
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, east, northAndWest), Is.False);
+            Assert.That(WallRingGeometry.IsGateCell(ringRect, south, northAndWest), Is.False);
+        }
+
+        [Test]
+        public void IsGateCell_InteriorExteriorAndSmallRings_ReturnFalseWithoutThrowing()
+        {
+            RectInt ringRect = new RectInt(10, 20, 5, 5);
+            Vector2Int[] nonPerimeterCells =
+            {
+                new Vector2Int(12, 22),
+                new Vector2Int(11, 21),
+                new Vector2Int(13, 23),
+                new Vector2Int(12, 25),
+                new Vector2Int(12, 19),
+                new Vector2Int(15, 22),
+                new Vector2Int(9, 22),
+                new Vector2Int(15, 25),
+                new Vector2Int(15, 19),
+                new Vector2Int(9, 19),
+                new Vector2Int(9, 25),
+            };
+
+            foreach (Vector2Int cell in nonPerimeterCells)
+            {
+                Assert.That(WallRingGeometry.IsGateCell(ringRect, cell, WallGateSides.All), Is.False,
+                    $"Non-perimeter cell {cell} must return false.");
+            }
+
+            RectInt[] smallRects =
+            {
+                new RectInt(0, 0, 1, 1),
+                new RectInt(0, 0, 2, 2),
+                new RectInt(0, 0, 2, 5),
+                new RectInt(0, 0, 5, 2),
+                new RectInt(0, 0, 0, 0),
+            };
+
+            foreach (RectInt smallRect in smallRects)
+            {
+                Assert.That(WallRingGeometry.IsGateCell(smallRect, new Vector2Int(smallRect.xMin, smallRect.yMin), WallGateSides.All), Is.False);
+
+                for (int x = smallRect.xMin; x < smallRect.xMax; x++)
+                {
+                    for (int y = smallRect.yMin; y < smallRect.yMax; y++)
+                    {
+                        Assert.That(WallRingGeometry.IsGateCell(smallRect, new Vector2Int(x, y), WallGateSides.All), Is.False);
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void IsGateCell_DefaultGridRings_HaveExactlyFourGatesEach()
+        {
+            GridConfig config = ScriptableObject.CreateInstance<GridConfig>();
+            _createdObjects.Add(config);
+
+            Hackathon.Grid.GridLayout layout = Hackathon.Grid.GridLayout.FromConfig(config);
+
+            List<Vector2Int> innerGates = CollectGateCells(layout.InnerWallRect, WallGateSides.All);
+            List<Vector2Int> outerGates = CollectGateCells(layout.OuterWallRect, WallGateSides.All);
+
+            Assert.That(innerGates, Is.EquivalentTo(new[]
+            {
+                new Vector2Int(50, 63),
+                new Vector2Int(63, 50),
+                new Vector2Int(50, 37),
+                new Vector2Int(37, 50),
+            }));
+            Assert.That(outerGates, Is.EquivalentTo(new[]
+            {
+                new Vector2Int(50, 65),
+                new Vector2Int(65, 50),
+                new Vector2Int(50, 35),
+                new Vector2Int(35, 50),
+            }));
+        }
+
+        [Test]
+        public void IsGateCell_EvenAndNonSquareRings_UseUpperMiddleCell()
+        {
+            RectInt evenRing = new RectInt(0, 0, 4, 4);
+            List<Vector2Int> evenGates = CollectGateCells(evenRing, WallGateSides.All);
+            Assert.That(evenGates, Is.EquivalentTo(new[]
+            {
+                new Vector2Int(2, 3),
+                new Vector2Int(3, 2),
+                new Vector2Int(2, 0),
+                new Vector2Int(0, 2),
+            }));
+
+            RectInt nonSquareRing = new RectInt(3, 4, 5, 3);
+            List<Vector2Int> nonSquareGates = CollectGateCells(nonSquareRing, WallGateSides.All);
+            Assert.That(nonSquareGates, Is.EquivalentTo(new[]
+            {
+                new Vector2Int(5, 6),
+                new Vector2Int(7, 5),
+                new Vector2Int(5, 4),
+                new Vector2Int(3, 5),
+            }));
+        }
+
+        private static List<Vector2Int> CollectGateCells(RectInt rect, WallGateSides sides)
+        {
+            var gates = new List<Vector2Int>();
+            for (int x = rect.xMin; x < rect.xMax; x++)
+            {
+                for (int y = rect.yMin; y < rect.yMax; y++)
+                {
+                    Vector2Int cell = new Vector2Int(x, y);
+                    if (WallRingGeometry.IsGateCell(rect, cell, sides))
+                    {
+                        gates.Add(cell);
+                    }
+                }
+            }
+
+            return gates;
+        }
+
         private static (int Total, int Corners, int Straights) CountPerimeterPlacements(RectInt rect)
         {
             int total = 0;
