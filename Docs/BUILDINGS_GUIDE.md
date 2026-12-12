@@ -1,12 +1,12 @@
 # Buildings Guide — Краткий гид по постройкам и стенам
 
-> **Статус:** Stage 1 и Stage 2 реализованы и проверены (компиляция 0/0, 212/212 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; в сцене 224 wall-сегмента). План: `Docs/local/buildings-system-plan.md`. Общий контракт урона — `Docs/CONTRACTS_GUIDE.md`. Stage 3 (роли зданий/adjacency) ещё не реализован.
+> **Статус:** Stage 1–3 реализованы и проверены (компиляция 0 error / 0 warning CS, 300/300 EditMode-тестов зелёные, проводка в `Alexey.unity` и play-smoke пройдены; в сцене 224 wall-сегмента и автоспавн ратуши). План: `Docs/local/buildings-system-plan.md`. Общий контракт урона — `Docs/CONTRACTS_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-021).
 
 Краткая памятка для команды и агентов о том, как устроены постройки (`Hackathon.Buildings`) и как с ними работать из других модулей.
 
 ## 1. За что отвечает модуль (и за что нет)
-- **Отвечает за:** данные зданий (`BuildingConfigBase`), runtime-состояние (`BuildingBase`), размещение/снос/разрушение 1×1 зданий, занятие клеток `GridSystem`, событие постановки/удаления и префабные view; плюс стены (`Hackathon.Walls`): сегменты `InnerWall`/`OuterWall`, breach/release клетки и restore.
-- **Не отвечает за:** экономику и хранение ресурсов (только `IResourceCostHandler`-контракт), юнитов, TownHall/роли зданий и adjacency-бонусы (Stage 3), UI/HUD, wall pushing и стоимость ремонта стен.
+- **Отвечает за:** данные зданий (`BuildingConfigBase` и роли), runtime-состояние (`BuildingBase`), автоспавн ратуши 3×3, размещение/снос/разрушение 1×1 зданий, занятие клеток `GridSystem`, adjacency-бонусы, события постановки/удаления/изменения бонуса и префабные view; плюс стены (`Hackathon.Walls`): сегменты `InnerWall`/`OuterWall`, breach/release клетки и restore.
+- **Не отвечает за:** экономику (хранение ресурсов, тик производства — только `IResourceCostHandler`-контракт и готовый `EffectiveOutput`), найм юнитов из `RecruitBuilding`, стрельбу башен (`AttackBuilding` хранит только данные), победу/поражение при гибели ратуши (только событие `TownHallDestroyed`), UI/HUD, wall pushing и стоимость ремонта стен.
 
 ## 2. Файлы и слои
 ```text
@@ -18,11 +18,22 @@ Assets/_Project/Scripts/Runtime/Core/Contracts/
 └── IResourceCostHandler.cs     # CanAfford/TrySpend
 
 Assets/_Project/Scripts/Runtime/Buildings/
-├── BuildingConfigBase.cs       # SO-данные, Footprint, TryValidate, CreateBuilding
-├── BasicBuildingConfig.cs      # [CreateAssetMenu] Stage 1-конфиг
-├── BuildingBase.cs             # IDamageable, OccupiedCells, Destroyed
-├── BasicBuilding.cs            # concrete Stage 1 building
-├── BuildingSystem.cs           # pure C# сервис: place/demolish/destroy, словарь клеток
+├── BuildingConfigBase.cs       # SO-данные, сериализуемый Footprint, TryValidate, CreateBuilding
+├── BasicBuildingConfig.cs      # [CreateAssetMenu] простейший конкретный конфиг (тесты)
+├── IAdjacencyBooster.cs        # роль «бустер»: SourceConfig, Radius, BonusPercent, TargetConfigs, CanBoost
+├── BoosterBuildingConfig.cs    # [CreateAssetMenu] бустер; не sealed — от него наследуется ратуша
+├── BoosterBuilding.cs          # IAdjacencyBooster, данные только делегирует конфигу
+├── TownHallBuildingConfig.cs   # [CreateAssetMenu] : BoosterBuildingConfig
+├── TownHallBuilding.cs         # : BoosterBuilding, CanDemolish == false
+├── ResourceBuildingConfig.cs   # [CreateAssetMenu] производимый ресурс, выход за цикл
+├── ResourceBuilding.cs         # EffectiveOutput = BaseOutputPerCycle × AdjacencyBonusMultiplier
+├── RecruitBuildingConfig.cs    # [CreateAssetMenu] id юнитов, размер очереди
+├── RecruitBuilding.cs          # только читает UnlockedUnitIds/MaxQueueSize
+├── AttackBuildingConfig.cs     # [CreateAssetMenu] damage/range/interval/aoeRadius, производный IsAoe
+├── AttackBuilding.cs           # данных достаточно, логики стрельбы нет
+├── BuildingBase.cs             # IDamageable, OccupiedCells, AdjacencyBonusMultiplier, Destroyed
+├── BasicBuilding.cs            # простейшее конкретное здание (тесты)
+├── BuildingSystem.cs           # pure C# сервис: ратуша, place/demolish/destroy, adjacency, события
 ├── FreeResourceCostHandler.cs  # временный бесплатный handler до Economy
 ├── BuildingRemovalReason.cs
 ├── BuildingRemovedInfo.cs
@@ -32,34 +43,56 @@ Assets/_Project/Scripts/Runtime/Buildings/
 └── BuildingPlacementView.cs    # thin MonoBehaviour: ввод build mode
 ```
 
-## 3. Конфиг, footprint и фабрика
+## 3. Конфиг, footprint, фабрика и роли
 - `BuildingConfigBase` — `ScriptableObject` с `_id`, `_displayName`, `_prefab`, `_maxHp`, `_footprint`, `_buildCost`, `_demolishCost`.
-- `Footprint` по умолчанию `1×1`; размеры должны быть положительными и нечётными (origin — центр footprint). `TryValidate` также проверяет непустой `_id`, `MaxHp > 0`, non-null prefab, положительные `ResourceAmount` и отсутствие дублей `ResourceType` в одном списке.
-- `CreateBuilding(Vector2Int originCell)` — единственная фабрика: `BasicBuildingConfig` создаёт `BasicBuilding`, будущие роли — свои подклассы.
-- **Stage 1:** `BuildingSystem.TryPlace` разрешает только `Footprint == 1×1`; multi-cell здания (будущий TownHall 3×3) создаются только на инициализации, а не игроком.
+- `Footprint` — сериализуемое поле конфига (по умолчанию `1×1`); размеры должны быть положительными и нечётными (origin — центр footprint). `TryValidate` также проверяет непустой `_id`, `MaxHp > 0`, non-null prefab, положительные `ResourceAmount` и отсутствие дублей `ResourceType` в одном списке. Для `float`-полей ролей служат `IsPositiveFinite`/`IsNonNegativeFinite`: голая проверка `<= 0` пропускает `NaN`.
+- `CreateBuilding(Vector2Int originCell)` — единственная фабрика: каждый конфиг создаёт свой подкласс здания.
+- `TryPlace` разрешает только `Footprint == 1×1`; единственное многоклеточное здание (ратуша 3×3) создаётся автоспавном на инициализации, а не игроком.
+
+| Роль | Конфиг → здание | Данные и валидация | Что умеет здание |
+| :--- | :--- | :--- | :--- |
+| Booster | `BoosterBuildingConfig` → `BoosterBuilding` | `_radius >= 1`; `_bonusPercent` конечное `> 0`; `_targetConfigs` непустой, без `null`, дублей и ссылки на себя | реализует `IAdjacencyBooster`, всё делегирует конфигу |
+| TownHall | `TownHallBuildingConfig` → `TownHallBuilding` | наследует валидацию бустера; футпринт сверяется с сеткой (см. §9) | `CanDemolish == false`, остальное — как у бустера |
+| Resource | `ResourceBuildingConfig` → `ResourceBuilding` | `_baseOutputPerCycle > 0` | `EffectiveOutput = BaseOutputPerCycle × AdjacencyBonusMultiplier` (без тика) |
+| Recruit | `RecruitBuildingConfig` → `RecruitBuilding` | `_unlockedUnitIds` непустой, без пустых строк и дублей; `_maxQueueSize > 0` | читает `UnlockedUnitIds`/`MaxQueueSize`; найма нет |
+| Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
+
+- `CanBoost(target)` сравнивает **ассет** (ссылку на конфиг), а не класс: бустер с целью `FarmConfig` не действует на другой `ResourceBuildingConfig`.
+- Единицы измерения те же, что в контракте урона и Combat: `Damage` — `float` за удар, `Range`/`AoeRadius` — мировые единицы, `AttackInterval` — секунды.
+- Id юнитов в `RecruitBuildingConfig` — свободные строки: у `CombatUnitConfig` пока нет id, и `Hackathon.Buildings` не зависит от `Hackathon.Combat`.
 
 ## 4. `BuildingSystem`: как пользоваться
 `BuildingSystem` — pure C#, создаётся и тикается из `GridBootstrapper` (в будущем — `GameBootstrapper`), очищается через `Dispose()`.
+- **Конструктор:**
+  ```csharp
+  BuildingSystem(GridSystem grid, IResourceCostHandler costHandler,
+      BuildingEvent buildingPlacedEvent = null, BuildingRemovedEvent buildingRemovedEvent = null,
+      TownHallBuildingConfig townHallConfig = null, GameEvent townHallDestroyedEvent = null,
+      BuildingEvent buildingBonusChangedEvent = null)
+  ```
+  Последние три параметра — Stage 3; `townHallConfig == null` означает «без ратуши» (тесты), сцена требует конфиг (см. §9).
 - **Постановка:** `TryPlace(BuildingConfigBase config, Vector2Int cell, out BuildingBase building)`.
   - Проверяет `config.TryValidate`, `Footprint == 1×1`, `GridSystem.CanBuildAt(cell)`, `IResourceCostHandler.CanAfford(BuildCost)`.
   - Занимает клетку через `TryOccupy(cell, CellOccupantType.Building)` и списывает cost через `TrySpend`; если `TrySpend` вернул `false`, occupancy откатывается и пишется одна ошибка.
-  - При успехе поднимает C# `BuildingPlaced` и SO `BuildingPlaced.asset`.
+  - При успехе пересчитывает adjacency и поднимает C# `BuildingPlaced` и SO `BuildingPlaced.asset`.
 - **Снос:** `TryDemolish(cell)` — проверяет `CanDemolish`, `CanAfford(DemolishCost)`, освобождает клетку, списывает cost (с rollback при сбое), удаляет здание и поднимает `BuildingRemoved` (`Demolished`).
-- **Чтение:** `TryGetBuilding(cell, out building)` и `Buildings` (`IReadOnlyCollection<BuildingBase>`); многоклеточные здания будут возвращаться по любой своей клетке.
-- **Разрушение:** `BuildingBase.TakeDamage(float)` (из `IDamageable`) уменьшает HP; на нуле поднимается `Destroyed`, `BuildingSystem` освобождает клетки (кроме `CellOccupantType.TownHall`) и поднимает `BuildingRemoved` (`Destroyed`). Правила контракта (дробный урон, отказ для `NaN`/`<= 0`) — `Docs/CONTRACTS_GUIDE.md`.
-- **События:** C# `BuildingPlaced`/`BuildingRemoved` — для `BuildingViewManager`; SO-каналы `BuildingPlaced.asset`/`BuildingRemoved.asset` — для Economy/UI и других внешних слушателей. Подписки симметричны через `Dispose`/`OnDestroy`.
-- **Логирование:** успешные `TryPlace`/`TryDemolish`/destroy, breach/restore стен, переключение build mode и старт `GridBootstrapper` пишутся через `GameLog.Info(LogCategory.Gameplay, ...)` (фильтр — `DebugLogConfig.asset`, по умолчанию все категории включены). Ожидаемые игровые отказы в `BuildingSystem` возвращают `false` без Error-логов; `BuildingPlacementView` дополнительно пишет Info о причине отказа. Невалидный конфиг, multi-cell `TryPlace` и сломанный контракт `TrySpend` логируются как `GameLog.Error(LogCategory.Gameplay, ...)`.
+- **Чтение:** `TryGetBuilding(cell, out building)` (любая клетка здания) и `Buildings` (`IReadOnlyList<BuildingBase>`) — каждое здание ровно один раз, в порядке постановки.
+- **Разрушение:** `BuildingBase.TakeDamage(float)` (из `IDamageable`) уменьшает HP; на нуле поднимается `Destroyed`, `BuildingSystem` освобождает клетки (кроме `CellOccupantType.TownHall`) и поднимает `BuildingRemoved` (`Destroyed`). Правила контракта (дробный урон, отказ для `NaN`/`<= 0`) — `Docs/CONTRACTS_GUIDE.md`; роли не добавляют своих реализаций `IDamageable`.
+- **События:** C# `BuildingPlaced`/`BuildingRemoved`/`BuildingBonusChanged` — для `BuildingViewManager` и других доменных слушателей; SO-каналы `BuildingPlaced.asset`/`BuildingRemoved.asset`/`BuildingBonusChanged.asset`/`TownHallDestroyed.asset` — для Economy/UI и остальных внешних слушателей. Подписки симметричны через `Dispose`/`OnDestroy`.
+- **Логирование:** успешные `TryPlace`/`TryDemolish`/destroy, изменение adjacency-множителя, breach/restore стен, переключение build mode и старт `GridBootstrapper` пишутся через `GameLog.Info(LogCategory.Gameplay, ...)` (фильтр — `DebugLogConfig.asset`, по умолчанию все категории включены). Ожидаемые игровые отказы в `BuildingSystem` возвращают `false` без Error-логов; `BuildingPlacementView` дополнительно пишет Info о причине отказа. Невалидный конфиг, multi-cell `TryPlace` и сломанный контракт `TrySpend` логируются как `GameLog.Error(LogCategory.Gameplay, ...)`.
 - `Dispose()` идемпотентен, снимает подписки/освобождает здания и не мутирует `GridSystem` (грид очищается своим `Dispose` в bootstrapper).
 
 ## 5. View и управление в тестовой сцене
-- `BuildingViewManager` (`BuildingsRoot`) при `Initialize` сначала создаёт view для уже существующих `BuildingSystem.Buildings`, затем подписывается на C# события; `Instantiate` префаба идёт в `GridSystem.CellToWorldCenter(building.OriginCell)`, prefab pivot — центр footprint. Удаление здания уничтожает view.
+- `BuildingViewManager` (`BuildingsRoot`) при `Initialize` сначала создаёт view для уже существующих `BuildingSystem.Buildings` (включая автоспавненную ратушу), затем подписывается на C# события; `Instantiate` префаба идёт в `GridSystem.CellToWorldCenter(building.OriginCell)`, prefab pivot — центр footprint. Удаление здания уничтожает view.
 - `BuildingPlacementView` (`BuildingsRoot`) тикается из `GridBootstrapper.Update()` **после** `GridSelectionView.Tick()`:
-  - `1` — toggle build mode для первого элемента палитры;
+  - `1`–`9` и `0` — выбрать элемент палитры № 1–9 и № 10 (повтор того же ключа выключает build mode, другой ключ — переключает);
+  - `Tab` / `Shift+Tab` — следующий/предыдущий элемент палитры с зацикливанием (из выключенного режима — первый/последний);
   - ЛКМ по клетке с `CanBuildAt` — `TryPlace`, build mode остаётся активным;
   - `X` — снести здание под `SelectedCell` (если есть) либо под `HoveredCell`;
   - `Esc` или короткий правый клик (≤ 5 px) — выйти из build mode (правый клик также снимает выбор в `GridSelectionView`).
+- Палитра должна состоять только из 1×1 конфигов: `Initialize` view и `GridBootstrapper` отвергают элемент с другим футпринтом и пишут ошибку.
 - Ввод читается из `Keyboard.current`/`Mouse.current`; общий `InputSystem_Actions.inputactions` не меняется.
-- Сцена `TestScenes/Alexey.unity`: `BuildingsRoot` в `(0,0,0)` со scale `(1,1,1)`, компоненты `BuildingViewManager` + `BuildingPlacementView`; `GridBootstrapper` хранит палитру, оба SO-события и обе view; `BuildingSystem` создаётся в `Awake` после `GridSelectionService`.
+- Сцена `TestScenes/Alexey.unity`: `BuildingsRoot` в `(0,0,0)` со scale `(1,1,1)`, компоненты `BuildingViewManager` + `BuildingPlacementView`; `GridBootstrapper` хранит палитру из 6 конфигов, `_townHallConfig`, все SO-события и обе view; `BuildingSystem` создаётся в `Awake` после `GridSelectionService`.
 
 ## 6. Стены (Stage 2)
 Стены — отдельный namespace/папка `Hackathon.Walls` внутри `Hackathon.Runtime.asmdef`:
@@ -79,16 +112,45 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | :--- | :--- | :--- |
 | `ScriptableObjects/Events/BuildingPlaced.asset` | `BuildingEvent` | SO-канал постановки |
 | `ScriptableObjects/Events/BuildingRemoved.asset` | `BuildingRemovedEvent` | SO-канал удаления |
-| `ScriptableObjects/Configs/Buildings/BasicBuildingConfig.asset` | `BasicBuildingConfig` | Stage 1 baseline |
-| `Art/Materials/Building_Basic_Placeholder.mat` | URP Lit | плейсхолдер |
-| `Prefabs/Buildings/BasicBuilding_Placeholder.prefab` | prefab | 1×1 cube-визуал |
+| `ScriptableObjects/Events/BuildingBonusChanged.asset` | `BuildingEvent` | SO-канал изменения adjacency-множителя |
+| `ScriptableObjects/Events/TownHallDestroyed.asset` | `GameEvent` | SO-канал гибели ратуши |
+| `ScriptableObjects/Configs/Buildings/TownHallConfig.asset` | `TownHallBuildingConfig` | ратуша: футпринт 3×3, `_maxHp` 1000, radius 1, +25 % → `HouseConfig`; автоспавн |
+| `ScriptableObjects/Configs/Buildings/FarmConfig.asset` | `ResourceBuildingConfig` | `Food`, выход 8; клавиша `1` |
+| `ScriptableObjects/Configs/Buildings/HouseConfig.asset` | `ResourceBuildingConfig` | `People`, выход 5; клавиша `2` |
+| `ScriptableObjects/Configs/Buildings/MillConfig.asset` | `BoosterBuildingConfig` | radius 1, +25 % → `FarmConfig`; клавиша `3` |
+| `ScriptableObjects/Configs/Buildings/ChurchConfig.asset` | `BoosterBuildingConfig` | radius 1, +20 % → `HouseConfig`; клавиша `4` |
+| `ScriptableObjects/Configs/Buildings/BarracksConfig.asset` | `RecruitBuildingConfig` | id `melee`, очередь 5; клавиша `5` |
+| `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | урон 8, радиус 6, интервал 1.0, AoE 0; клавиша `6` |
+| `Art/Materials/Building_<Name>_Placeholder.mat` (7 шт.) | URP Lit | цвет по роли: ратуша белая, resource зелёный, booster жёлтый, recruit синий, attack красный |
+| `Prefabs/Buildings/<Name>_Placeholder.prefab` (7 шт.) | prefab | 1×1 cube без коллайдеров; ратуша — 3×3, pivot в центре футпринта |
 | `ScriptableObjects/Configs/Walls/InnerWallConfig.asset` | `WallConfig` | inner ring |
 | `ScriptableObjects/Configs/Walls/OuterWallConfig.asset` | `WallConfig` | outer ring |
 | `Art/Materials/Wall_Inner_Placeholder.mat`, `Wall_Outer_Placeholder.mat` | URP Lit | плейсхолдеры стен |
 | `Prefabs/Walls/InnerWall_Placeholder.prefab`, `OuterWall_Placeholder.prefab` | prefab | визуал стены |
 
-## 8. Тесты и границы Stage 1–2
-- `Assets/_Project/Scripts/Tests/EditMode/BuildingSystemTests.cs` — контрактные тесты: валидация конфига, фабрика/footprint, все запрещённые клетки, занятость, cost rollback (place/demolish), повреждение/разрушение, SO-события, post-dispose.
-- `Assets/_Project/Scripts/Tests/EditMode/WallSystemTests.cs` — валидация `WallConfig`, точные counts 16+32, breach/release + `WallBreached`, ring-валидация restore, восстановление HP/клетки + `WallRestored`, dispose/post-dispose.
+- `_id` каждого конфига — имя ассета без `Config` в lower camel case (`townHall`, `farm`, `watchtower`).
+- Ассеты Stage 1 `BasicBuildingConfig.asset`, `BasicBuilding_Placeholder.prefab` и `Building_Basic_Placeholder.mat` удалены после перепроводки палитры. Классы `BasicBuildingConfig`/`BasicBuilding` остались как простейшая конкретная пара для тестов и ассетов не имеют.
+- Все числа 7 конфигов — плейсхолдеры: они лежат только в ассетах, в коде не захардкожены и заменяются значениями ДизДока правкой данных.
+- Все ассеты создаются только через Unity Editor / Unity MCP; YAML вручную не правится.
+
+## 8. Тесты и границы Stage 1–3
+- `Assets/_Project/Scripts/Tests/EditMode/BuildingSystemTests.cs` (89) — контрактные тесты: валидация базового конфига и всех ролей (включая `NaN`/`Infinity`), фабрики/footprint ролей, все запрещённые клетки, занятость, cost rollback (place/demolish), повреждение/разрушение, SO-события, post-dispose.
+- `Assets/_Project/Scripts/Tests/EditMode/BuildingAdjacencyTests.cs` (31) — автоспавн ратуши, её защита от сноса и гибель (клетки остаются `TownHall`), правила adjacency (радиус, кольцо ратуши 3×3, не-цели, один ассет — один раз, разные ассеты суммируются), реактивность и порядок событий, lifecycle.
+- `Assets/_Project/Scripts/Tests/EditMode/WallSystemTests.cs` (17) — валидация `WallConfig`, точные counts 16+32, breach/release + `WallBreached`, ring-валидация restore, восстановление HP/клетки + `WallRestored`, dispose/post-dispose.
 - Общие правила `IDamageable` для `BuildingBase` и `WallSegment` (невалидный урон, дробный урон, смерть) проверяются один раз на все реализации в `Assets/_Project/Scripts/Tests/EditMode/DamageableContractTests.cs` — см. `Docs/CONTRACTS_GUIDE.md`.
-- **Отложено:** Stage 3 — `TownHall` 3×3, `Resource`/`Booster`/`Recruit`/`Attack` роли, `IAdjacencyBooster` и reactive adjacency; экономика, юниты на стенах, wall pushing, repair cost, `ICombatTarget` (удары врагов по зданиям и стенам).
+- Весь набор `Hackathon.Tests.EditMode` — 300/300 (базовая линия до Stage 3 — 218).
+- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); экономический тик и хранилище (`ResourceType.Trophies` в Stage 3 никем не производится); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); найм юнитов из `RecruitBuilding`; победа/поражение по `TownHallDestroyed`; юниты на стенах, wall pushing, repair cost.
+
+## 9. Ратуша и adjacency (Stage 3)
+- **Автоспавн.** Если `BuildingSystem` получил `townHallConfig`, он создаёт ровно одну ратушу в конструкторе: валидирует конфиг, требует `Footprint == размер Layout.TownHallRect` (источник истины — сетка) и проверяет, что все клетки всё ещё держат `CellOccupantType.TownHall`. Иначе конструктор бросает `ArgumentException` с `ParamName == "townHallConfig"` (невалидный конфиг, не тот футпринт, `null` от фабрики) или `InvalidOperationException` (грид не в стартовом состоянии). Клетки уже заняты сеткой, поэтому нет `TryOccupy`, cost, `BuildingPlaced` и adjacency-прохода.
+- **Защита.** `TownHallBuilding.CanDemolish == false`: `TryDemolish` по любой клетке ратуши возвращает `false` без ошибки.
+- **Гибель.** `TakeDamage` до нуля поднимает `BuildingRemoved` (`Destroyed`), клетки ратуши **сохраняют** occupant `TownHall` (зона остаётся закрытой и непроходимой), множители пересчитываются, и последним поднимается SO `TownHallDestroyed.asset`. Что с этим делает игра (поражение) — вне модуля.
+- **Правило.** Бустер (`IAdjacencyBooster`) действует на здание, если его конфиг-ассет есть в `TargetConfigs` бустера и расстояние Чебышёва от любой клетки цели до любой клетки футпринта бустера `<= Radius` (1×1 бустер с `Radius = 1` покрывает 8 соседей; ратуша 3×3 с `Radius = 1` — кольцо из 16 клеток).
+- **Формула.** `AdjacencyBonusMultiplier = 1 + Σ BonusPercent / 100` по **различным ассетам** бустеров в радиусе: две мельницы дают ферме +25 %, а не +50 %; ратуша (+25 %) и церковь (+20 %) дают дому `1.45`.
+- **Когда пересчитывается.** Только при постановке, сносе и разрушении здания — никогда не покадрово; буферы переиспользуются, LINQ нет.
+- **Порядок событий.** Множители финальны до доставки `BuildingPlaced`/`BuildingRemoved`:
+  - `TryPlace`: занять/зарегистрировать → пересчитать → C# `BuildingPlaced` → SO → Info-лог → `BuildingBonusChanged` остальных;
+  - `TryDemolish`: освободить/удалить → пересчитать → C# `BuildingRemoved` → SO → Info → `BuildingBonusChanged`;
+  - разрушение: удалить → освободить клетки → пересчитать → C# `BuildingRemoved` → SO → Info → `BuildingBonusChanged` → SO `TownHallDestroyed` (только ратуша).
+- **Кто получает `BuildingBonusChanged`** (C# + SO, с Info-логом): только здания с реально изменившимся множителем. Здание, поставленное только что, событие не получает — его множитель уже финален внутри `BuildingPlaced` (и попадает в лог `placed '…' at (x, y) (multiplier 1.25).`).
+- **Проводка сцены.** `GridBootstrapper` до создания чего-либо проверяет, что `_townHallConfig`, `_townHallDestroyedEvent`, `_buildingBonusChangedEvent` назначены, конфиг валиден, его футпринт равен `GridConfig.TownHallSize`, а каждый элемент палитры — 1×1; при провале — `GameLog.Error` и `enabled = false`.

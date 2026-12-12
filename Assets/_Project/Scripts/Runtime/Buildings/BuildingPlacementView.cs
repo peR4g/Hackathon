@@ -15,6 +15,7 @@ namespace Hackathon.Buildings
         private GridSelectionService _selection;
         private BuildingSystem _buildingSystem;
         private BuildingConfigBase[] _palette;
+        private Key[] _paletteKeys;
         private int _selectedIndex = -1;
         private bool _initialized;
         private Vector2 _rightPressPosition;
@@ -60,6 +61,13 @@ namespace Hackathon.Buildings
                     return;
                 }
 
+                if (config.Footprint != Vector2Int.one)
+                {
+                    FailInitialize(
+                        $"{nameof(BuildingPlacementView)}: palette entry {i} '{config.Id}' has footprint {config.Footprint}; only 1x1 buildings are placeable.");
+                    return;
+                }
+
                 if (!uniqueIds.Add(config.Id))
                 {
                     FailInitialize($"{nameof(BuildingPlacementView)}: duplicate palette id '{config.Id}'.");
@@ -71,6 +79,7 @@ namespace Hackathon.Buildings
             _selection = selection;
             _buildingSystem = buildingSystem;
             _palette = palette;
+            _paletteKeys = BuildPaletteKeys(palette.Length);
             _initialized = true;
         }
 
@@ -96,9 +105,17 @@ namespace Hackathon.Buildings
                     ClearBuildMode();
                 }
 
-                if (keyboard.digit1Key.wasPressedThisFrame)
+                for (int i = 0; i < _paletteKeys.Length; i++)
                 {
-                    ToggleBuildMode(0);
+                    if (keyboard[_paletteKeys[i]].wasPressedThisFrame)
+                    {
+                        ToggleBuildMode(i);
+                    }
+                }
+
+                if (keyboard.tabKey.wasPressedThisFrame)
+                {
+                    StepBuildMode(keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? -1 : 1);
                 }
 
                 if (keyboard.xKey.wasPressedThisFrame)
@@ -164,6 +181,7 @@ namespace Hackathon.Buildings
             _selection = null;
             _buildingSystem = null;
             _palette = null;
+            _paletteKeys = null;
             _selectedIndex = -1;
             _rightPressActive = false;
             _initialized = false;
@@ -195,6 +213,41 @@ namespace Hackathon.Buildings
 
             _selectedIndex = -1;
             GameLog.Info(LogCategory.Gameplay, $"{nameof(BuildingPlacementView)}: build mode off.");
+        }
+
+        /// <summary>
+        /// Steps forward or backward through the whole palette with wrap-around. From build mode off it starts at
+        /// the first (forward) or last (backward) entry; a palette too small to step in is left untouched.
+        /// </summary>
+        private void StepBuildMode(int step)
+        {
+            int next = _selectedIndex < 0
+                ? (step > 0 ? 0 : _palette.Length - 1)
+                : (_selectedIndex + step + _palette.Length) % _palette.Length;
+            if (next == _selectedIndex)
+            {
+                return;
+            }
+
+            ToggleBuildMode(next);
+        }
+
+        /// <summary>Digit hotkeys in palette order: Digit1..Digit9 for entries 0..8 and Digit0 for entry 9.</summary>
+        private static Key[] BuildPaletteKeys(int paletteLength)
+        {
+            var digitKeys = new[]
+            {
+                Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5,
+                Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9, Key.Digit0
+            };
+
+            var paletteKeys = new Key[Mathf.Min(paletteLength, digitKeys.Length)];
+            for (int i = 0; i < paletteKeys.Length; i++)
+            {
+                paletteKeys[i] = digitKeys[i];
+            }
+
+            return paletteKeys;
         }
 
         private void DemolishAtTarget()

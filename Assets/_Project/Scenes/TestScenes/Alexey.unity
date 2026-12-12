@@ -357,9 +357,17 @@ MonoBehaviour:
   _cameraController: {fileID: 1621758105}
   _selectionView: {fileID: 1079848666}
   _buildingPalette:
-  - {fileID: 11400000, guid: 50624127785269049a6404da8a369563, type: 2}
+  - {fileID: 11400000, guid: bfb8aaa69d7808d47b08802b35a0955c, type: 2}
+  - {fileID: 11400000, guid: a4a923a967998ff40a0f597b04c67021, type: 2}
+  - {fileID: 11400000, guid: c221be1379f47ad4cb23da5323eebf63, type: 2}
+  - {fileID: 11400000, guid: c3bc916d2653c0c44afc2a7a14fea1c1, type: 2}
+  - {fileID: 11400000, guid: 5544288cc047b9145b2c57623f42e57d, type: 2}
+  - {fileID: 11400000, guid: 57fa87b5533dbe24194a43fca3db64dc, type: 2}
   _buildingPlacedEvent: {fileID: 11400000, guid: 4f38cbd8708cca24398d378bf6bbb661, type: 2}
   _buildingRemovedEvent: {fileID: 11400000, guid: b42254326929c87428ae1134899b4198, type: 2}
+  _townHallConfig: {fileID: 11400000, guid: f0b61acc5d8a54f4f8303520012bb625, type: 2}
+  _townHallDestroyedEvent: {fileID: 11400000, guid: 512a2f909c9900045b5a92babe16d7f8, type: 2}
+  _buildingBonusChangedEvent: {fileID: 11400000, guid: f47c0f3055792704ea3e3365de4a52a4, type: 2}
   _buildingViewManager: {fileID: 2077261697}
   _buildingPlacementView: {fileID: 2077261696}
   _innerWallConfig: {fileID: 11400000, guid: 68f240c62f4de314ebda582ade283e49, type: 2}
