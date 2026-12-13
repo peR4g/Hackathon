@@ -752,6 +752,30 @@ PrefabInstance:
       propertyPath: m_TextStyleHashCode
       value: -1183493901
       objectReference: {fileID: 0}
+    - target: {fileID: 3382555601054374598, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_AnchorMax.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3382555601054374598, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_AnchorMax.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3382555601054374598, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_AnchorMin.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3382555601054374598, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_AnchorMin.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3382555601054374598, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3382555601054374598, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_AnchoredPosition.y
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 3573108246584353238, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
       propertyPath: m_Name
       value: GameplayHud
@@ -889,6 +913,14 @@ PrefabInstance:
       value: -1183493901
       objectReference: {fileID: 0}
     - target: {fileID: 5232788139869632761, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
+    - target: {fileID: 5357537824717233006, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_fontSize
+      value: 13
+      objectReference: {fileID: 0}
+    - target: {fileID: 5357537824717233006, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
       propertyPath: m_TextStyleHashCode
       value: -1183493901
       objectReference: {fileID: 0}
@@ -1151,6 +1183,10 @@ PrefabInstance:
     - target: {fileID: 8999449471432362631, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
       propertyPath: m_AdditionalShaderChannelsFlag
       value: 25
+      objectReference: {fileID: 0}
+    - target: {fileID: 9020314095698600186, guid: 1a516794ab24f74429bd50e9648be2b0, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -2262,8 +2298,10 @@ MonoBehaviour:
   _unitDiedEvent: {fileID: 11400000, guid: 602a9b26840232a448a80b9df945af2c, type: 2}
   _unitCatalog: {fileID: 11400000, guid: 03209d13b4410b64abcc82ac9eb2a050, type: 2}
   _recruitPanel: {fileID: 197999655}
+  _projectilePrefab: {fileID: 0}
   _gridBootstrapper: {fileID: 1079848664}
   _forbiddenZones: []
+  _waveConfig: {fileID: 0}
   _enemySpawnPoints:
   - {fileID: 1702919492}
   - {fileID: 1120012301}

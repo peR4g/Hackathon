@@ -110,7 +110,15 @@ namespace Hackathon.Walls
                 transform);
             string kind = segment.IsGate ? "Gate" : "Wall";
             view.name = $"{segment.Layer}_{kind}_{segment.Cell.x}_{segment.Cell.y}";
-            view.transform.localScale = Vector3.one * _grid.CellSize;
+
+            // Префаб может нести собственный локальный transform: у старых обёрток смещение FBX
+            // лежало на дочернем объекте, у новых моделей — на корне. Складываем его с посадкой
+            // в клетку, иначе корневой offset/поворот/масштаб префаба теряется.
+            Quaternion yaw = Quaternion.Euler(0f, placement.YawDegrees, 0f);
+            view.transform.position = _grid.CellToWorldCenter(segment.Cell)
+                + yaw * (prefab.transform.localPosition * _grid.CellSize);
+            view.transform.rotation = yaw * prefab.transform.localRotation;
+            view.transform.localScale = prefab.transform.localScale * _grid.CellSize;
             view.SetActive(segment.IsAlive);
             _views.Add(segment, view);
         }
