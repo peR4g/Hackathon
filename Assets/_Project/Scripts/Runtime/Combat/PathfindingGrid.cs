@@ -59,6 +59,9 @@ namespace Hackathon.Combat
 
         public float CellSize => _grid.CellSize;
 
+        // Карта проходимости, на которой построен поиск (нужна тестам и отладке стен).
+        public IWalkabilityGrid Source => _grid;
+
         public Vector2Int WorldToCell(Vector3 world)
         {
             return _grid.WorldToCell(world);

@@ -14,6 +14,12 @@ namespace Hackathon.Combat
         private const int PriorityFree = 2;
         private const int PriorityClaimed = 3;
 
+        // во сколько раз перекрытие считается уже касанием, а не поводом толкать
+        private const float SeparationTolerance = 0.02f;
+
+        // зазор личного пространства сверх суммы радиусов: тела касаются, но не сливаются в комок
+        public const float SeparationPad = 0.08f;
+
         private readonly List<CombatUnit> _units = new List<CombatUnit>();
         private readonly List<Vector3> _separating = new List<Vector3>(); // накопленный сдвиг расталкивания по индексу юнита
         private readonly UnitDiedEvent _unitDiedEvent;
@@ -122,6 +128,30 @@ namespace Hackathon.Combat
             }
         }
 
+        // Стоит ли на точке живое тело, кроме спрашивающего. Поиск пути тел не видит, поэтому
+        // приход на точку, занятую соседом, считается по касанию (CombatUnit.IsAtStation):
+        // иначе юнит шагал бы в соседа, расталкивание отыгрывало бы шаг назад — и так каждый кадр.
+        // Расстояние в 3D: станция на стене выше пола, и сосед, стоящий на стене, лежит от точки
+        // на стене вплотную, а не в полутора метрах, как вышло бы по одной горизонтали.
+        public bool IsBodyOn(Vector3 point, CombatUnit except)
+        {
+            for (int i = 0; i < _units.Count; i++)
+            {
+                CombatUnit other = _units[i];
+                if (other == except || other.IsDead)
+                {
+                    continue;
+                }
+
+                if ((other.Position - point).sqrMagnitude <= other.Radius * other.Radius)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         // Стоит ли на точке (в пределах reach плюс свой радиус) живое тело, кроме самого спрашивающего.
         // Поиск пути юнитов не видит, поэтому маршрут может вести прямо в занятую клетку; такой шаг
         // юнит пропускает, а расталкивание проводит его сбоку (CombatUnit.MoveAlongPath).
@@ -176,7 +206,7 @@ namespace Hackathon.Combat
                         continue;
                     }
 
-                    float minDistance = a.Radius + b.Radius;
+                    float minDistance = a.Radius + b.Radius + SeparationPad;
                     Vector3 delta = new Vector3(b.Position.x - a.Position.x, 0f, b.Position.z - a.Position.z);
                     float sqrDistance = delta.x * delta.x + delta.z * delta.z;
                     if (sqrDistance >= minDistance * minDistance)
@@ -184,7 +214,14 @@ namespace Hackathon.Combat
                         continue; // тела не перекрываются
                     }
 
+                    // подушка уже держит тела на расстоянии, поэтому остаточное перекрытие в пару
+                    // сантиметров не переиздаёт толчок каждый кадр — пара не дрожит
                     float distance = Mathf.Sqrt(sqrDistance);
+                    float overlap = minDistance - distance;
+                    if (overlap < SeparationTolerance)
+                    {
+                        continue;
+                    }
                     Vector3 apart;
                     if (distance > minDistance * 0.35f)
                     {
@@ -203,17 +240,18 @@ namespace Hackathon.Combat
                         }
                     }
 
-                    float overlap = minDistance - distance;
-
                     // кто уступает: идущий, а если оба стоят (или оба идут) — делим поровну
                     bool aMoves = a.MovedThisTick || !b.MovedThisTick;
                     bool bMoves = b.MovedThisTick || !a.MovedThisTick;
                     float aShare = aMoves && bMoves ? 0.5f : aMoves ? 1f : 0f;
                     float bShare = 1f - aShare;
 
-                    // apart ведёт от a к b, поэтому «прочь от соседа» у a — это -apart, у b — +apart
-                    _separating[i] += SlipDirection(a, -apart) * (overlap * aShare);
-                    _separating[j] += SlipDirection(b, apart) * (overlap * bShare);
+                    // apart ведёт от a к b, поэтому «прочь от соседа» у a — это -apart, у b — +apart.
+                    // Сторону обхода фиксируем по индексам пары: по геометрии она переворачивалась,
+                    // стоило телам поменяться местами, и пара начинала качаться из стороны в сторону.
+                    bool flip = (i + j) % 2 == 1;
+                    _separating[i] += SlipDirection(a, -apart, flip) * (overlap * aShare);
+                    _separating[j] += SlipDirection(b, apart, flip) * (overlap * bShare);
                 }
             }
 
@@ -226,10 +264,10 @@ namespace Hackathon.Combat
         }
 
         // Куда отодвигать юнита: apart уже ведёт прочь от соседа. Стоящему — прямо, он просто уступает.
-        // Идущему — только вбок: продольная часть отпора отыгрывала бы его собственный шаг, и юнит
-        // топтался бы, упёршись в соседа. Бок берётся из того, с какой стороны сосед, а при лобовом
-        // столкновении — фиксированный, чтобы не дёргался из стороны в сторону.
-        private static Vector3 SlipDirection(CombatUnit unit, Vector3 apart)
+        // Идущему — вбок: продольная часть отпора отыгрывала бы его собственный шаг, и юнит топтался бы,
+        // упёршись в соседа. Сторону задаёт flip от индексов пары, а не геометрия: геометрия
+        // переворачивается, когда тела меняются местами, и пара качается из стороны в сторону.
+        private static Vector3 SlipDirection(CombatUnit unit, Vector3 apart, bool flip)
         {
             Vector3 heading = unit.Heading;
             if (heading == Vector3.zero)
@@ -238,13 +276,12 @@ namespace Hackathon.Combat
             }
 
             Vector3 side = new Vector3(-heading.z, 0f, heading.x); // перпендикуляр к курсу
-            float sideDot = Vector3.Dot(side, apart);
-            if (Mathf.Abs(sideDot) > 0.001f)
+            if (flip)
             {
-                return sideDot < 0f ? -side : side; // сосед сбоку — отходим в его сторону
+                side = -side;
             }
 
-            // ровно по курсу (лоб в лоб): стабильный бок, чтобы не топтаться
+            // уводим в ту сторону, где соседа ещё нет
             return Vector3.Dot(side, apart) < 0f ? -side : side;
         }
 

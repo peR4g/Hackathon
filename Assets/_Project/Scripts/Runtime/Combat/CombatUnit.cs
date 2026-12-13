@@ -29,6 +29,10 @@ namespace Hackathon.Combat
         // меньше скольких тел у точки маршрута юнит считается уже дошедшим до неё и её пропускает
         private const float BodyClearance = 0.05f;
 
+        // насколько по высоте можно недобрать до станции: подъём на стену считается по высоте,
+        // игроку разница в сантиметры не видна, а касание на полу не должно засчитываться
+        private const float WallHeightTolerance = 0.02f;
+
         public UnitTeam Team { get; }
         public Vector3 Position { get; private set; }
         public float Health { get; private set; }
@@ -265,7 +269,9 @@ namespace Hackathon.Combat
                     return true;
                 }
 
-                if (ArrivedAtStation())
+                // маршрут к стене кончается у подножия: наверх идём прямо, поэтому приход
+                // по пути засчитываем только для пола — иначе лучник бросит подъём на полпути
+                if (!_wallStation && ArrivedAtStation())
                 {
                     FinishMarch(); // маршрут довёл точно до слота станции
                     return false;
@@ -289,7 +295,23 @@ namespace Hackathon.Combat
 
         private bool ArrivedAtStation()
         {
-            return SqrDistanceXZ(Position, StationPoint) <= ArrivalTolerance * ArrivalTolerance;
+            if (SqrDistanceXZ(Position, StationPoint) <= ArrivalTolerance * ArrivalTolerance)
+            {
+                return true;
+            }
+
+            // станцию занял сосед (слот в клетке общий на всю армию): до своей точки не встать,
+            // поэтому приход считается по касанию — иначе юнит шагал бы в соседа и его отбрасывало.
+            // Высоту проверяем отдельно и строже: подходя по горизонтали, юнит ещё на полу, и
+            // касание соседа по горизонтали засчитало бы приход раньше, чем он поднялся на стену.
+            float reach = Radius + Radius + CombatSystem.SeparationPad;
+            if (Mathf.Abs(Position.y - StationPoint.y) > WallHeightTolerance)
+            {
+                return false;
+            }
+
+            return _system.IsBodyOn(StationPoint, this)
+                && (Position - StationPoint).sqrMagnitude <= reach * reach;
         }
 
         private void FinishMarch()
@@ -563,8 +585,19 @@ namespace Hackathon.Combat
 
                 // точку маршрута занял сосед: дальше не толкаемся в него, а сразу берём следующую.
                 // Дойти до занятой точки нельзя — расталкивание возвращает юнита назад, — поэтому
-                // проверка стоит до шага, а не после. Последнюю точку не пропускаем: она и есть цель.
+                // проверка стоит до шага, а не после.
                 if (Path.Count > 1 && _system.IsBodyNear(waypoint, BodyClearance, this))
+                {
+                    Path.RemoveAt(0);
+                    continue;
+                }
+
+                // последняя точка тоже бывает занята (несколько армий в одну клетку): тогда юнит,
+                // который уже стоит от неё на касание, до неё дошёл. Без этого он вечно ходил бы
+                // в занятую точку, а расталкивание отыгрывало бы шаг назад — то самое дёргание
+                float lastReach = Radius + Radius + CombatSystem.SeparationPad;
+                if (Path.Count == 1 && _system.IsBodyNear(waypoint, Radius, this)
+                    && SqrDistanceXZ(Position, waypoint) <= lastReach * lastReach)
                 {
                     Path.RemoveAt(0);
                     continue;
@@ -602,6 +635,8 @@ namespace Hackathon.Combat
 
         // Сдвиг расталкивания: юнита отодвигают от того, в кого он встал. Высота не меняется,
         // маршрут не сбрасывается — тела разъезжаются в стороны, а цели остаются.
+        // MovedThisTick не трогаем: сдвиг — не свой шаг юнита. Иначе толкнутый один раз юнит
+        // навсегда считался бы идущим, и его толкали бы каждый кадр — пара качалась бы без конца.
         public void PushBy(Vector3 shift)
         {
             if (shift.x == 0f && shift.z == 0f)
