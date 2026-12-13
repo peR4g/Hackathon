@@ -23,6 +23,7 @@ MonoBehaviour:
   - _type: 2
     _amount: 10
   _demolishCost: []
+  _housingCapacity: 0
   _radius: 1
   _bonusPercent: 20
   _targetConfigs:

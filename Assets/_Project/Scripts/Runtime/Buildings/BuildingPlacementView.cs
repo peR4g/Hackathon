@@ -13,11 +13,16 @@ namespace Hackathon.Buildings
     {
         public const float ClearClickMaxPixels = 5f;
 
+        private const int CategoryValueCount = 3;
+        private const int DigitKeyCount = 8;
+
         private GridSystem _grid;
         private GridSelectionService _selection;
         private BuildingSystem _buildingSystem;
         private BuildingConfigBase[] _palette;
-        private Key[] _paletteKeys;
+        private BuildingCategory _activeCategory = BuildingCategory.Economy;
+        private int[] _categoryIndices;
+        private int _categoryCount;
         private int _selectedIndex = -1;
         private bool _isDemolishMode;
         private bool _initialized;
@@ -27,6 +32,8 @@ namespace Hackathon.Buildings
         public event Action ModeChanged;
 
         public int SelectedIndex => _selectedIndex;
+
+        public BuildingCategory ActiveCategory => _activeCategory;
 
         public bool IsDemolishMode => _isDemolishMode;
 
@@ -88,7 +95,8 @@ namespace Hackathon.Buildings
             _selection = selection;
             _buildingSystem = buildingSystem;
             _palette = palette;
-            _paletteKeys = BuildPaletteKeys(palette.Length);
+            _categoryIndices = new int[palette.Length];
+            RebuildCategoryIndices();
             _initialized = true;
         }
 
@@ -115,17 +123,17 @@ namespace Hackathon.Buildings
                     ExitMode();
                 }
 
-                for (int i = 0; i < _paletteKeys.Length; i++)
+                for (int i = 0; i < DigitKeyCount; i++)
                 {
-                    if (keyboard[_paletteKeys[i]].wasPressedThisFrame)
+                    if (IsDigitPressed(keyboard, i))
                     {
-                        SelectPaletteIndex(i);
+                        SelectCategoryEntry(i);
                     }
                 }
 
                 if (keyboard.tabKey.wasPressedThisFrame)
                 {
-                    StepPalette(keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? -1 : 1);
+                    StepCategory(keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? -1 : 1);
                 }
 
                 if (keyboard.xKey.wasPressedThisFrame)
@@ -214,19 +222,98 @@ namespace Hackathon.Buildings
         }
 
         /// <summary>
-        /// Steps forward or backward through the whole palette with wrap-around. From idle it starts at
-        /// the first (forward) or last (backward) entry; a single-entry palette already selected is left untouched.
+        /// Selects the entry at <paramref name="index"/> inside the active category. Digit hotkeys use this;
+        /// global palette indices stay available through <see cref="SelectPaletteIndex"/>.
         /// </summary>
-        public void StepPalette(int step)
+        public void SelectCategoryEntry(int index)
         {
-            if (!_initialized || _palette == null || _palette.Length == 0)
+            if (!_initialized || index < 0 || index >= _categoryCount)
             {
                 return;
             }
 
-            int next = _selectedIndex < 0
-                ? (step > 0 ? 0 : _palette.Length - 1)
-                : ((_selectedIndex + step) % _palette.Length + _palette.Length) % _palette.Length;
+            SelectPaletteIndex(_categoryIndices[index]);
+        }
+
+        /// <summary>
+        /// Switches the active category, exits any active build/demolish mode and raises <see cref="ModeChanged"/> once.
+        /// Undefined categories are rejected with an error log.
+        /// </summary>
+        public void SetActiveCategory(BuildingCategory category)
+        {
+            if (!_initialized)
+            {
+                return;
+            }
+
+            if (!Enum.IsDefined(typeof(BuildingCategory), category))
+            {
+                GameLog.Error(
+                    LogCategory.Gameplay,
+                    $"{nameof(BuildingPlacementView)}: undefined category value {(int)category}.");
+                return;
+            }
+
+            if (_activeCategory == category)
+            {
+                return;
+            }
+
+            _activeCategory = category;
+            RebuildCategoryIndices();
+            _selectedIndex = -1;
+            _isDemolishMode = false;
+            ModeChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Cycles the active category with wrap-around, skipping empty categories. Tab and Shift+Tab use this.
+        /// </summary>
+        public void StepCategory(int step)
+        {
+            if (!_initialized || step == 0)
+            {
+                return;
+            }
+
+            int direction = step > 0 ? 1 : -1;
+            int start = (int)_activeCategory;
+            for (int offset = 1; offset <= CategoryValueCount; offset++)
+            {
+                int value = ((start + direction * offset) % CategoryValueCount + CategoryValueCount) % CategoryValueCount;
+                var candidate = (BuildingCategory)value;
+                if (!HasCategoryEntries(candidate))
+                {
+                    continue;
+                }
+
+                SetActiveCategory(candidate);
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Steps forward or backward through the active category with wrap-around. From idle (or when the
+        /// selection belongs to another category) it starts at the first (forward) or last (backward) entry.
+        /// </summary>
+        public void StepPalette(int step)
+        {
+            if (!_initialized || _categoryCount == 0)
+            {
+                return;
+            }
+
+            int localIndex = IndexOfCategoryEntry(_selectedIndex);
+            int next;
+            if (localIndex < 0)
+            {
+                next = step > 0 ? _categoryIndices[0] : _categoryIndices[_categoryCount - 1];
+            }
+            else
+            {
+                int nextLocal = ((localIndex + step) % _categoryCount + _categoryCount) % _categoryCount;
+                next = _categoryIndices[nextLocal];
+            }
 
             SetMode(next, false);
         }
@@ -288,7 +375,9 @@ namespace Hackathon.Buildings
             _selection = null;
             _buildingSystem = null;
             _palette = null;
-            _paletteKeys = null;
+            _activeCategory = BuildingCategory.Economy;
+            _categoryIndices = null;
+            _categoryCount = 0;
             _selectedIndex = -1;
             _isDemolishMode = false;
             _rightPressActive = false;
@@ -322,22 +411,87 @@ namespace Hackathon.Buildings
             ModeChanged?.Invoke();
         }
 
-        /// <summary>Digit hotkeys in palette order: Digit1..Digit9 for entries 0..8 and Digit0 for entry 9.</summary>
-        private static Key[] BuildPaletteKeys(int paletteLength)
+        /// <summary>Fills the reusable buffer with the global palette indices of the active category.</summary>
+        private void RebuildCategoryIndices()
         {
-            var digitKeys = new[]
+            _categoryCount = 0;
+            if (_palette == null)
             {
-                Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5,
-                Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9, Key.Digit0
-            };
-
-            var paletteKeys = new Key[Mathf.Min(paletteLength, digitKeys.Length)];
-            for (int i = 0; i < paletteKeys.Length; i++)
-            {
-                paletteKeys[i] = digitKeys[i];
+                return;
             }
 
-            return paletteKeys;
+            if (_categoryIndices == null || _categoryIndices.Length < _palette.Length)
+            {
+                _categoryIndices = new int[_palette.Length];
+            }
+
+            for (int i = 0; i < _palette.Length; i++)
+            {
+                if (_palette[i].Category != _activeCategory)
+                {
+                    continue;
+                }
+
+                _categoryIndices[_categoryCount] = i;
+                _categoryCount++;
+            }
+        }
+
+        private int IndexOfCategoryEntry(int globalIndex)
+        {
+            for (int i = 0; i < _categoryCount; i++)
+            {
+                if (_categoryIndices[i] == globalIndex)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private bool HasCategoryEntries(BuildingCategory category)
+        {
+            if (_palette == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _palette.Length; i++)
+            {
+                if (_palette[i].Category == category)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Digits 1..8 map to the first eight category-local entries; Digit9 and Digit0 are unused.</summary>
+        private static bool IsDigitPressed(Keyboard keyboard, int localIndex)
+        {
+            switch (localIndex)
+            {
+                case 0:
+                    return keyboard.digit1Key.wasPressedThisFrame;
+                case 1:
+                    return keyboard.digit2Key.wasPressedThisFrame;
+                case 2:
+                    return keyboard.digit3Key.wasPressedThisFrame;
+                case 3:
+                    return keyboard.digit4Key.wasPressedThisFrame;
+                case 4:
+                    return keyboard.digit5Key.wasPressedThisFrame;
+                case 5:
+                    return keyboard.digit6Key.wasPressedThisFrame;
+                case 6:
+                    return keyboard.digit7Key.wasPressedThisFrame;
+                case 7:
+                    return keyboard.digit8Key.wasPressedThisFrame;
+                default:
+                    return false;
+            }
         }
 
         private static void FailInitialize(string message)

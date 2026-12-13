@@ -72,6 +72,7 @@ namespace Hackathon.Combat
         private CombatDeployment _deployment;
         private PathfindingGrid _pathfinding;
         private CombatSystem _system;
+        private TowerDefenseSystem _towerDefense;
         private PointTarget _pointTarget;
         private TownHallBuilding _townHall;
         private StructureView _townHallView;
@@ -82,6 +83,9 @@ namespace Hackathon.Combat
 
         // найм из казарм
         private RecruitFlow _recruitFlow;
+        private RecruitPurchase _recruitPurchase;
+        private RecruitBuilding _recruitSource;
+        private readonly Dictionary<CombatUnit, RecruitBuilding> _unitBarracks = new Dictionary<CombatUnit, RecruitBuilding>();
         private int _recruitedArmies;
         private IReadOnlyList<Vector2Int> _recruitSourceCells = Array.Empty<Vector2Int>(); // клетки казармы, из которой идёт найм
         private Vector2 _rightPressPosition;
@@ -115,6 +119,14 @@ namespace Hackathon.Combat
             {
                 GameLog.Error(LogCategory.Gameplay,
                     "CombatBootstrapper: GridBootstrapper exposes no buildings or the scene has no MainCamera; recruiting is impossible.");
+                enabled = false;
+                return;
+            }
+
+            if (_gridBootstrapper.Economy == null || _gridBootstrapper.Population == null)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    "CombatBootstrapper: GridBootstrapper exposes no economy or population; paid recruiting is impossible.");
                 enabled = false;
                 return;
             }
@@ -161,9 +173,14 @@ namespace Hackathon.Combat
             _pointTarget.Destroyed += HandlePointDestroyed;
             _system = new CombatSystem(_unitDiedEvent);
             _unitDiedEvent.Raised += HandleUnitDied;
+            _towerDefense = new TowerDefenseSystem(_gridBootstrapper.Grid, _gridBootstrapper.Buildings, _system);
 
             int enemyCount = SpawnEnemies();
             int allyCount = SpawnAllies();
+            if (allyCount > 0 && _gridBootstrapper.Population.CountSceneArmies)
+            {
+                _gridBootstrapper.Population.ForceAdd(allyCount); // гарнизон сцены занимает места населения, но не кап казармы
+            }
             CreateRecruitFlow();
             CreateStationPlaceholders();
             CreateGateViews();
@@ -572,7 +589,7 @@ namespace Hackathon.Combat
         // и в пути не дерётся. Возвращает число появившихся юнитов.
         private int SpawnAllyArmy(
             CombatUnitConfig config, int count, Vector2Int spawnCell, Vector2Int stationCell, int armyIndex, string numberPrefix,
-            bool onWall = false, bool march = false)
+            bool onWall = false, bool march = false, List<CombatUnit> spawnedUnits = null)
         {
             Vector3 spawnCenter = CellCenter(spawnCell, config);
             Vector3 stationCenter = CellCenter(stationCell, config);
@@ -587,6 +604,7 @@ namespace Hackathon.Combat
                 CombatUnit ally = SpawnUnit(
                     config, UnitTeam.Ally, ArmyFormation.GetPosition(spawnCenter, slot, count, _grid.CellSize),
                     config.IsRanged ? _archerAction : _allyAction, null, numberPrefix + (slot + 1));
+                spawnedUnits?.Add(ally);
                 ally.StationPoint = ArmyFormation.GetPosition(stationCenter, slot, count, _grid.CellSize);
                 if (march)
                 {
@@ -621,11 +639,22 @@ namespace Hackathon.Combat
 
         private void CreateRecruitFlow()
         {
-            _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint);
+            _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint, CanAffordRecruit, CanAddPopulation);
             _recruitFlow.ArmyRequested += HandleArmyRequested;
 
             // панель — префаб в сцене; рантайм-UI не создаём (правило UI)
-            _recruitPanel.Bind(_recruitFlow);
+            _recruitPanel.Bind(_recruitFlow, _gridBootstrapper.Population);
+        }
+
+        // Найм платный: цена отряда = цена юнита × число, плюс одно место населения на юнита.
+        private bool CanAffordRecruit(UnitCatalog.Unit unit, int count)
+        {
+            return _gridBootstrapper.Economy.CanAfford(RecruitPurchase.AggregateCost(unit.Cost, count));
+        }
+
+        private bool CanAddPopulation(int count)
+        {
+            return _gridBootstrapper.Population.CanAdd(count);
         }
 
         // Где можно поставить точку армии: лучник — только на свободную клетку стены, остальные юниты —
@@ -705,7 +734,16 @@ namespace Hackathon.Combat
             Vector2Int cell = barracks.OriginCell;
             Vector3 center = _grid.CellToWorldCenter(cell);
             string source = "Казарма (" + center.x.ToString("0") + ", " + center.z.ToString("0") + ")";
-            if (!_recruitFlow.TryOpen(source, barracks.UnlockedUnitIds, barracks.MaxQueueSize, out string skippedIds))
+            _recruitSource = barracks;
+            int maxBatch = Mathf.Min(barracks.AvailableUnits, _gridBootstrapper.Population.Available);
+            if (maxBatch < 1)
+            {
+                GameLog.Info(LogCategory.Gameplay,
+                    $"Barracks at {cell} cannot recruit now: {barracks.AvailableUnits} barracks slot(s), {_gridBootstrapper.Population.Available} population slot(s) free.");
+                return;
+            }
+
+            if (!_recruitFlow.TryOpen(source, barracks.UnlockedUnitIds, maxBatch, out string skippedIds))
             {
                 GameLog.Error(LogCategory.Gameplay,
                     $"Barracks at {cell} unlocks no unit from '{_unitCatalog.name}': '{string.Join("', '", ToArray(barracks.UnlockedUnitIds))}'.");
@@ -731,20 +769,38 @@ namespace Hackathon.Combat
             return array;
         }
 
-        // Отряд нанят: выходит из казармы в соседнюю клетку и идёт к поставленной точке армии.
+        // Отряд нанят: покупка (ресурсы + места населения + места казармы) уже прошла, отряд выходит
+        // из казармы в соседнюю клетку и идёт к поставленной точке армии.
         private void HandleArmyRequested(UnitCatalog.Unit unit, int count, Vector2Int cell)
         {
+            _recruitPurchase = new RecruitPurchase(
+                _gridBootstrapper.Economy,
+                _gridBootstrapper.Population,
+                _recruitSource);
+            if (!_recruitPurchase.TryPurchase(unit, count, out string error))
+            {
+                GameLog.Warn(LogCategory.Gameplay, $"Recruit rejected: {error}");
+                return;
+            }
+
             // клетка выхода проверена, когда точку ставили (CanPlaceArmyPoint)
             if (!_deployment.TryGetDeploymentCell(_recruitSourceCells, cell, out Vector2Int exitCell))
             {
+                RefundPurchase(unit, count);
                 GameLog.Error(LogCategory.Gameplay,
-                    $"Recruited army cannot leave the barracks: no free cell next to it (army point {cell}).");
+                    $"Recruited army cannot leave the barracks: no free cell next to it (army point {cell}); the purchase was refunded.");
                 return;
             }
 
             bool onWall = unit.Config.WallOnly;
             _recruitedArmies++;
-            SpawnAllyArmy(unit.Config, count, exitCell, cell, -1, "найм " + _recruitedArmies + ".", onWall, march: true);
+            var spawnedUnits = new List<CombatUnit>(count);
+            SpawnAllyArmy(unit.Config, count, exitCell, cell, -1, "найм " + _recruitedArmies + ".", onWall, march: true, spawnedUnits);
+            for (int i = 0; i < spawnedUnits.Count; i++)
+            {
+                _unitBarracks[spawnedUnits[i]] = _recruitSource;
+            }
+
             if (onWall)
             {
                 GameLog.Info(LogCategory.Gameplay,
@@ -762,6 +818,19 @@ namespace Hackathon.Combat
 
             GameLog.Info(LogCategory.Gameplay,
                 $"Recruited {count} x '{unit.Id}': the squad leaves the barracks at {exitCell} and marches to the army point at {cell}.");
+        }
+
+        // Покупка прошла, но отряд не смог выйти из казармы: возвращаем ресурсы, места и кап казармы.
+        private void RefundPurchase(UnitCatalog.Unit unit, int count)
+        {
+            IReadOnlyList<ResourceAmount> cost = RecruitPurchase.AggregateCost(unit.Cost, count);
+            for (int i = 0; i < cost.Count; i++)
+            {
+                _gridBootstrapper.Economy.Grant(cost[i].Type, cost[i].Amount);
+            }
+
+            _gridBootstrapper.Population.Remove(count);
+            _recruitSource.UnregisterRecruited(count);
         }
 
         // Табличка нанятой точки армии уходит вместе с погибшей армией; станции сцены она не касается.
@@ -929,6 +998,7 @@ namespace Hackathon.Combat
             }
 
             _system.Tick(Time.deltaTime);
+            _towerDefense?.Tick(Time.deltaTime);
 
             for (int i = 0; i < _views.Count; i++)
             {
@@ -953,6 +1023,16 @@ namespace Hackathon.Combat
         {
             _deployment.ReleaseStation(unit); // клетка станции освобождается, когда армия погибла целиком
             RemoveArmyPointPlate(unit);
+
+            if (unit.Team == UnitTeam.Ally)
+            {
+                _gridBootstrapper.Population.Remove(1); // смерть освобождает место населения
+                if (_unitBarracks.TryGetValue(unit, out RecruitBuilding barracks))
+                {
+                    barracks.UnregisterRecruited(1); // и место в казарме, из которой юнит нанят
+                    _unitBarracks.Remove(unit);
+                }
+            }
 
             for (int i = _views.Count - 1; i >= 0; i--)
             {
@@ -1033,6 +1113,10 @@ namespace Hackathon.Combat
                 _recruitFlow = null;
             }
 
+            _recruitPurchase = null;
+            _recruitSource = null;
+            _unitBarracks.Clear();
+
             // панель найма — отдельный объект сцены; отписываемся от потока найма, сам объект не удаляем
             if (_recruitPanel != null)
             {
@@ -1079,6 +1163,8 @@ namespace Hackathon.Combat
             _gateViews.Clear();
             _gates.Clear();
             _gateMarkersOfGates.Clear();
+            _towerDefense?.Dispose();
+            _towerDefense = null;
             _deployment?.Dispose();
             _deployment = null;
             _system = null;

@@ -17,6 +17,7 @@ namespace Hackathon.Economy
         private readonly int[] _amounts;
         private readonly float[] _fractionalCarry;
         private readonly int[] _costSums;
+        private readonly int[] _upkeepPerCycle;
 
         private float[] _incomePerCycle;
         private float[] _incomeSums;
@@ -42,6 +43,7 @@ namespace Hackathon.Economy
             _fractionalCarry = new float[resourceCount];
             _incomeSums = new float[resourceCount];
             _costSums = new int[resourceCount];
+            _upkeepPerCycle = new int[resourceCount];
             _incomeCycleSeconds = config.IncomeCycleSeconds;
             _economyChangedEvent = economyChangedEvent;
 
@@ -92,6 +94,17 @@ namespace Hackathon.Economy
             while (_cycleTimer >= _incomeCycleSeconds)
             {
                 _cycleTimer -= _incomeCycleSeconds;
+
+                for (int i = 0; i < _amounts.Length; i++)
+                {
+                    int paid = Mathf.Min(_amounts[i], _upkeepPerCycle[i]);
+                    if (paid > 0)
+                    {
+                        _amounts[i] -= paid;
+                        anyAmountChanged = true;
+                    }
+                }
+
                 for (int i = 0; i < _amounts.Length; i++)
                 {
                     float income = _incomePerCycle[i];
@@ -115,6 +128,36 @@ namespace Hackathon.Economy
             {
                 RaiseChanged();
             }
+        }
+
+        public void SetUpkeep(ResourceType type, int amountPerCycle)
+        {
+            ThrowIfDisposed();
+
+            int index = (int)type;
+            if (index < 0 || index >= _upkeepPerCycle.Length)
+            {
+                GameLog.Error(
+                    LogCategory.Gameplay,
+                    $"{nameof(EconomySystem)}.{nameof(SetUpkeep)}: undefined {nameof(ResourceType)} value {index}.");
+                return;
+            }
+
+            if (amountPerCycle < 0)
+            {
+                GameLog.Error(
+                    LogCategory.Gameplay,
+                    $"{nameof(EconomySystem)}.{nameof(SetUpkeep)}: upkeep for {type} must be non-negative (got {amountPerCycle}).");
+                return;
+            }
+
+            if (_upkeepPerCycle[index] == amountPerCycle)
+            {
+                return;
+            }
+
+            _upkeepPerCycle[index] = amountPerCycle;
+            RaiseChanged();
         }
 
         public bool CanAfford(IReadOnlyList<ResourceAmount> costs)
@@ -157,6 +200,31 @@ namespace Hackathon.Economy
             return true;
         }
 
+        public void Grant(ResourceType type, int amount)
+        {
+            ThrowIfDisposed();
+
+            int index = (int)type;
+            if (index < 0 || index >= _amounts.Length)
+            {
+                GameLog.Error(
+                    LogCategory.Gameplay,
+                    $"{nameof(EconomySystem)}.{nameof(Grant)}: undefined {nameof(ResourceType)} value {index}.");
+                return;
+            }
+
+            if (amount <= 0)
+            {
+                GameLog.Error(
+                    LogCategory.Gameplay,
+                    $"{nameof(EconomySystem)}.{nameof(Grant)}: amount for {type} must be positive (got {amount}).");
+                return;
+            }
+
+            _amounts[index] += amount;
+            RaiseChanged();
+        }
+
         public int GetAmount(ResourceType type)
         {
             return _amounts[ValidateResourceIndex(type)];
@@ -165,6 +233,17 @@ namespace Hackathon.Economy
         public float GetIncomePerCycle(ResourceType type)
         {
             return _incomePerCycle[ValidateResourceIndex(type)];
+        }
+
+        public int GetUpkeepPerCycle(ResourceType type)
+        {
+            return _upkeepPerCycle[ValidateResourceIndex(type)];
+        }
+
+        public float GetNetIncomePerCycle(ResourceType type)
+        {
+            int index = ValidateResourceIndex(type);
+            return _incomePerCycle[index] - _upkeepPerCycle[index];
         }
 
         public void Dispose()

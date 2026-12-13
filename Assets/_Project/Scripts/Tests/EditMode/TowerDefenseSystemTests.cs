@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using Hackathon.Buildings;
+using Hackathon.Combat;
+using Hackathon.Core;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Hackathon.Tests.EditMode
+{
+    // Tower fire: AttackBuilding stats, live CombatSystem units and the grid cell centers combined by
+    // TowerDefenseSystem. Units are spawned exactly as in ArcherCombatTests; only the tower system ticks.
+    public sealed class TowerDefenseSystemTests
+    {
+        private static readonly Vector2Int TowerCell = BuildingTestWorld.BuildableCell;
+
+        private readonly List<TowerDefenseSystem> _towerSystems = new List<TowerDefenseSystem>();
+
+        private BuildingTestWorld _world;
+        private CombatSystem _combat;
+        private PathfindingGrid _pathfinding;
+        private Vector3 _towerCenter;
+
+        [SetUp]
+        public void SetUp()
+        {
+            GameLog.Configure(null);
+            _world = new BuildingTestWorld();
+            _world.CreateBuildingSystem();
+            _combat = new CombatSystem(_world.Track(ScriptableObject.CreateInstance<UnitDiedEvent>()));
+            _pathfinding = new PathfindingGrid(_world.Grid);
+            _towerCenter = _world.Grid.CellToWorldCenter(TowerCell);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            GameLog.Configure(null);
+
+            for (int i = _towerSystems.Count - 1; i >= 0; i--)
+            {
+                _towerSystems[i].Dispose();
+            }
+
+            _towerSystems.Clear();
+            _world.Dispose();
+            _world = null;
+            _combat = null;
+            _pathfinding = null;
+        }
+
+        [Test]
+        public void Tick_EnemyInRange_TakesDamageAfterInterval()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(0.5f);
+            Assert.That(enemy.Health, Is.EqualTo(100f), "No shot before the attack interval elapses.");
+
+            system.Tick(0.5f);
+            Assert.That(enemy.Health, Is.EqualTo(90f), "The shot lands when the interval is reached.");
+        }
+
+        [Test]
+        public void Tick_EnemyOutOfRange_TakesNoDamage()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            CombatUnit enemy = SpawnEnemy(FromTower(8f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+            system.Tick(1f);
+
+            Assert.That(enemy.Health, Is.EqualTo(100f), "A target outside the range is never shot.");
+        }
+
+        [Test]
+        public void Tick_AllyInRange_IsIgnored()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            CombatUnit ally = SpawnAlly(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+            system.Tick(1f);
+
+            Assert.That(ally.Health, Is.EqualTo(100f), "Towers never damage allies.");
+        }
+
+        [Test]
+        public void Tick_DeadEnemy_IsIgnored()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            CombatUnit deadEnemy = SpawnEnemy(FromTower(1f, 0f));
+            CombatUnit liveEnemy = SpawnEnemy(FromTower(2f, 0f));
+            Assert.That(deadEnemy.TakeDamage(1000f), Is.True);
+            Assert.That(deadEnemy.IsDead, Is.True);
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(deadEnemy.Health, Is.Zero);
+            Assert.That(liveEnemy.Health, Is.EqualTo(90f), "The live enemy is targeted; the nearer dead one is skipped.");
+        }
+
+        [Test]
+        public void Tick_Aoe_HitsEveryEnemyInRadiusOnce()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, aoeRadius: 1.5f));
+            CombatUnit primary = SpawnEnemy(FromTower(0.5f, 0f));
+            CombatUnit nearby = SpawnEnemy(FromTower(1f, 0f));
+            CombatUnit outsideAoe = SpawnEnemy(FromTower(-1.5f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(primary.Health, Is.EqualTo(90f), "The primary target is hit exactly once.");
+            Assert.That(nearby.Health, Is.EqualTo(90f), "A second enemy inside the primary target's AoE radius is hit too.");
+            Assert.That(outsideAoe.Health, Is.EqualTo(100f),
+                "An enemy in tower range but outside the primary target's AoE radius is untouched.");
+        }
+
+        [Test]
+        public void Tick_Aoe_DoesNotHitAllies()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, aoeRadius: 2f));
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            CombatUnit ally = SpawnAlly(FromTower(1.5f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(enemy.Health, Is.EqualTo(90f));
+            Assert.That(ally.Health, Is.EqualTo(100f), "The AoE splashes enemies only.");
+        }
+
+        [Test]
+        public void Tick_CooldownResetsAfterShot()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+            Assert.That(enemy.Health, Is.EqualTo(90f), "The first shot after the initial interval.");
+
+            system.Tick(0.5f);
+            Assert.That(enemy.Health, Is.EqualTo(90f), "The next shot waits for a full interval.");
+
+            system.Tick(0.5f);
+            Assert.That(enemy.Health, Is.EqualTo(80f), "The second shot lands after another interval.");
+        }
+
+        [Test]
+        public void Tick_NoTarget_ThenTargetEntersRange_FiresOnFirstTick()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            TowerDefenseSystem system = CreateTowerDefense();
+            system.Tick(1f); // no units: the tower must not bank a pending shot as a cooldown
+
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            system.Tick(0.01f);
+
+            Assert.That(enemy.Health, Is.EqualTo(90f), "A tower that never fired shoots as soon as a target appears.");
+        }
+
+        [Test]
+        public void Tick_RemovedTower_StopsFiring()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            TowerDefenseSystem system = CreateTowerDefense();
+            Assert.That(_world.Buildings.TryDemolish(TowerCell), Is.True);
+
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            system.Tick(1f);
+            system.Tick(1f);
+
+            Assert.That(enemy.Health, Is.EqualTo(100f), "A demolished tower is dropped from the firing list.");
+        }
+
+        [Test]
+        public void Tick_NonAttackBuilding_IsIgnored()
+        {
+            Assert.That(
+                _world.Buildings.TryPlace(_world.CreateBasicConfig(id: "house"), TowerCell, out _),
+                Is.True);
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+            system.Tick(1f);
+
+            Assert.That(enemy.Health, Is.EqualTo(100f), "Only AttackBuilding instances fire.");
+        }
+
+        [Test]
+        public void Dispose_StopsAllFire()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            TowerDefenseSystem system = CreateTowerDefense();
+            system.Dispose();
+            system.Dispose();
+
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            system.Tick(1f);
+            system.Tick(1f);
+
+            Assert.That(enemy.Health, Is.EqualTo(100f), "A disposed system has no live towers.");
+        }
+
+        [Test]
+        public void Tick_InvalidDeltaTime_ThrowsArgumentOutOfRangeException()
+        {
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => system.Tick(-1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => system.Tick(float.NaN));
+            Assert.Throws<ArgumentOutOfRangeException>(() => system.Tick(float.PositiveInfinity));
+            Assert.Throws<ArgumentOutOfRangeException>(() => system.Tick(float.NegativeInfinity));
+        }
+
+        private AttackBuildingConfig CreateAttackConfig(
+            float damage = 10f,
+            float range = 5f,
+            float attackInterval = 1f,
+            float aoeRadius = 0f)
+        {
+            AttackBuildingConfig config = _world.Track(ScriptableObject.CreateInstance<AttackBuildingConfig>());
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_id").stringValue = "watchtower";
+            serialized.FindProperty("_displayName").stringValue = "Watchtower";
+            serialized.FindProperty("_prefab").objectReferenceValue = _world.CreatePrefabStub("TowerPrefab");
+            serialized.FindProperty("_maxHp").intValue = 100;
+            serialized.FindProperty("_damage").floatValue = damage;
+            serialized.FindProperty("_range").floatValue = range;
+            serialized.FindProperty("_attackInterval").floatValue = attackInterval;
+            serialized.FindProperty("_aoeRadius").floatValue = aoeRadius;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return config;
+        }
+
+        private AttackBuilding PlaceTower(AttackBuildingConfig config)
+        {
+            Assert.That(_world.Buildings.TryPlace(config, TowerCell, out BuildingBase building), Is.True);
+            Assert.That(building, Is.InstanceOf<AttackBuilding>());
+            return (AttackBuilding)building;
+        }
+
+        private TowerDefenseSystem CreateTowerDefense()
+        {
+            TowerDefenseSystem system = new TowerDefenseSystem(_world.Grid, _world.Buildings, _combat);
+            _towerSystems.Add(system);
+            return system;
+        }
+
+        private CombatUnit SpawnEnemy(Vector3 position, float maxHealth = 100f)
+        {
+            PointTarget point = new PointTarget(new Vector3(100f, 0f, 100f), 1000f);
+            return _combat.Spawn(
+                CreateUnitConfig(maxHealth),
+                UnitTeam.Enemy,
+                position,
+                _pathfinding,
+                _world.Track(ScriptableObject.CreateInstance<AttackPointActionSO>()),
+                point);
+        }
+
+        private CombatUnit SpawnAlly(Vector3 position, float maxHealth = 100f)
+        {
+            return _combat.Spawn(
+                CreateUnitConfig(maxHealth),
+                UnitTeam.Ally,
+                position,
+                _pathfinding,
+                _world.Track(ScriptableObject.CreateInstance<GuardStationActionSO>()));
+        }
+
+        private CombatUnitConfig CreateUnitConfig(float maxHealth)
+        {
+            CombatUnitConfig config = _world.Track(ScriptableObject.CreateInstance<CombatUnitConfig>());
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_maxHealth").floatValue = maxHealth;
+            serialized.FindProperty("_damage").floatValue = 5f;
+            serialized.FindProperty("_attackInterval").floatValue = 1f;
+            serialized.FindProperty("_moveSpeed").floatValue = 1f;
+            serialized.FindProperty("_attackRadius").floatValue = 1f;
+            serialized.FindProperty("_detectionRadius").floatValue = 2f;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return config;
+        }
+
+        private Vector3 FromTower(float x, float z)
+        {
+            return _towerCenter + new Vector3(x, 0f, z);
+        }
+    }
+}

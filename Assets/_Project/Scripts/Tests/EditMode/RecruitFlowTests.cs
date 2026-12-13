@@ -501,6 +501,137 @@ namespace Hackathon.Tests.EditMode
             Assert.That(changed, Is.EqualTo(0), "The open panel is left as it is.");
         }
 
+        // ---------- Оплата и население ----------
+
+        [Test]
+        public void TryConfirm_Unaffordable_RaisesPurchaseRejectedAndStaysChoosing()
+        {
+            RecruitFlow flow = CreateFlow(canAfford: delegate { return false; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            string rejection = null;
+            flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
+
+            Assert.That(flow.TryConfirm(), Is.False);
+
+            Assert.That(rejection, Is.EqualTo("Не хватает ресурсов."));
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Choosing));
+        }
+
+        [Test]
+        public void TryConfirm_NoPopulation_RaisesPurchaseRejectedAndStaysChoosing()
+        {
+            RecruitFlow flow = CreateFlow(canAddPopulation: delegate { return false; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            string rejection = null;
+            flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
+
+            Assert.That(flow.TryConfirm(), Is.False);
+
+            Assert.That(rejection, Is.EqualTo("Нет свободных мест населения."));
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Choosing));
+        }
+
+        [Test]
+        public void TryConfirm_BothGatesPass_MovesToPlacing()
+        {
+            RecruitFlow flow = CreateFlow(
+                canAfford: delegate { return true; },
+                canAddPopulation: delegate { return true; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            int rejected = 0;
+            flow.PurchaseRejected += delegate { rejected++; };
+
+            Assert.That(flow.TryConfirm(), Is.True);
+
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Placing));
+            Assert.That(rejected, Is.Zero);
+        }
+
+        [Test]
+        public void TryConfirm_WithoutPredicates_AlwaysPasses()
+        {
+            RecruitFlow flow = CreateFlow();
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+
+            Assert.That(flow.TryConfirm(), Is.True);
+
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Placing));
+        }
+
+        [Test]
+        public void TryPlace_UnaffordableAfterConfirm_RaisesPurchaseRejectedAndStaysPlacing()
+        {
+            bool affordable = true;
+            RecruitFlow flow = CreateFlow(canAfford: delegate { return affordable; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryConfirm(), Is.True);
+            affordable = false;
+            string rejection = null;
+            int requested = 0;
+            flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
+            flow.ArmyRequested += delegate { requested++; };
+
+            Assert.That(flow.TryPlace(ZoneCell), Is.False);
+
+            Assert.That(rejection, Is.EqualTo("Не хватает ресурсов."));
+            Assert.That(requested, Is.Zero);
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Placing));
+        }
+
+        [Test]
+        public void TryPlace_NoPopulationAfterConfirm_RaisesPurchaseRejectedAndStaysPlacing()
+        {
+            bool hasPopulation = true;
+            RecruitFlow flow = CreateFlow(canAddPopulation: delegate { return hasPopulation; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryConfirm(), Is.True);
+            hasPopulation = false;
+            string rejection = null;
+            int requested = 0;
+            flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
+            flow.ArmyRequested += delegate { requested++; };
+
+            Assert.That(flow.TryPlace(ZoneCell), Is.False);
+
+            Assert.That(rejection, Is.EqualTo("Нет свободных мест населения."));
+            Assert.That(requested, Is.Zero);
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Placing));
+        }
+
+        [Test]
+        public void CanAffordSelected_NullPredicate_IsTrue()
+        {
+            RecruitFlow flow = CreateFlow();
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+
+            Assert.That(flow.CanAffordSelected, Is.True);
+        }
+
+        [Test]
+        public void CanAffordSelected_WithoutSelection_IsFalse()
+        {
+            RecruitFlow flow = CreateFlow();
+
+            Assert.That(flow.CanAffordSelected, Is.False);
+        }
+
+        [Test]
+        public void CanAddPopulation_NullPredicate_IsTrue()
+        {
+            RecruitFlow flow = CreateFlow();
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+
+            Assert.That(flow.CanAddPopulation, Is.True);
+        }
+
+        [Test]
+        public void CanAddPopulation_NoSelection_IsTrue()
+        {
+            RecruitFlow flow = CreateFlow();
+
+            Assert.That(flow.CanAddPopulation, Is.True);
+        }
+
         // ---------- Helpers ----------
 
         private static Vector2Int CellOf(Blocked where)
@@ -516,9 +647,11 @@ namespace Hackathon.Tests.EditMode
             }
         }
 
-        private RecruitFlow CreateFlow()
+        private RecruitFlow CreateFlow(
+            Func<UnitCatalog.Unit, int, bool> canAfford = null,
+            Func<int, bool> canAddPopulation = null)
         {
-            return new RecruitFlow(_catalog, CanPlaceArmyPoint);
+            return new RecruitFlow(_catalog, CanPlaceArmyPoint, canAfford, canAddPopulation);
         }
 
         // то же правило, что в CombatBootstrapper.CanPlaceArmyPoint: лучник — только на стену, остальные —

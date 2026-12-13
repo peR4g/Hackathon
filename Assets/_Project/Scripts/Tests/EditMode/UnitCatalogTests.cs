@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using Hackathon.Combat;
+using Hackathon.Core;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -126,10 +128,119 @@ namespace Hackathon.Tests.EditMode
             Assert.That(error, Does.Contain("invalid config").And.Contain("melee"));
         }
 
+        // ---------- Стоимость найма ----------
+
+        [Test]
+        public void Catalog_UnitCost_IsReadFromTheEntry()
+        {
+            UnitCatalog catalog = CreateCatalog(
+                new[] { "melee" },
+                new[] { "Мечник" },
+                new CombatUnitConfig[] { CreateConfig("Ally") },
+                new[]
+                {
+                    new[]
+                    {
+                        new ResourceAmount(ResourceType.Food, 5),
+                        new ResourceAmount(ResourceType.Wood, 2)
+                    }
+                });
+
+            UnitCatalog.Unit unit = catalog.GetAt(0);
+
+            Assert.That(unit.Cost.Count, Is.EqualTo(2));
+            Assert.That(unit.Cost[0].Type, Is.EqualTo(ResourceType.Food));
+            Assert.That(unit.Cost[0].Amount, Is.EqualTo(5));
+            Assert.That(unit.Cost[1].Type, Is.EqualTo(ResourceType.Wood));
+            Assert.That(unit.Cost[1].Amount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Catalog_UnitWithoutCost_HasEmptyCost()
+        {
+            UnitCatalog catalog = CreateCatalog(
+                new[] { "melee" },
+                new[] { "Мечник" },
+                new CombatUnitConfig[] { CreateConfig("Ally") });
+
+            Assert.That(catalog.GetAt(0).Cost, Is.Empty);
+            Assert.That(catalog.TryValidate(out string error), Is.True, error);
+        }
+
+        [Test]
+        public void Catalog_CostWithZeroAmount_IsRejected()
+        {
+            UnitCatalog catalog = CreateCatalog(
+                new[] { "melee" },
+                new[] { "Мечник" },
+                new CombatUnitConfig[] { CreateConfig("Ally") },
+                new[] { new[] { new ResourceAmount(ResourceType.Food, 0) } });
+
+            Assert.That(catalog.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("melee").And.Contain("cost"));
+        }
+
+        [Test]
+        public void Catalog_CostWithNegativeAmount_IsRejected()
+        {
+            UnitCatalog catalog = CreateCatalog(
+                new[] { "melee" },
+                new[] { "Мечник" },
+                new CombatUnitConfig[] { CreateConfig("Ally") },
+                new[] { new[] { new ResourceAmount(ResourceType.Food, -1) } });
+
+            Assert.That(catalog.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("melee").And.Contain("cost"));
+        }
+
+        [Test]
+        public void Catalog_DuplicateCostType_IsRejected()
+        {
+            UnitCatalog catalog = CreateCatalog(
+                new[] { "melee" },
+                new[] { "Мечник" },
+                new CombatUnitConfig[] { CreateConfig("Ally") },
+                new[]
+                {
+                    new[]
+                    {
+                        new ResourceAmount(ResourceType.Food, 1),
+                        new ResourceAmount(ResourceType.Food, 2)
+                    }
+                });
+
+            Assert.That(catalog.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("melee").And.Contain("duplicate").And.Contain("Food"));
+        }
+
+        [Test]
+        public void Catalog_CostWithTwoTypes_IsValid()
+        {
+            UnitCatalog catalog = CreateCatalog(
+                new[] { "melee" },
+                new[] { "Мечник" },
+                new CombatUnitConfig[] { CreateConfig("Ally") },
+                new[]
+                {
+                    new[]
+                    {
+                        new ResourceAmount(ResourceType.Food, 5),
+                        new ResourceAmount(ResourceType.Iron, 2)
+                    }
+                });
+
+            Assert.That(catalog.TryValidate(out string error), Is.True, error);
+        }
+
         // ---------- Helpers ----------
 
-        // записи каталога задаются через SerializedObject — как их заполняют в инспекторе
-        private UnitCatalog CreateCatalog(string[] ids, string[] displayNames, CombatUnitConfig[] configs)
+        // записи каталога задаются через SerializedObject — как их заполняют в инспекторе;
+        // costs[i] == null — у юнита нет стоимости
+        private UnitCatalog CreateCatalog(
+            string[] ids,
+            string[] displayNames,
+            CombatUnitConfig[] configs,
+            ResourceAmount[][] costs = null)
         {
             UnitCatalog catalog = ScriptableObject.CreateInstance<UnitCatalog>();
             _createdObjects.Add(catalog);
@@ -143,6 +254,18 @@ namespace Hackathon.Tests.EditMode
                 entry.FindPropertyRelative("_id").stringValue = ids[i];
                 entry.FindPropertyRelative("_displayName").stringValue = displayNames[i];
                 entry.FindPropertyRelative("_config").objectReferenceValue = configs[i];
+
+                ResourceAmount[] entryCost = costs != null && costs[i] != null
+                    ? costs[i]
+                    : Array.Empty<ResourceAmount>();
+                SerializedProperty cost = entry.FindPropertyRelative("_cost");
+                cost.arraySize = entryCost.Length;
+                for (int j = 0; j < entryCost.Length; j++)
+                {
+                    SerializedProperty element = cost.GetArrayElementAtIndex(j);
+                    element.FindPropertyRelative("_type").enumValueIndex = (int)entryCost[j].Type;
+                    element.FindPropertyRelative("_amount").intValue = entryCost[j].Amount;
+                }
             }
 
             serialized.ApplyModifiedPropertiesWithoutUndo();

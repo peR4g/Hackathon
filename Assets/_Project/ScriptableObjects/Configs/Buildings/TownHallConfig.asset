@@ -19,6 +19,7 @@ MonoBehaviour:
   _footprint: {x: 3, y: 3}
   _buildCost: []
   _demolishCost: []
+  _housingCapacity: 0
   _radius: 1
   _bonusPercent: 25
   _targetConfigs:

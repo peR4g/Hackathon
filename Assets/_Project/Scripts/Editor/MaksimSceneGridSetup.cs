@@ -74,7 +74,7 @@ namespace Hackathon.Editor
         private const string EnemyArcherTag = "EnemyArcher";
         private const string ArcherRecruitUnitId = "archer";
         private const string ArcherRecruitUnitName = "Лучник";
-        private const string BarracksConfigPath = "Assets/_Project/ScriptableObjects/Configs/Buildings/BarracksConfig.asset";
+        private const string RangedBarracksConfigPath = "Assets/_Project/ScriptableObjects/Configs/Buildings/RangedBarracksConfig.asset";
 
         // стартовые характеристики лучников; дальше правятся в конфигах
         private const float ArcherMaxHealth = 40f;
@@ -678,33 +678,33 @@ namespace Hackathon.Editor
             report.Add("Каталог юнитов: добавлена запись " + ArcherRecruitUnitId + " («" + ArcherRecruitUnitName + "») → " + archer.name + ".");
         }
 
-        // Казарма открывает лучника: id дописывается в список юнитов казармы.
+        // Казарма лучников открывает лучника: id дописывается в список юнитов RangedBarracksConfig.
         private static void EnsureBarracksUnlocks(string unitId, List<string> report)
         {
-            BuildingConfigBase barracks = AssetDatabase.LoadAssetAtPath<BuildingConfigBase>(BarracksConfigPath);
+            BuildingConfigBase barracks = AssetDatabase.LoadAssetAtPath<BuildingConfigBase>(RangedBarracksConfigPath);
             if (barracks == null)
             {
-                throw new InvalidOperationException($"Building config '{BarracksConfigPath}' is missing.");
+                throw new InvalidOperationException($"Building config '{RangedBarracksConfigPath}' is missing.");
             }
 
             if (EditorUtility.IsDirty(barracks))
             {
                 // сохраняли бы и чужие несохранённые правки конфига
-                throw new InvalidOperationException($"'{BarracksConfigPath}' has unsaved changes in the editor. Save or revert them first.");
+                throw new InvalidOperationException($"'{RangedBarracksConfigPath}' has unsaved changes in the editor. Save or revert them first.");
             }
 
             SerializedObject serialized = new SerializedObject(barracks);
             SerializedProperty ids = serialized.FindProperty("_unlockedUnitIds");
             if (ids == null)
             {
-                throw new InvalidOperationException($"'{BarracksConfigPath}' has no serialized field '_unlockedUnitIds'.");
+                throw new InvalidOperationException($"'{RangedBarracksConfigPath}' has no serialized field '_unlockedUnitIds'.");
             }
 
             for (int i = 0; i < ids.arraySize; i++)
             {
                 if (ids.GetArrayElementAtIndex(i).stringValue == unitId)
                 {
-                    report.Add("Казарма уже открывает юнита «" + unitId + "».");
+                    report.Add("Казарма лучников уже открывает юнита «" + unitId + "».");
                     return;
                 }
             }
@@ -712,9 +712,9 @@ namespace Hackathon.Editor
             ids.arraySize++;
             ids.GetArrayElementAtIndex(ids.arraySize - 1).stringValue = unitId;
             serialized.ApplyModifiedPropertiesWithoutUndo();
-            AssetDatabase.SaveAssetIfDirty(barracks); // только конфиг казармы
+            AssetDatabase.SaveAssetIfDirty(barracks); // только конфиг казармы лучников
 
-            report.Add("Казарма: добавлен юнит «" + unitId + "».");
+            report.Add("Казарма лучников: добавлен юнит «" + unitId + "».");
         }
 
         // Точка армии вражеских лучников — маркёр с ArmyPoint в папке «Точки врагов», как «Точка врага 1–3».

@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Hackathon.Buildings;
 using Hackathon.Core;
 using Hackathon.Economy;
+using Hackathon.Population;
 using Hackathon.UI;
 using NUnit.Framework;
 using TMPro;
@@ -19,6 +20,7 @@ namespace Hackathon.Tests.EditMode
 
         private BuildingTestWorld _world;
         private readonly List<EconomySystem> _economies = new List<EconomySystem>();
+        private readonly List<PopulationSystem> _populations = new List<PopulationSystem>();
 
         [SetUp]
         public void SetUp()
@@ -31,6 +33,16 @@ namespace Hackathon.Tests.EditMode
         public void TearDown()
         {
             GameLog.Configure(null);
+
+            for (int i = _populations.Count - 1; i >= 0; i--)
+            {
+                if (_populations[i] != null)
+                {
+                    _populations[i].Dispose();
+                }
+            }
+
+            _populations.Clear();
 
             for (int i = _economies.Count - 1; i >= 0; i--)
             {
@@ -215,6 +227,102 @@ namespace Hackathon.Tests.EditMode
             Assert.That(foodText.text, Is.EqualTo("Food: 35"));
         }
 
+        [Test]
+        public void PeopleSlot_WithPopulation_ShowsCurrentHousingFeedable()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 6));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            HousingBuildingConfig house = CreateHousingConfig(5);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.BuildableCell, out _), Is.True);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.SecondBuildableCell, out _), Is.True);
+            PopulationSystem population = CreatePopulation(economy, buildings);
+            Assert.That(population.TryAdd(2), Is.True);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
+
+            view.Initialize(economy, population);
+
+            Assert.That(peopleText.text, Is.EqualTo("People: 2/10 (food 6)"));
+        }
+
+        [Test]
+        public void PeopleSlot_WithoutPopulation_FallsBackToEconomyBalance()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.People, 20));
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
+
+            view.Initialize(economy);
+
+            Assert.That(peopleText.text, Is.EqualTo("People: 20"));
+        }
+
+        [Test]
+        public void FoodSlot_ShowsNetIncome_Negative()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 100));
+            economy.SetUpkeep(ResourceType.Food, 5);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.Food, out TMP_Text foodText);
+
+            view.Initialize(economy);
+
+            Assert.That(foodText.text, Is.EqualTo("Food: 100 (-5)"));
+        }
+
+        [Test]
+        public void FoodSlot_ShowsNetIncome_Positive()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 100));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            ResourceBuildingConfig farm = _world.CreateResourceConfig("farm", "Farm", ResourceType.Food, 8);
+            Assert.That(buildings.TryPlace(farm, BuildingTestWorld.BuildableCell, out _), Is.True);
+            economy.SetUpkeep(ResourceType.Food, 5);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.Food, out TMP_Text foodText);
+
+            view.Initialize(economy);
+
+            Assert.That(foodText.text, Is.EqualTo("Food: 100 (+3)"));
+        }
+
+        [Test]
+        public void PopulationChanged_RefreshesText()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 10));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            HousingBuildingConfig house = CreateHousingConfig(5);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.BuildableCell, out _), Is.True);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.SecondBuildableCell, out _), Is.True);
+            PopulationSystem population = CreatePopulation(economy, buildings);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
+            view.Initialize(economy, population);
+            Assert.That(peopleText.text, Is.EqualTo("People: 0/10 (food 10)"));
+
+            Assert.That(population.TryAdd(1), Is.True);
+
+            Assert.That(peopleText.text, Is.EqualTo("People: 1/10 (food 10)"));
+        }
+
+        [Test]
+        public void Dispose_UnsubscribesFromPopulation()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 10));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            HousingBuildingConfig house = CreateHousingConfig(5);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.BuildableCell, out _), Is.True);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.SecondBuildableCell, out _), Is.True);
+            PopulationSystem population = CreatePopulation(economy, buildings);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
+            view.Initialize(economy, population);
+            Assert.That(peopleText.text, Is.EqualTo("People: 0/10 (food 10)"));
+
+            view.Dispose();
+            population.ForceAdd(1);
+
+            Assert.That(peopleText.text, Is.EqualTo("People: 0/10 (food 10)"));
+        }
+
         // ---------- Helpers ----------
 
         private EconomySystem CreateEconomy(params ResourceAmount[] startingResources)
@@ -223,6 +331,31 @@ namespace Hackathon.Tests.EditMode
             EconomySystem economy = new EconomySystem(config);
             _economies.Add(economy);
             return economy;
+        }
+
+        private PopulationSystem CreatePopulation(EconomySystem economy, BuildingSystem buildings)
+        {
+            PopulationConfig config = _world.Track(ScriptableObject.CreateInstance<PopulationConfig>());
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_foodPerResidentPerCycle").intValue = 1;
+            serialized.FindProperty("_countSceneArmies").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            PopulationSystem population = new PopulationSystem(buildings, economy, config);
+            _populations.Add(population);
+            return population;
+        }
+
+        private HousingBuildingConfig CreateHousingConfig(int housingCapacity)
+        {
+            HousingBuildingConfig config = _world.Track(ScriptableObject.CreateInstance<HousingBuildingConfig>());
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_id").stringValue = "house";
+            serialized.FindProperty("_displayName").stringValue = "House";
+            serialized.FindProperty("_prefab").objectReferenceValue = _world.CreatePrefabStub("HousePrefab");
+            serialized.FindProperty("_footprint").vector2IntValue = Vector2Int.one;
+            serialized.FindProperty("_housingCapacity").intValue = housingCapacity;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return config;
         }
 
         private ResourceHudView CreateViewWithAllSlots(out TMP_Text[] texts)

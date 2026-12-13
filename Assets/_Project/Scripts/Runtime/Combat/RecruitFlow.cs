@@ -6,7 +6,7 @@ namespace Hackathon.Combat
 {
     // Найм отряда из казармы: выбор юнита и числа → постановка точки армии. Чистый C#: панель только
     // показывает состояние и вызывает методы, а армию по ArmyRequested спавнит CombatBootstrapper.
-    // Отряд — один тип юнитов; юниты появляются сразу, без очереди и стоимости.
+    // Отряд — один тип юнитов; юниты появляются сразу, без очереди и времени обучения.
     public sealed class RecruitFlow
     {
         public enum Phase
@@ -18,14 +18,23 @@ namespace Hackathon.Combat
 
         private readonly UnitCatalog _catalog;
         private readonly Func<UnitCatalog.Unit, Vector2Int, bool> _canPlace;
+        private readonly Func<UnitCatalog.Unit, int, bool> _canAfford;
+        private readonly Func<int, bool> _canAddPopulation;
         private readonly List<UnitCatalog.Unit> _options = new List<UnitCatalog.Unit>();
 
         // canPlace — можно ли поставить точку армии этого юнита в клетку: правило зависит от типа юнита
-        // (лучник — только на стену).
-        public RecruitFlow(UnitCatalog catalog, Func<UnitCatalog.Unit, Vector2Int, bool> canPlace)
+        // (лучник — только на стену). canAfford и canAddPopulation — необязательные гейты покупки:
+        // null означает «без ограничения».
+        public RecruitFlow(
+            UnitCatalog catalog,
+            Func<UnitCatalog.Unit, Vector2Int, bool> canPlace,
+            Func<UnitCatalog.Unit, int, bool> canAfford = null,
+            Func<int, bool> canAddPopulation = null)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _canPlace = canPlace ?? throw new ArgumentNullException(nameof(canPlace));
+            _canAfford = canAfford;
+            _canAddPopulation = canAddPopulation;
         }
 
         public Phase CurrentPhase { get; private set; }
@@ -45,12 +54,30 @@ namespace Hackathon.Combat
         // Предел отряда: сколько юнитов помещается в точку армии, но не больше, чем открыла казарма.
         public int MaxCount { get; private set; } = 1;
 
+        public bool CanAffordSelected
+        {
+            get
+            {
+                if (!Selected.HasValue)
+                {
+                    return false;
+                }
+
+                return _canAfford == null || _canAfford(Selected.Value, Count);
+            }
+        }
+
+        public bool CanAddPopulation => _canAddPopulation == null || _canAddPopulation(Count);
+
         public event Action Changed;
 
         public event Action<UnitCatalog.Unit, int, Vector2Int> ArmyRequested;
 
         // Клик по клетке, где точке армии стоять нельзя; найм остаётся в режиме постановки.
         public event Action PlacementRejected;
+
+        // Причина, по которой покупка невозможна: нет ресурсов или свободных мест населения.
+        public event Action<string> PurchaseRejected;
 
         // Открывает найм. skippedIds — через запятую id казармы, которых нет в каталоге (пусто, если все нашлись).
         // false — казарма не открывает ни одного юнита из каталога; найм остаётся закрытым.
@@ -140,17 +167,42 @@ namespace Hackathon.Combat
                 return false;
             }
 
+            if (!CanAffordSelected)
+            {
+                PurchaseRejected?.Invoke("Не хватает ресурсов.");
+                return false;
+            }
+
+            if (!CanAddPopulation)
+            {
+                PurchaseRejected?.Invoke("Нет свободных мест населения.");
+                return false;
+            }
+
             CurrentPhase = Phase.Placing;
             Changed?.Invoke();
             return true;
         }
 
         // Ставит точку армии в клетку. false — клетка не подошла выбранному юниту (canPlace): найм остаётся
-        // в режиме постановки.
+        // в режиме постановки. Перед клеткой повторно проверяются оплата и население: они могли измениться
+        // после подтверждения.
         public bool TryPlace(Vector2Int cell)
         {
             if (CurrentPhase != Phase.Placing)
             {
+                return false;
+            }
+
+            if (!CanAffordSelected)
+            {
+                PurchaseRejected?.Invoke("Не хватает ресурсов.");
+                return false;
+            }
+
+            if (!CanAddPopulation)
+            {
+                PurchaseRejected?.Invoke("Нет свободных мест населения.");
                 return false;
             }
 

@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using Hackathon.Core;
+using Hackathon.Population;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -56,11 +60,14 @@ namespace Hackathon.Combat
         [SerializeField] private Button _confirm;
         [SerializeField] private Button _cancel;
         [SerializeField] private TMP_Text _hint;
+        [SerializeField] private TMP_Text _costText;
+        [SerializeField] private TMP_Text _populationText;
         [SerializeField] private Color _normalColor = new Color(0.24f, 0.27f, 0.34f);
         [SerializeField] private Color _selectedColor = new Color(0.18f, 0.52f, 0.3f);
         [SerializeField] private Color _warningColor = new Color(1f, 0.72f, 0.3f);
 
         private RecruitFlow _flow;
+        private PopulationSystem _population;
         private UnityAction[] _optionActions;
         private UnityAction _decreaseAction;
         private UnityAction _increaseAction;
@@ -83,7 +90,7 @@ namespace Hackathon.Combat
             }
         }
 
-        public void Bind(RecruitFlow flow)
+        public void Bind(RecruitFlow flow, PopulationSystem population = null)
         {
             if (_bound)
             {
@@ -96,6 +103,8 @@ namespace Hackathon.Combat
                 GameLog.Error(LogCategory.Gameplay, $"{nameof(RecruitPanelView)}: recruit flow is null.");
                 return;
             }
+
+            _population = population;
 
             if (!ValidateWiring())
             {
@@ -122,6 +131,7 @@ namespace Hackathon.Combat
 
             _flow.Changed += HandleChanged;
             _flow.PlacementRejected += HandlePlacementRejected;
+            _flow.PurchaseRejected += HandlePurchaseRejected;
             _bound = true;
             Refresh();
         }
@@ -135,6 +145,20 @@ namespace Hackathon.Combat
             {
                 GameLog.Error(LogCategory.Gameplay,
                     $"{nameof(RecruitPanelView)}: prefab wiring is incomplete (panel, texts, buttons or option slots).");
+                return false;
+            }
+
+            if (_costText == null)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    $"{nameof(RecruitPanelView)}: cost text (_costText) is missing.");
+                return false;
+            }
+
+            if (_population != null && _populationText == null)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    $"{nameof(RecruitPanelView)}: population text (_populationText) is missing while a population system is bound.");
                 return false;
             }
 
@@ -180,6 +204,7 @@ namespace Hackathon.Combat
 
             _flow.Changed -= HandleChanged;
             _flow.PlacementRejected -= HandlePlacementRejected;
+            _flow.PurchaseRejected -= HandlePurchaseRejected;
 
             if (_optionActions != null && _optionSlots != null)
             {
@@ -199,6 +224,7 @@ namespace Hackathon.Combat
             _cancel.onClick.RemoveListener(_cancelAction);
 
             _flow = null;
+            _population = null;
             _optionActions = null;
             _decreaseAction = null;
             _increaseAction = null;
@@ -227,6 +253,13 @@ namespace Hackathon.Combat
             _hint.color = _warningColor;
         }
 
+        private void HandlePurchaseRejected(string reason)
+        {
+            _hintWarningUntil = Time.time + RejectionSeconds;
+            _hint.text = reason;
+            _hint.color = _warningColor;
+        }
+
         private void Refresh()
         {
             bool idle = _flow.CurrentPhase == RecruitFlow.Phase.Idle;
@@ -240,6 +273,27 @@ namespace Hackathon.Combat
             _title.text = _flow.SourceName + " — найм";
             _choosing.SetActive(choosing);
             _confirm.gameObject.SetActive(choosing);
+
+            if (_costText != null)
+            {
+                _costText.text = BuildCostText();
+            }
+
+            if (_populationText != null)
+            {
+                bool showPopulation = _population != null;
+                _populationText.gameObject.SetActive(showPopulation);
+                if (showPopulation)
+                {
+                    _populationText.text = "Население: " + _population.Current + "/"
+                        + _population.HousingCapacity + " · прокорм: " + _population.FeedableCapacity;
+                }
+            }
+
+            if (choosing)
+            {
+                _confirm.interactable = _flow.CanAffordSelected && _flow.CanAddPopulation;
+            }
 
             int optionCount = _flow.Options.Count;
             for (int i = 0; i < _optionSlots.Length; i++)
@@ -263,6 +317,37 @@ namespace Hackathon.Combat
             // принудительном ребилде, иначе она остаётся нулевой до следующей раскладки
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_panel.transform);
+        }
+
+        // Стоимость отряда: цена юнита × число юнитов; пустая стоимость — бесплатный юнит.
+        private string BuildCostText()
+        {
+            UnitCatalog.Unit? selected = _flow.Selected;
+            if (!selected.HasValue)
+            {
+                return string.Empty;
+            }
+
+            IReadOnlyList<ResourceAmount> cost = RecruitPurchase.AggregateCost(selected.Value.Cost, _flow.Count);
+            if (cost.Count == 0)
+            {
+                return "Цена: Free";
+            }
+
+            var builder = new StringBuilder("Цена: ");
+            for (int i = 0; i < cost.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(", ");
+                }
+
+                builder.Append(cost[i].Type.ToString());
+                builder.Append(' ');
+                builder.Append(cost[i].Amount.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return builder.ToString();
         }
 
         // Подсказки постановки зависят от выбранного юнита: лучника можно поставить только на стену.

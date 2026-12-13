@@ -23,6 +23,8 @@ MonoBehaviour:
   - _type: 2
     _amount: 20
   _demolishCost: []
+  _category: 2
+  _housingCapacity: 0
   _damage: 8
   _range: 6
   _attackInterval: 1

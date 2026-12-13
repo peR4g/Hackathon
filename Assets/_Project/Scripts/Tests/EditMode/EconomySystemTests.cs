@@ -699,6 +699,185 @@ namespace Hackathon.Tests.EditMode
             Assert.Throws<ObjectDisposedException>(() => economy.TrySpend(Array.Empty<ResourceAmount>()));
         }
 
+        // ---------- Upkeep and Grant (12) ----------
+
+        [Test]
+        public void SetUpkeep_ValidAmount_StoresUpkeep()
+        {
+            EconomySystem economy = CreateEconomy();
+
+            economy.SetUpkeep(ResourceType.Food, 7);
+
+            Assert.That(economy.GetUpkeepPerCycle(ResourceType.Food), Is.EqualTo(7));
+        }
+
+        [Test]
+        public void SetUpkeep_InvalidAmount_LogsErrorAndKeepsValue()
+        {
+            EconomySystem economy = CreateEconomy();
+            economy.SetUpkeep(ResourceType.Food, 5);
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            economy.SetUpkeep(ResourceType.Food, -1);
+
+            Assert.That(economy.GetUpkeepPerCycle(ResourceType.Food), Is.EqualTo(5));
+            Assert.That(changedCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void SetUpkeep_UnchangedValue_DoesNotRaiseChanged()
+        {
+            EconomySystem economy = CreateEconomy();
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            economy.SetUpkeep(ResourceType.Food, 5);
+            economy.SetUpkeep(ResourceType.Food, 5);
+
+            Assert.That(changedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SetUpkeep_ChangedValue_RaisesChangedOnce()
+        {
+            EconomySystem economy = CreateEconomy();
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            economy.SetUpkeep(ResourceType.Food, 5);
+
+            Assert.That(changedCount, Is.EqualTo(1));
+
+            economy.SetUpkeep(ResourceType.Food, 7);
+
+            Assert.That(economy.GetUpkeepPerCycle(ResourceType.Food), Is.EqualTo(7));
+            Assert.That(changedCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Tick_DeductsUpkeepBeforeIncome()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Food, 20));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            ResourceBuildingConfig farm = _world.CreateResourceConfig("farm", "Farm", ResourceType.Food, 8);
+            Assert.That(buildings.TryPlace(farm, BuildingTestWorld.BuildableCell, out _), Is.True);
+            economy.SetUpkeep(ResourceType.Food, 3);
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            economy.Tick(5f);
+
+            Assert.That(economy.GetAmount(ResourceType.Food), Is.EqualTo(25));
+            Assert.That(changedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Tick_UpkeepExceedsStock_ClampsAtZero()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Food, 2));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            // Income on a different resource keeps the clamped Food balance observable in the same cycle.
+            ResourceBuildingConfig sawmill = _world.CreateResourceConfig("sawmill", "Sawmill", ResourceType.Wood, 8);
+            Assert.That(buildings.TryPlace(sawmill, BuildingTestWorld.BuildableCell, out _), Is.True);
+            economy.SetUpkeep(ResourceType.Food, 5);
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            economy.Tick(5f);
+
+            Assert.That(economy.GetAmount(ResourceType.Food), Is.EqualTo(0));
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(8));
+            Assert.That(changedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Tick_ZeroUpkeep_DoesNotRaiseExtraChanged()
+        {
+            EconomySystem economy = CreateEconomyWithFarm(5f, 8);
+            economy.SetUpkeep(ResourceType.Food, 0);
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            economy.Tick(5f);
+
+            Assert.That(economy.GetAmount(ResourceType.Food), Is.EqualTo(8));
+            Assert.That(changedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void GetNetIncomePerCycle_ReturnsIncomeMinusUpkeep()
+        {
+            EconomySystem economy = CreateEconomyWithFarm(5f, 8);
+            economy.SetUpkeep(ResourceType.Food, 3);
+
+            Assert.That(economy.GetNetIncomePerCycle(ResourceType.Food), Is.EqualTo(5f).Within(Tolerance));
+
+            economy.SetUpkeep(ResourceType.Food, 0);
+
+            Assert.That(economy.GetNetIncomePerCycle(ResourceType.Food), Is.EqualTo(8f).Within(Tolerance));
+            Assert.That(
+                economy.GetNetIncomePerCycle(ResourceType.Food),
+                Is.EqualTo(economy.GetIncomePerCycle(ResourceType.Food)).Within(Tolerance));
+        }
+
+        [Test]
+        public void Grant_PositiveAmount_AddsAndRaisesChangedOnce()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Food, 10));
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            economy.Grant(ResourceType.Food, 10);
+
+            Assert.That(economy.GetAmount(ResourceType.Food), Is.EqualTo(20));
+            Assert.That(changedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Grant_NonPositiveAmount_LogsErrorAndDoesNotChange()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Food, 10));
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            Assert.DoesNotThrow(() => economy.Grant(ResourceType.Food, 0));
+
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            Assert.DoesNotThrow(() => economy.Grant(ResourceType.Food, -3));
+
+            Assert.That(economy.GetAmount(ResourceType.Food), Is.EqualTo(10));
+            Assert.That(changedCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Grant_UndefinedResource_LogsErrorAndDoesNotThrow()
+        {
+            EconomySystem economy = CreateEconomy(
+                5f,
+                new ResourceAmount(ResourceType.Food, 10),
+                new ResourceAmount(ResourceType.Wood, 20));
+
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            Assert.DoesNotThrow(() => economy.Grant((ResourceType)999, 1));
+
+            Assert.That(economy.GetAmount(ResourceType.Food), Is.EqualTo(10));
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(20));
+        }
+
+        [Test]
+        public void Grant_AfterDispose_ThrowsObjectDisposedException()
+        {
+            EconomySystem economy = CreateEconomy();
+            economy.Dispose();
+
+            Assert.Throws<ObjectDisposedException>(() => economy.Grant(ResourceType.Food, 1));
+        }
+
         // ---------- Helpers ----------
 
         private EconomySystem CreateEconomy(float cycleSeconds = 5f, params ResourceAmount[] startingResources)

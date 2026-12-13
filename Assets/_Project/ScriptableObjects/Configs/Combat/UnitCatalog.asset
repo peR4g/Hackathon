@@ -16,6 +16,30 @@ MonoBehaviour:
   - _id: melee
     _displayName: "\u041C\u0435\u0447\u043D\u0438\u043A"
     _config: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
+    _cost:
+    - _type: 0
+      _amount: 5
+    - _type: 1
+      _amount: 5
+    - _type: 2
+      _amount: 2
   - _id: archer
     _displayName: "\u041B\u0443\u0447\u043D\u0438\u043A"
     _config: {fileID: 11400000, guid: 9c6fd7e8d797999409b68f264e5a7650, type: 2}
+    _cost:
+    - _type: 0
+      _amount: 3
+    - _type: 1
+      _amount: 8
+    - _type: 2
+      _amount: 3
+  - _id: knight
+    _displayName: "\u0420\u044B\u0446\u0430\u0440\u044C"
+    _config: {fileID: 11400000, guid: 586a4285648979a409a78633207443ee, type: 2}
+    _cost:
+    - _type: 0
+      _amount: 8
+    - _type: 1
+      _amount: 10
+    - _type: 2
+      _amount: 5

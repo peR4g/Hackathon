@@ -22,10 +22,9 @@ MonoBehaviour:
     _amount: 30
   - _type: 2
     _amount: 15
-  - _type: 3
-    _amount: 5
   _demolishCost: []
+  _category: 1
+  _housingCapacity: 0
   _unlockedUnitIds:
   - melee
-  - archer
-  _maxQueueSize: 5
+  _maxUnits: 5

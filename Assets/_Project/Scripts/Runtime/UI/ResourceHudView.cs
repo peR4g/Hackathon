@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Hackathon.Core;
 using Hackathon.Economy;
+using Hackathon.Population;
 using UnityEngine;
 
 namespace Hackathon.UI
@@ -13,9 +14,10 @@ namespace Hackathon.UI
         [SerializeField] private ResourceSlotBinding[] _slots;
 
         private EconomySystem _economy;
+        private PopulationSystem _population;
         private bool _initialized;
 
-        public void Initialize(EconomySystem economy)
+        public void Initialize(EconomySystem economy, PopulationSystem population = null)
         {
             if (_initialized)
             {
@@ -63,7 +65,13 @@ namespace Hackathon.UI
             }
 
             _economy = economy;
+            _population = population;
             _economy.Changed += Refresh;
+            if (_population != null)
+            {
+                _population.Changed += Refresh;
+            }
+
             _initialized = true;
             Refresh();
         }
@@ -74,6 +82,12 @@ namespace Hackathon.UI
             {
                 _economy.Changed -= Refresh;
                 _economy = null;
+            }
+
+            if (_population != null)
+            {
+                _population.Changed -= Refresh;
+                _population = null;
             }
 
             _initialized = false;
@@ -95,12 +109,35 @@ namespace Hackathon.UI
             {
                 ResourceSlotBinding slot = _slots[i];
                 int amount = _economy.GetAmount(slot.ResourceType);
-                float income = _economy.GetIncomePerCycle(slot.ResourceType);
-                string amountText = amount.ToString(CultureInfo.InvariantCulture);
 
+                if (slot.ResourceType == ResourceType.People && _population != null)
+                {
+                    slot.ValueText.text = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "People: {0}/{1} (food {2})",
+                        _population.Current,
+                        _population.HousingCapacity,
+                        _population.FeedableCapacity);
+                    continue;
+                }
+
+                if (slot.ResourceType == ResourceType.Food)
+                {
+                    float net = _economy.GetNetIncomePerCycle(ResourceType.Food);
+                    string amountText = amount.ToString(CultureInfo.InvariantCulture);
+                    slot.ValueText.text = net > 0f
+                        ? $"Food: {amountText} (+{net.ToString("0.##", CultureInfo.InvariantCulture)})"
+                        : net < 0f
+                            ? $"Food: {amountText} ({net.ToString("0.##", CultureInfo.InvariantCulture)})"
+                            : $"Food: {amountText}";
+                    continue;
+                }
+
+                float income = _economy.GetIncomePerCycle(slot.ResourceType);
+                string resourceAmountText = amount.ToString(CultureInfo.InvariantCulture);
                 slot.ValueText.text = income > 0f
-                    ? $"{slot.ResourceType}: {amountText} (+{income.ToString("0.##", CultureInfo.InvariantCulture)})"
-                    : $"{slot.ResourceType}: {amountText}";
+                    ? $"{slot.ResourceType}: {resourceAmountText} (+{income.ToString("0.##", CultureInfo.InvariantCulture)})"
+                    : $"{slot.ResourceType}: {resourceAmountText}";
             }
         }
     }

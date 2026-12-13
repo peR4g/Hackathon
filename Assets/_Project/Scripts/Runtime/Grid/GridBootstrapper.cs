@@ -3,6 +3,7 @@ using Hackathon.Buildings;
 using Hackathon.CameraControl;
 using Hackathon.Core;
 using Hackathon.Economy;
+using Hackathon.Population;
 using Hackathon.UI;
 using Hackathon.Walls;
 using UnityEngine;
@@ -21,6 +22,8 @@ namespace Hackathon.Grid
         [SerializeField] private GridSelectionView _selectionView;
         [SerializeField] private EconomyConfig _economyConfig;
         [SerializeField] private GameEvent _economyChangedEvent;
+        [SerializeField] private PopulationConfig _populationConfig;
+        [SerializeField] private GameEvent _populationChangedEvent;
         [SerializeField] private ResourceHudView _resourceHudView;
         [SerializeField] private BuildPaletteHudView _buildPaletteHudView;
         [SerializeField] private BuildingConfigBase[] _buildingPalette;
@@ -39,6 +42,7 @@ namespace Hackathon.Grid
         private GridSelectionService _selection;
         private EconomySystem _economySystem;
         private BuildingSystem _buildingSystem;
+        private PopulationSystem _populationSystem;
         private WallSystem _wallSystem;
 
         /// <summary>Read-only access to the wall system for other scene-local bootstrappers; null until Awake succeeds.</summary>
@@ -49,6 +53,12 @@ namespace Hackathon.Grid
 
         /// <summary>Placed buildings lookup (<c>TryGetBuilding</c>); null before <c>Awake</c>. Read-only access for other scene-local bootstrappers.</summary>
         public BuildingSystem Buildings => _buildingSystem;
+
+        /// <summary>Economy created in <c>Awake</c>; null until then or when validation failed. Read-only access for other scene-local bootstrappers.</summary>
+        public EconomySystem Economy => _economySystem;
+
+        /// <summary>Population created in <c>Awake</c>; null until then or when validation failed. Read-only access for other scene-local bootstrappers.</summary>
+        public PopulationSystem Population => _populationSystem;
 
         private void Awake()
         {
@@ -103,6 +113,18 @@ namespace Hackathon.Grid
             if (_economyChangedEvent == null)
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_economyChangedEvent)} is not assigned.");
+                return;
+            }
+
+            if (_populationConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_populationConfig)} is not assigned.");
+                return;
+            }
+
+            if (_populationChangedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_populationChangedEvent)} is not assigned.");
                 return;
             }
 
@@ -248,6 +270,12 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (!_populationConfig.TryValidate(out string populationError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(PopulationConfig)}. {populationError}");
+                return;
+            }
+
             _grid = new GridSystem(_config);
             _floorView.Initialize(_grid.WorldWidth, _grid.WorldHeight, _grid.CellSize);
             _debugView.Initialize(_grid);
@@ -267,11 +295,16 @@ namespace Hackathon.Grid
                 _townHallDestroyedEvent,
                 _buildingBonusChangedEvent);
             _economySystem.BindBuildings(_buildingSystem);
+            _populationSystem = new PopulationSystem(
+                _buildingSystem,
+                _economySystem,
+                _populationConfig,
+                _populationChangedEvent);
             _buildingViewManager.Initialize(_grid, _buildingSystem);
             _buildingPlacementView.Initialize(_grid, _selection, _buildingSystem, _buildingPalette);
             _wallSystem = new WallSystem(_grid, _innerWallConfig, _outerWallConfig);
             _wallViewManager.Initialize(_grid, _wallSystem);
-            _resourceHudView.Initialize(_economySystem);
+            _resourceHudView.Initialize(_economySystem, _populationSystem);
             _buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView);
             GameLog.Info(
                 LogCategory.Grid,
@@ -311,6 +344,12 @@ namespace Hackathon.Grid
             if (_resourceHudView != null)
             {
                 _resourceHudView.Dispose();
+            }
+
+            if (_populationSystem != null)
+            {
+                _populationSystem.Dispose();
+                _populationSystem = null;
             }
 
             if (_buildingPlacementView != null)

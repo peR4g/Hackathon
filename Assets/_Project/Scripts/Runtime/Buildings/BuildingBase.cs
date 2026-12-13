@@ -33,6 +33,8 @@ namespace Hackathon.Buildings
 
         public float AdjacencyBonusMultiplier { get; internal set; } = 1f;
 
+        public int HousingCapacity => Mathf.Max(0, Mathf.FloorToInt(Config.HousingCapacity * AdjacencyBonusMultiplier));
+
         public virtual bool CanDemolish => true;
 
         public event Action<BuildingBase> Destroyed;
