@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using Hackathon.Buildings;
 using Hackathon.Combat;
 using Hackathon.Grid;
+using Hackathon.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 
 namespace Hackathon.Editor
@@ -13,7 +16,9 @@ namespace Hackathon.Editor
     // Копирует грид из Alexey.unity в MaksimScene (GridView, камера, BuildingsRoot, WallsRoot) и привязывает
     // расстановку боёвки к сетке; вторым пунктом меню замыкает базу стенами с воротами; третьим переносит
     // в GridBootstrapper ссылки на ассеты из Alexey.unity (палитра зданий, ратуша, события, стены);
-    // четвёртый добавляет лучников (конфиги, действие лучника, найм из казармы и армия вражеских лучников).
+    // четвёртый добавляет лучников (конфиги, действие лучника, найм из казармы и армия вражеских лучников);
+    // пятый ставит GameplayHud и EventSystem — без них GridBootstrapper падает fail-fast после появления
+    // полей камеры, экономики и HUD.
     // YAML сцены руками не правим (AGENTS.md) — только через этот инструмент.
     // Повторный запуск безопасен: грид и маркёры не дублируются, обновляются только привязка и положение маркёров.
     // Отчёт пишется в консоль (без модальных окон, чтобы инструмент можно было запускать извне, через MCP).
@@ -23,6 +28,7 @@ namespace Hackathon.Editor
         private const string EncloseMenuPath = "Hackathon/Scenes/Maksim Scene - Enclose Base With Gates";
         private const string SyncMenuPath = "Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey";
         private const string ArchersMenuPath = "Hackathon/Scenes/Maksim Scene - Add Archers";
+        private const string HudMenuPath = "Hackathon/Scenes/Maksim Scene - Add Gameplay HUD";
         private const string LogPrefix = "[MaksimSceneGridSetup] ";
 
         private const string SourceScenePath = "Assets/_Project/Scenes/TestScenes/Alexey.unity";
@@ -36,6 +42,9 @@ namespace Hackathon.Editor
 
         private const string TargetCombatRootName = "CombatBootstrapper";
         private const string OldCameraName = "Main Camera";
+        private const string GameplayHudPrefabPath = "Assets/_Project/UI/Prefabs/GameplayHud.prefab";
+        private const string GameplayHudRootName = "GameplayHud";
+        private const string EventSystemName = "EventSystem";
 
         // папки маркёров под CombatBootstrapper — в них лежат маркёры для полей боёвки
         private const string ForbiddenZoneGroup = "Запретные зоны";
@@ -152,6 +161,71 @@ namespace Hackathon.Editor
         public static void AddArchers()
         {
             RunSetup("Add Archers", AddArchersToScene);
+        }
+
+        // Ставит в сцену префаб GameplayHud (ресурсы и палитра) и EventSystem с InputSystemUIInputModule,
+        // затем привязывает оба вида к GridBootstrapper. Без них бустраппер падает fail-fast: полей камеры,
+        // экономики и HUD в сцене нет.
+        [MenuItem(HudMenuPath)]
+        public static void AddGameplayHud()
+        {
+            RunSetup("Add Gameplay HUD", AddGameplayHudToScene);
+        }
+
+        private static void AddGameplayHudToScene(Scene target, List<string> report)
+        {
+            GameObject gridView = FindRoot(target, GridViewName);
+            GridBootstrapper gridBootstrapper = gridView != null ? gridView.GetComponent<GridBootstrapper>() : null;
+            if (gridBootstrapper == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
+            }
+
+            GameObject hud = FindRoot(target, GameplayHudRootName);
+            if (hud == null)
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(GameplayHudPrefabPath);
+                if (prefab == null)
+                {
+                    throw new InvalidOperationException($"Missing prefab {GameplayHudPrefabPath}.");
+                }
+
+                hud = (GameObject)PrefabUtility.InstantiatePrefab(prefab, target);
+                report.Add("GameplayHud добавлен из префаба.");
+            }
+            else
+            {
+                report.Add("GameplayHud уже стоит в сцене.");
+            }
+
+            ResourceHudView resourceHud = hud.GetComponentInChildren<ResourceHudView>(true);
+            BuildPaletteHudView paletteHud = hud.GetComponentInChildren<BuildPaletteHudView>(true);
+            if (resourceHud == null || paletteHud == null)
+            {
+                throw new InvalidOperationException(
+                    $"'{GameplayHudRootName}' has no {nameof(ResourceHudView)}/{nameof(BuildPaletteHudView)}.");
+            }
+
+            SetReference(gridBootstrapper, "_resourceHudView", resourceHud);
+            SetReference(gridBootstrapper, "_buildPaletteHudView", paletteHud);
+            report.Add("GameplayHud привязан к GridBootstrapper.");
+
+            GameObject eventSystemRoot = FindRoot(target, EventSystemName);
+            if (eventSystemRoot == null)
+            {
+                eventSystemRoot = new GameObject(EventSystemName, typeof(EventSystem), typeof(InputSystemUIInputModule));
+                SceneManager.MoveGameObjectToScene(eventSystemRoot, target);
+                report.Add("EventSystem с InputSystemUIInputModule добавлен.");
+            }
+            else if (eventSystemRoot.GetComponent<InputSystemUIInputModule>() == null)
+            {
+                Undo.AddComponent<InputSystemUIInputModule>(eventSystemRoot);
+                report.Add("К существующему EventSystem добавлен InputSystemUIInputModule.");
+            }
+            else
+            {
+                report.Add("EventSystem уже стоит в сцене.");
+            }
         }
 
         // Общая часть пунктов меню: открывает сцену, выполняет настройку одной группой Undo и сохраняет результат.
