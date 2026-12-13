@@ -1235,16 +1235,22 @@ namespace Hackathon.Combat
         }
 
         // Выстрел башни: снаряд летит из центра её клетки к цели. Урон к этому моменту уже нанесён.
+        // Требушет (AoE) бросает шар по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник.
         private void HandleTowerShot(AttackBuilding tower, CombatUnit target)
         {
-            SpawnProjectile(
-                _towerProjectilePrefab,
-                _grid.CellToWorldCenter(tower.OriginCell) + Vector3.up * ProjectileHeight,
-                target.Position + Vector3.up * ProjectileHeight,
-                "Снаряд башни");
+            Vector3 from = _grid.CellToWorldCenter(tower.OriginCell) + Vector3.up * ProjectileHeight;
+            Vector3 to = target.Position + Vector3.up * ProjectileHeight;
+            if (tower.IsAoe)
+            {
+                float arcHeight = Mathf.Clamp(Vector3.Distance(from, to) * 0.3f, 1f, 3f);
+                SpawnProjectile(_towerProjectilePrefab, from, to, "Снаряд требушета", arcHeight);
+                return;
+            }
+
+            SpawnProjectile(_projectilePrefab, from, to, "Снаряд башни");
         }
 
-        private void SpawnProjectile(GameObject prefab, Vector3 from, Vector3 to, string projectileName)
+        private void SpawnProjectile(GameObject prefab, Vector3 from, Vector3 to, string projectileName, float arcHeight = 0f)
         {
             GameObject projectile = prefab != null
                 ? Instantiate(prefab)
@@ -1267,7 +1273,7 @@ namespace Hackathon.Combat
                 view = projectile.AddComponent<ProjectileView>();
             }
 
-            view.Bind(from, to, prefab != null);
+            view.Bind(from, to, prefab != null, arcHeight);
             _projectiles.Add(view);
         }
 
