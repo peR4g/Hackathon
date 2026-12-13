@@ -4,9 +4,16 @@ using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Управляет всеми боевыми единицами: находит столкновения, тикает юнитов, убирает погибших.
+    // Управляет всеми боевыми единицами: сводит в бой тех, кто достаёт друг до друга, тикает юнитов,
+    // убирает погибших.
     public sealed class CombatSystem
     {
+        // приоритеты цели (см. TargetPriority)
+        private const int PriorityAttacksMe = 0;
+        private const int PriorityOwn = 1;
+        private const int PriorityFree = 2;
+        private const int PriorityClaimed = 3;
+
         private readonly List<CombatUnit> _units = new List<CombatUnit>();
         private readonly UnitDiedEvent _unitDiedEvent;
 
@@ -32,7 +39,7 @@ namespace Hackathon.Combat
                 throw new ArgumentOutOfRangeException(nameof(deltaTime));
             }
 
-            FindCollisions(); // 1. враг и союзник сблизились — начинается бой
+            EngageUnitsInReach(); // 1. противники в радиусе удара друг друга — начинаются бои
 
             for (int i = 0; i < _units.Count; i++)
             {
@@ -42,67 +49,147 @@ namespace Hackathon.Combat
             RemoveDead(); // 3. погибшие покидают бой, событие сообщает о смерти
         }
 
-        // Ближайший живой враг другой стороны в радиусе (для союзных юнитов).
-        public CombatUnit FindNearestEnemy(CombatUnit seeker, float radius)
+        // Цель охоты для юнита: лучший противник в круге radius вокруг center (для охраны center — её станция).
+        // null — подходящих нет.
+        public CombatUnit FindHuntTarget(CombatUnit seeker, Vector3 center, float radius)
         {
             if (seeker == null)
             {
                 throw new ArgumentNullException(nameof(seeker));
             }
 
-            CombatUnit nearest = null;
-            float bestSqrDistance = radius * radius;
-            for (int i = 0; i < _units.Count; i++)
-            {
-                CombatUnit other = _units[i];
-                if (other.IsDead || other.Team == seeker.Team)
-                {
-                    continue;
-                }
-
-                float sqrDistance = (other.Position - seeker.Position).sqrMagnitude;
-                if (sqrDistance <= bestSqrDistance)
-                {
-                    bestSqrDistance = sqrDistance;
-                    nearest = other;
-                }
-            }
-
-            return nearest;
+            return FindTarget(seeker, center, radius, withinReachOnly: false, out _);
         }
 
-        private void FindCollisions()
+        // Сводит в бой тех, кто достаёт друг до друга. Свободный юнит вступает в бой с лучшим противником в радиусе
+        // удара, а противник без цели отбивается в ответ — присоединиться можно к любому бою, и бьющих может быть
+        // несколько. Дерущийся юнит не зациклен на одной цели: если его цель и так бьётся с товарищами, он
+        // переключается на того, кого никто не атакует, — так каждый враг получает своего противника.
+        private void EngageUnitsInReach()
         {
             for (int i = 0; i < _units.Count; i++)
             {
-                CombatUnit enemy = _units[i];
-                if (enemy.IsDead || enemy.Team != UnitTeam.Enemy)
+                CombatUnit unit = _units[i];
+                if (unit.IsDead || unit.IsMarching)
+                {
+                    continue; // идущий на станцию не начинает боёв: он дерётся, когда дойдёт
+                }
+
+                CombatUnit best = FindTarget(unit, unit.Position, unit.AttackRadius, withinReachOnly: true, out int bestPriority);
+                if (best == null)
                 {
                     continue;
                 }
 
-                for (int j = 0; j < _units.Count; j++)
+                if (unit.FightTarget == null)
                 {
-                    CombatUnit ally = _units[j];
-                    if (ally.IsDead || ally.Team != UnitTeam.Ally)
-                    {
-                        continue;
-                    }
+                    unit.EnterFight(best);
+                }
+                else if (best != unit.FightTarget && bestPriority < TargetPriority(unit, unit.FightTarget))
+                {
+                    unit.Retarget(best);
+                }
+                else
+                {
+                    continue; // своя цель и тот, кто бьёт юнита, не меняются
+                }
 
-                    if (enemy.FightTarget != null || ally.FightTarget != null)
-                    {
-                        continue; // один из них уже в бою
-                    }
-
-                    float distance = Vector3.Distance(enemy.Position, ally.Position);
-                    float contact = Mathf.Max(enemy.ContactDistance, ally.ContactDistance);
-                    if (distance <= contact)
-                    {
-                        enemy.EnterFight(ally);
-                        ally.EnterFight(enemy);
-                    }
+                if (best.FightTarget == null && !best.IsMarching && best.CanReach(unit))
+                {
+                    best.EnterFight(unit); // идущего на станцию можно бить, но он не отбивается
                 }
             }
+        }
+
+        // Лучший противник seeker в круге radius вокруг center — по приоритету (TargetPriority), при равном
+        // приоритете ближайший к seeker. withinReachOnly — брать только тех, до кого seeker достаёт ударом
+        // (для боя, но не для охоты); priority — приоритет найденной цели.
+        private CombatUnit FindTarget(CombatUnit seeker, Vector3 center, float radius, bool withinReachOnly, out int priority)
+        {
+            CombatUnit best = null;
+            priority = int.MaxValue;
+            float bestSqrDistance = float.MaxValue;
+            float sqrRadius = radius * radius;
+
+            // юнит ещё идёт к своему врагу: чужой бой он подкрепит, когда своего не останется
+            bool walkingToOwn = withinReachOnly && seeker.FightTarget == null && IsOwn(seeker, seeker.HuntTarget);
+
+            for (int i = 0; i < _units.Count; i++)
+            {
+                CombatUnit candidate = _units[i];
+                if (candidate.IsDead || candidate.Team == seeker.Team
+                    || CombatUnit.SqrDistanceXZ(candidate.Position, center) > sqrRadius)
+                {
+                    continue;
+                }
+
+                int candidatePriority = TargetPriority(seeker, candidate);
+                float sqrDistance = CombatUnit.SqrDistanceXZ(candidate.Position, seeker.Position);
+
+                // цель должна быть выше по приоритету, либо при том же приоритете ближе
+                if (candidatePriority > priority
+                    || (candidatePriority == priority && sqrDistance >= bestSqrDistance))
+                {
+                    continue;
+                }
+
+                if (walkingToOwn && candidatePriority == PriorityClaimed)
+                {
+                    continue;
+                }
+
+                if (withinReachOnly && !seeker.CanReach(candidate))
+                {
+                    continue;
+                }
+
+                best = candidate;
+                priority = candidatePriority;
+                bestSqrDistance = sqrDistance;
+            }
+
+            return best;
+        }
+
+        // 0 — бьёт самого seeker; 1 — враг seeker, которого кроме него никто не трогает; 2 — свободен (его никто
+        // не бьёт и не ведёт); 3 — занят товарищами seeker.
+        private int TargetPriority(CombatUnit seeker, CombatUnit candidate)
+        {
+            if (candidate.FightTarget == seeker)
+            {
+                return PriorityAttacksMe;
+            }
+
+            if (IsClaimedByOthers(seeker, candidate))
+            {
+                return PriorityClaimed;
+            }
+
+            bool own = seeker.FightTarget == candidate || seeker.HuntTarget == candidate;
+            return own ? PriorityOwn : PriorityFree;
+        }
+
+        // «Свой» враг: жив, и кроме seeker его никто не бьёт и не ведёт.
+        private bool IsOwn(CombatUnit seeker, CombatUnit target)
+        {
+            return target != null && !target.IsDead && !IsClaimedByOthers(seeker, target);
+        }
+
+        // Врага unit бьёт или ведёт кто-то из противников — кроме seeker. Ведёт — значит идёт к нему:
+        // цель охоты юнита, который уже дерётся, ничего не резервирует (после боя он выберет заново).
+        public bool IsClaimedByOthers(CombatUnit seeker, CombatUnit unit)
+        {
+            for (int i = 0; i < _units.Count; i++)
+            {
+                CombatUnit other = _units[i];
+                if (other != seeker && !other.IsDead && other.Team != unit.Team
+                    && (other.FightTarget == unit || (other.FightTarget == null && other.HuntTarget == unit)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void RemoveDead()

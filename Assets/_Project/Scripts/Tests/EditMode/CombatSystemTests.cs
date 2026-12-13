@@ -35,7 +35,7 @@ namespace Hackathon.Tests.EditMode
         public void CombatUnit_ConstructorRejectsMissingDependencies()
         {
             CombatSystem system = CreateSystem();
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             AttackPointActionSO action = MakeAsset<AttackPointActionSO>();
             PointTarget point = new PointTarget(new Vector3(2f, 0f, 0f), 100f);
@@ -57,7 +57,7 @@ namespace Hackathon.Tests.EditMode
         public void CombatUnit_ConstructorRejectsNonPositiveStats()
         {
             CombatSystem system = CreateSystem();
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatUnitConfig config = MakeConfig(0f, 5f, 1f);
             AttackPointActionSO action = MakeAsset<AttackPointActionSO>();
             PointTarget point = new PointTarget(new Vector3(2f, 0f, 0f), 100f);
@@ -69,7 +69,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Tick_WhenEnemyMeetsAlly_BothStartFighting()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             PointTarget point = new PointTarget(new Vector3(4f, 0f, 0f), 100f);
@@ -89,7 +89,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Fight_UnitsExchangeDamageOncePerInterval()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
             PointTarget point = new PointTarget(new Vector3(4f, 0f, 0f), 100f);
@@ -117,7 +117,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Fight_WhenLoserDies_WinnerResumesDefaultAction()
         {
-            PathfindingGrid grid = new PathfindingGrid(5, 5, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
             UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
             CombatSystem system = new CombatSystem(deathEvent);
             CombatUnitConfig enemyConfig = MakeConfig(10f, 10f, 1f);
@@ -149,7 +149,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void AllyAction_SeeksNearestEnemyWithinDetectionRadius()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             PointTarget farPoint = new PointTarget(new Vector3(20f, 0f, 0f), 100f); // вне сетки — враги стоят
@@ -169,7 +169,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void AllyAction_WhenNoEnemyInRadius_StaysInPlace()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
             PointTarget farPoint = new PointTarget(new Vector3(20f, 0f, 0f), 100f);
@@ -188,7 +188,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void EnemyAction_AttacksPointOncePerIntervalAfterArriving()
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
             PointTarget point = new PointTarget(new Vector3(1.5f, 0f, 0.5f), 100f);
@@ -213,7 +213,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void EnemyAction_WhenPointDestroyed_StopsAttacking()
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
             PointTarget point = new PointTarget(new Vector3(1.5f, 0f, 0.5f), 20f);
@@ -231,10 +231,11 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void EnemyAction_GoesAroundForbiddenZoneAndNeverEntersIt()
         {
-            PathfindingGrid grid = new PathfindingGrid(6, 6, 1f, Vector3.zero);
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(6, 6);
+            PathfindingGrid grid = new PathfindingGrid(cells);
             CombatSystem system = CreateSystem();
             CombatUnitConfig config = MakeConfig(50f, 10f, 1f);
-            grid.ForbidArea(new Vector3(2.5f, 0f, 1.5f), new Vector3(1f, 1f, 4f)); // стена: колонка x=2, ряды z=0..3
+            BlockColumn(cells, x: 2, zFrom: 0, zTo: 3); // стена: колонка x=2, ряды z=0..3
             PointTarget point = new PointTarget(new Vector3(5.5f, 0f, 0.5f), 100f);
             CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
                 MakeAsset<AttackPointActionSO>(), point);
@@ -254,7 +255,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Ally_ChasesEnemyOverGridAndWins()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
             CombatSystem system = new CombatSystem(deathEvent);
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
@@ -291,7 +292,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Guard_GoesToStationOnSpawn()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
             GuardStationActionSO guardAction = MakeAsset<GuardStationActionSO>();
@@ -312,7 +313,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Guard_WinsFightAndReturnsToStation()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             UnitDiedEvent deathEvent = MakeAsset<UnitDiedEvent>();
             CombatSystem system = new CombatSystem(deathEvent);
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
@@ -355,7 +356,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Guard_IgnoresEnemyOutsideDetectionRadius()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
@@ -378,7 +379,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Teleport_BreaksFightForBothUnits()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
@@ -414,7 +415,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void Teleport_EnemyIntoAllyRadius_StartsFight()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig enemyConfig = MakeConfig(20f, 5f, 1f);
             CombatUnitConfig allyConfig = MakeConfig(50f, 10f, 1f, 3f);
@@ -446,7 +447,7 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void UnitView_Sync_FollowsLogic_AndTeleportsOnDrag()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
             CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
@@ -457,7 +458,7 @@ namespace Hackathon.Tests.EditMode
             try
             {
                 UnitView view = viewGo.AddComponent<UnitView>();
-                view.Bind(ally);
+                view.Bind(ally, allyConfig.ViewScale);
 
                 system.Tick(0.25f); // логика сдвинула юнита, вьюха ещё не синхронизировалась
                 Vector3 logicPosition = ally.Position;
@@ -484,8 +485,10 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void MoveAlongPath_StopsWhenSegmentHitsWall()
         {
-            PathfindingGrid grid = new PathfindingGrid(8, 8, 1f, Vector3.zero);
-            grid.ForbidArea(new Vector3(2f, 0f, 0.5f), new Vector3(2f, 1f, 1f)); // стены в клетках (1,0) и (2,0)
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(8, 8);
+            PathfindingGrid grid = new PathfindingGrid(cells);
+            cells.SetWalkable(new Vector2Int(1, 0), false); // стены в клетках (1,0) и (2,0)
+            cells.SetWalkable(new Vector2Int(2, 0), false);
             CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
             CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
             CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
@@ -505,6 +508,319 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Guard_AfterVictoryNearStation_WalksExactlyToStationPoint()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            Vector3 stationPoint = new Vector3(3.5f, 0f, 0.5f);
+
+            // союзник в клетке рядом со станцией: бой закончится внутри радиуса боя (1.25), но не на самой станции
+            CombatUnit ally = system.Spawn(MakeConfig(50f, 10f, 1f), UnitTeam.Ally, new Vector3(2.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = stationPoint;
+            CombatUnit enemy = system.Spawn(MakeConfig(10f, 5f, 1f), UnitTeam.Enemy, stationPoint, grid,
+                MakeAsset<AttackPointActionSO>(), new PointTarget(new Vector3(7.5f, 0f, 7.5f), 100f));
+
+            system.Tick(1f); // союзник бьёт первым и побеждает с одного удара
+
+            Assert.That(enemy.IsDead, Is.True);
+            Assert.That(ally.FightTarget, Is.Null);
+            Assert.That(Vector3.Distance(ally.Position, stationPoint), Is.EqualTo(1f).Within(0.001f),
+                "The fight left the ally inside contact distance of the station.");
+
+            for (int tick = 0; tick < 10; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(ally.Position, Is.EqualTo(stationPoint),
+                "The ally walks exactly to its station point instead of staying nearby.");
+        }
+
+        [Test]
+        public void Guard_OffCenterInStationCell_WalksToExactStationPoint()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            Vector3 stationPoint = new Vector3(3.5f, 0f, 0.5f);
+
+            // юнит в клетке станции, но не в её центре: маршрут по клеткам пуст, а до точки ещё идти
+            CombatUnit ally = system.Spawn(MakeConfig(50f, 5f, 1f), UnitTeam.Ally, new Vector3(3.2f, 0f, 0.7f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = stationPoint;
+
+            system.Tick(0.25f);
+
+            Assert.That(ally.Position, Is.EqualTo(stationPoint),
+                "Inside the station cell the ally takes the direct step to the exact point.");
+        }
+
+        [Test]
+        public void RequestPath_ToCellCenter_AddsNoRedundantStep()
+        {
+            CombatUnit unit = SpawnPathfinderUnit(out PathfindingGrid grid);
+
+            Assert.That(unit.RequestPath(new Vector3(2.5f, 0f, 0.5f)), Is.True);
+
+            Assert.That(unit.Path, Is.EqualTo(new[]
+            {
+                new Vector3(1.5f, 0f, 0.5f),
+                new Vector3(2.5f, 0f, 0.5f),
+            }));
+            Assert.That(grid.IsWalkable(grid.WorldToCell(unit.Path[1])), Is.True);
+        }
+
+        [Test]
+        public void RequestPath_ToSlotInsideTargetCell_EndsAtTheSlot()
+        {
+            CombatUnit unit = SpawnPathfinderUnit(out _);
+            Vector3 slot = new Vector3(2.78f, 0f, 0.78f);
+
+            Assert.That(unit.RequestPath(slot), Is.True);
+
+            Assert.That(unit.Path, Has.Count.EqualTo(3));
+            Assert.That(unit.Path[2], Is.EqualTo(slot), "The last step leads from the cell center to the slot itself.");
+        }
+
+        [Test]
+        public void RequestPath_WithoutExactArrival_EndsAtCellCenter()
+        {
+            CombatUnit unit = SpawnPathfinderUnit(out _);
+
+            Assert.That(unit.RequestPath(new Vector3(2.78f, 0f, 0.78f), arriveExactly: false), Is.True);
+
+            Assert.That(unit.Path[unit.Path.Count - 1], Is.EqualTo(new Vector3(2.5f, 0f, 0.5f)));
+        }
+
+        [Test]
+        public void RequestPathToAdjacent_WithFormationOffset_EndsAtSlotNearGoal()
+        {
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(8, 8);
+            cells.SetWalkable(new Vector2Int(2, 0), false); // цель стоит на занятой клетке (здание)
+            CombatUnit enemy = SpawnPathfinderUnit(out PathfindingGrid grid, cells);
+            enemy.FormationOffset = new Vector3(0.2f, 0f, 0.2f);
+
+            Assert.That(enemy.RequestPathToAdjacent(new Vector3(2.5f, 0f, 0.5f)), Is.True);
+
+            Assert.That(enemy.Path[enemy.Path.Count - 1], Is.EqualTo(new Vector3(1.7f, 0f, 0.7f)),
+                "The unit takes its own slot inside the cell next to the goal — the one nearest to it.");
+            Assert.That(grid.IsWalkable(grid.WorldToCell(enemy.Path[enemy.Path.Count - 1])), Is.True);
+        }
+
+        [Test]
+        public void RequestPathToAdjacent_WithoutFormationOffset_EndsAtCellCenterNextToGoal()
+        {
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(8, 8);
+            cells.SetWalkable(new Vector2Int(2, 0), false);
+            CombatUnit enemy = SpawnPathfinderUnit(out _, cells);
+
+            Assert.That(enemy.RequestPathToAdjacent(new Vector3(2.5f, 0f, 0.5f)), Is.True);
+
+            Assert.That(enemy.Path, Has.Count.EqualTo(1));
+            Assert.That(enemy.Path[0], Is.EqualTo(new Vector3(1.5f, 0f, 0.5f)),
+                "The cell between the unit and the goal is the one nearest to the unit.");
+        }
+
+        [Test]
+        public void EnemyAction_BuildingTarget_AttacksFromItsOwnSide()
+        {
+            FakeWalkabilityGrid cells = new FakeWalkabilityGrid(7, 7);
+            for (int x = 2; x <= 4; x++)
+            {
+                for (int z = 2; z <= 4; z++)
+                {
+                    cells.SetWalkable(new Vector2Int(x, z), false); // здание 3×3 — точка внутри него
+                }
+            }
+            PathfindingGrid grid = new PathfindingGrid(cells);
+            CombatSystem system = CreateSystem();
+            PointTarget point = new PointTarget(new Vector3(3.5f, 0f, 3.5f), 100f);
+            CombatUnit enemy = system.Spawn(MakeConfig(50f, 10f, 1f), UnitTeam.Enemy, new Vector3(0.5f, 0f, 3.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+
+            system.Tick(0.5f); // доходит до клетки у западной стены здания
+            system.Tick(0.5f); // первый удар
+
+            Assert.That(point.Health, Is.EqualTo(90f), "The enemy hits the point once the first interval elapses.");
+            Assert.That(enemy.Position, Is.EqualTo(new Vector3(1.5f, 0f, 3.5f)),
+                "The enemy attacks from its own side of the building instead of walking around to the far one.");
+        }
+
+        [Test]
+        public void Enemy_AfterWinningFight_ContinuesToThePointAndDestroysIt()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            PointTarget point = new PointTarget(new Vector3(5.5f, 0f, 0.5f), 20f);
+            CombatUnit enemy = system.Spawn(MakeConfig(50f, 10f, 1f), UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+            system.Spawn(MakeConfig(10f, 5f, 1f), UnitTeam.Ally, new Vector3(1.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackNearestEnemyActionSO>()); // союзник слабее: бой враг выигрывает
+
+            for (int tick = 0; tick < 20 && !point.IsDestroyed; tick++)
+            {
+                system.Tick(0.5f);
+            }
+
+            Assert.That(point.IsDestroyed, Is.True,
+                "The enemy has no station to return to: after the fight it goes straight on to the point.");
+            Assert.That(enemy.IsDead, Is.False);
+            Assert.That(enemy.Position, Is.EqualTo(new Vector3(5.5f, 0f, 0.5f)), "The enemy finished at the point itself.");
+        }
+
+        // ---------- Ворота на маршруте врага ----------
+
+        private const float GateHealth = 30f; // три удара врага по 10
+
+        // Сетка 10×10 со стеной-колонкой x = 4 и воротами в клетке (4,4) — прямо по курсу врага.
+        // Враг (урон 10, удар раз в секунду, скорость 2, радиус атаки 2 по умолчанию) стоит в клетке (0,4)
+        // западнее стены, главная точка (100 HP) — в клетке (8,4) восточнее.
+        // withFarGate — вторые ворота в клетке (4,0), в дальнем конце стены.
+        private CombatUnit SpawnEnemyBehindGate(out PathfindingGrid grid, out PointTarget point, out Gate gate,
+            out Gate farGate, bool withFarGate = false)
+        {
+            var cells = new FakeWalkabilityGrid(10, 10);
+            grid = new PathfindingGrid(cells);
+            BlockColumn(cells, x: 4, zFrom: 0, zTo: 9);
+            gate = new Gate(cells, new RectInt(4, 4, 1, 1), GateHealth);
+            grid.RegisterGate(gate);
+            farGate = withFarGate ? new Gate(cells, new RectInt(4, 0, 1, 1), GateHealth) : null;
+            if (farGate != null)
+            {
+                grid.RegisterGate(farGate);
+            }
+
+            CombatSystem system = CreateSystem();
+            point = new PointTarget(new Vector3(8.5f, 0f, 4.5f), 100f);
+            return system.Spawn(MakeConfig(50f, 10f, 1f), UnitTeam.Enemy, new Vector3(0.5f, 0f, 4.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+        }
+
+        [Test]
+        public void Enemy_BehindIntactGate_StopsInAttackRadius_BreaksIt_ThenDestroysThePoint()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out _, out PointTarget point, out Gate gate, out _);
+            float healthBeforeTick = gate.Health;
+            float furthestXWhileGateIntact = float.MinValue;
+
+            for (int tick = 0; tick < 60 && !point.IsDestroyed; tick++)
+            {
+                enemy.Tick(0.5f);
+
+                if (gate.IsBreached)
+                {
+                    break;
+                }
+
+                Assert.That(point.Health, Is.EqualTo(100f), "The enemy does not reach the point through an intact gate.");
+                Assert.That(enemy.Position.x, Is.LessThan(gate.Min.x), "The enemy never steps into an intact gate.");
+                if (gate.Health < healthBeforeTick)
+                {
+                    Assert.That(gate.DistanceTo(enemy.Position), Is.LessThanOrEqualTo(enemy.AttackRadius),
+                        "The enemy hits the gate only from inside its attack radius.");
+                }
+
+                furthestXWhileGateIntact = Mathf.Max(furthestXWhileGateIntact, enemy.Position.x);
+                healthBeforeTick = gate.Health;
+            }
+
+            Assert.That(gate.IsBreached, Is.True, "The gate on the route is broken.");
+            Assert.That(furthestXWhileGateIntact, Is.EqualTo(2.5f).Within(0.001f),
+                "The army stops where its attack radius reaches the gate, instead of walking right up to it.");
+
+            for (int tick = 0; tick < 40 && !point.IsDestroyed; tick++)
+            {
+                enemy.Tick(0.5f);
+            }
+
+            Assert.That(point.IsDestroyed, Is.True, "Once the gate is down the enemy goes on to the main point.");
+        }
+
+        [Test]
+        public void Enemy_DraggedIntoIntactGate_BreaksItInsteadOfSlippingThrough()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out _, out PointTarget point, out Gate gate, out _);
+            enemy.TeleportTo(new Vector3(4.5f, 0f, 4.5f)); // юнита перенесли внутрь целых ворот
+
+            for (int tick = 0; tick < 10 && !gate.IsBreached; tick++)
+            {
+                enemy.Tick(0.5f);
+            }
+
+            Assert.That(gate.IsBreached, Is.True);
+            Assert.That(point.Health, Is.EqualTo(100f), "The enemy did not slip through to the point.");
+            Assert.That(enemy.Position, Is.EqualTo(new Vector3(4.5f, 0f, 4.5f)), "The enemy stayed where it was put and hit the gate around it.");
+        }
+
+        [Test]
+        public void Enemy_AfterAnotherGateBreaks_ReplansToTheBrokenGate()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out PathfindingGrid grid, out _, out Gate straight, out Gate farGate, withFarGate: true);
+            enemy.Tick(0.5f);
+            Assert.That(enemy.GateTarget, Is.SameAs(straight), "Both gates are intact: the nearer one on the route is broken first.");
+
+            farGate.TakeDamage(farGate.MaxHealth); // чужая армия сломала дальние ворота
+            enemy.InvalidatePath(); // CombatBootstrapper перестраивает маршруты врагов, когда ворота падают
+            Assert.That(enemy.GateTarget, Is.Null);
+
+            enemy.Tick(0f);
+
+            Assert.That(enemy.GateTarget, Is.Null, "The new route leads through the broken gate: nothing is left to break.");
+            Assert.That(PathPassesThrough(grid, enemy.Path, new Vector2Int(4, 0)), Is.True,
+                "The broken gate is cheaper than breaking the intact one right in front.");
+        }
+
+        [Test]
+        public void Ally_CrossesIntactGateAsIfItWereOpen()
+        {
+            CombatUnit enemy = SpawnEnemyBehindGate(out PathfindingGrid grid, out _, out Gate gate, out _);
+            CombatUnit ally = enemy.System.Spawn(MakeConfig(50f, 5f, 1f), UnitTeam.Ally, new Vector3(0.5f, 0f, 4.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            Assert.That(ally.RequestPath(new Vector3(8.5f, 0f, 4.5f)), Is.True);
+            Assert.That(ally.GateTarget, Is.Null, "Gates are no business of allies.");
+
+            for (int tick = 0; tick < 8; tick++)
+            {
+                ally.MoveAlongPath(0.5f);
+            }
+
+            Assert.That(ally.Position, Is.EqualTo(new Vector3(8.5f, 0f, 4.5f)), "The ally walks through the intact gate.");
+            Assert.That(gate.Health, Is.EqualTo(GateHealth), "An ally never damages a gate.");
+        }
+
+        private static bool PathPassesThrough(PathfindingGrid grid, List<Vector3> path, Vector2Int cell)
+        {
+            foreach (Vector3 waypoint in path)
+            {
+                if (grid.WorldToCell(waypoint) == cell)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        [Test]
+        public void PointTarget_DestroyedByTheKillingHit_RaisesDestroyedOnce()
+        {
+            PointTarget point = new PointTarget(Vector3.zero, 30f);
+            int raised = 0;
+            Action onDestroyed = () => raised++;
+            point.Destroyed += onDestroyed;
+
+            Assert.That(point.TakeDamage(10f), Is.True);
+            Assert.That(raised, Is.Zero, "A damaged point is not a destroyed one.");
+            Assert.That(point.TakeDamage(20f), Is.True);
+            Assert.That(point.TakeDamage(5f), Is.False, "A destroyed point takes no further damage.");
+
+            point.Destroyed -= onDestroyed;
+
+            Assert.That(raised, Is.EqualTo(1), "Destroyed fires exactly once — on the hit that brought the health to zero.");
+        }
+
+        [Test]
         public void Tick_WhenNegativeDelta_Throws()
         {
             CombatSystem system = CreateSystem();
@@ -512,13 +828,490 @@ namespace Hackathon.Tests.EditMode
             Assert.Throws<ArgumentOutOfRangeException>(() => system.Tick(-1f));
         }
 
+        // ---------- Все дерутся: присоединиться можно к любому бою ----------
+
+        private const float StationArrivalSqr = 0.0001f;
+
+        // Враг, который никуда не идёт: его цель лежит за пределами карты, путь до неё не строится.
+        private CombatUnit SpawnStandingEnemy(CombatSystem system, PathfindingGrid grid, Vector3 position,
+            CombatUnitConfig config)
+        {
+            return system.Spawn(config, UnitTeam.Enemy, position, grid,
+                MakeAsset<AttackPointActionSO>(), new PointTarget(new Vector3(20f, 0f, 20f), 100f));
+        }
+
+        // Охранник: его пост (станция) — точка появления, если не задано другое.
+        private CombatUnit SpawnGuard(CombatSystem system, PathfindingGrid grid, Vector3 position, CombatUnitConfig config,
+            Vector3? station = null)
+        {
+            CombatUnit guard = system.Spawn(config, UnitTeam.Ally, position, grid, MakeAsset<GuardStationActionSO>());
+            guard.StationPoint = station ?? position;
+            return guard;
+        }
+
+        [Test]
+        public void Fight_ThreeAgainstOne_EveryoneAttacks_AndOnlyOneTakesHitsBack()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit first = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit second = SpawnGuard(system, grid, new Vector3(3.5f, 0f, 2.5f), config);
+            CombatUnit third = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 2.5f), config);
+
+            system.Tick(1f);
+
+            Assert.That(first.FightTarget, Is.EqualTo(enemy));
+            Assert.That(second.FightTarget, Is.EqualTo(enemy), "Nobody waits beside a fight it can join.");
+            Assert.That(third.FightTarget, Is.EqualTo(enemy));
+            Assert.That(enemy.Health, Is.EqualTo(70f), "Three attackers land three hits per interval.");
+            Assert.That(first.Health + second.Health + third.Health, Is.EqualTo(290f),
+                "The outnumbered enemy hits back at exactly one of its attackers.");
+
+            for (int tick = 0; tick < 5; tick++)
+            {
+                system.Tick(1f);
+            }
+
+            Assert.That(enemy.IsDead, Is.True, "Superior numbers win: the enemy falls to focused attacks.");
+            Assert.That(system.Units, Is.EqualTo(new[] { first, second, third }), "Nobody on the winning side is lost.");
+        }
+
+        [Test]
+        public void Fight_FreeEnemyBesideFightingAlly_JoinsInsteadOfWalkingPast()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit duelist = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit ally = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit passerBy = SpawnStandingEnemy(system, grid, new Vector3(2.5f, 0f, 2.5f), config);
+
+            system.Tick(1f);
+
+            Assert.That(duelist.FightTarget, Is.EqualTo(ally));
+            Assert.That(ally.FightTarget, Is.EqualTo(duelist), "The busy ally keeps its own opponent.");
+            Assert.That(passerBy.FightTarget, Is.EqualTo(ally),
+                "An enemy standing within reach of a fighting ally attacks it instead of ignoring it.");
+            Assert.That(passerBy.Position, Is.EqualTo(new Vector3(2.5f, 0f, 2.5f)),
+                "It does not walk on while an enemy is within reach.");
+            Assert.That(ally.Health, Is.EqualTo(80f), "The ally takes hits from both enemies.");
+            Assert.That(passerBy.Health, Is.EqualTo(100f), "An ally already fighting does not switch to the newcomer.");
+        }
+
+        [TestCase(2.0f, true)]
+        [TestCase(2.1f, false)]
+        public void Fight_StartsExactlyAtAttackRadius(float gap, bool fightStarts)
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(0.5f + gap, 0f, 0.5f), config);
+            CombatUnit ally = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.5f), config);
+
+            system.Tick(0f);
+
+            Assert.That(ally.FightTarget == enemy, Is.EqualTo(fightStarts), "The attack radius is the distance a unit fights from.");
+            Assert.That(enemy.FightTarget == ally, Is.EqualTo(fightStarts));
+            if (!fightStarts)
+            {
+                Assert.That(ally.HuntTarget, Is.EqualTo(enemy), "Out of reach the guard walks up to the enemy instead.");
+            }
+        }
+
+        [Test]
+        public void Fight_WithinReachButWallBetween_DoNotFight_UntilTheWallIsGone()
+        {
+            var cells = new FakeWalkabilityGrid(8, 8);
+            PathfindingGrid grid = new PathfindingGrid(cells);
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            cells.SetWalkable(new Vector2Int(2, 3), false); // стена ровно между бойцами, в двух клетках друг от друга
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit ally = SpawnGuard(system, grid, new Vector3(1.5f, 0f, 3.5f), config);
+
+            system.Tick(0f);
+
+            Assert.That(ally.FightTarget, Is.Null, "Units do not hit each other through a wall.");
+            Assert.That(enemy.FightTarget, Is.Null);
+
+            cells.SetWalkable(new Vector2Int(2, 3), true); // стену сломали
+
+            system.Tick(0f);
+
+            Assert.That(ally.FightTarget, Is.EqualTo(enemy), "Once nothing separates them, the fight starts.");
+        }
+
+        [Test]
+        public void Fight_FreeUnit_TakesFreeEnemy_EvenWhenAnEngagedOneIsCloser()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnitConfig enemyConfig = MakeConfig(100f, 10f, 1f, attackRadius: 0.5f); // враги не достают союзников: цель выбирают только союзники
+            CombatUnit first = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit second = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 4.3f), config);
+            CombatUnit engagedEnemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.7f), enemyConfig);
+            CombatUnit freeEnemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 5.5f), enemyConfig);
+
+            system.Tick(0f);
+
+            Assert.That(first.FightTarget, Is.EqualTo(engagedEnemy));
+            Assert.That(second.FightTarget, Is.EqualTo(freeEnemy),
+                "Every enemy gets an attacker first; a fight already under way is reinforced only when no free enemy is left.");
+        }
+
+        [Test]
+        public void Fight_UnitWalkingToItsOwnTarget_DoesNotStopToReinforceAnotherFight()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit mate = SpawnGuard(system, grid, new Vector3(2.0f, 0f, 2.5f), config);
+            CombatUnit guard = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 3.5f), config);
+            CombatUnit nearbyEnemy = SpawnStandingEnemy(system, grid, new Vector3(2.0f, 0f, 3.5f), config);
+            CombatUnit ownTarget = SpawnStandingEnemy(system, grid, new Vector3(5.5f, 0f, 3.5f), config);
+            guard.HuntTarget = ownTarget; // каждый уже выбрал себе врага — так делает действие охраны
+            mate.HuntTarget = nearbyEnemy;
+
+            system.Tick(0f);
+
+            Assert.That(mate.FightTarget, Is.EqualTo(nearbyEnemy), "Precondition: the mate fights the enemy beside the guard.");
+            Assert.That(guard.FightTarget, Is.Null,
+                "A fight within reach is not an excuse to drop your own enemy: the guard keeps walking to it.");
+            Assert.That(guard.HuntTarget, Is.EqualTo(ownTarget));
+
+            for (int tick = 0; tick < 10 && guard.FightTarget == null; tick++)
+            {
+                system.Tick(0.5f);
+            }
+
+            Assert.That(guard.FightTarget, Is.EqualTo(ownTarget), "The guard fights the enemy it was walking to.");
+            Assert.That(nearbyEnemy.FightTarget, Is.EqualTo(mate), "The mate's own opponent never changed.");
+        }
+
+        [Test]
+        public void Fight_AlliesPiledOnOneEnemy_OneOfThemTakesTheEnemyNobodyAttacks()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit first = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit second = SpawnGuard(system, grid, new Vector3(3.5f, 0f, 2.5f), config);
+            CombatUnit third = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 2.5f), config);
+            CombatUnit newcomer = SpawnStandingEnemy(system, grid, new Vector3(6.5f, 0f, 6.5f), config);
+            system.Tick(1f);
+            Assert.That(first.FightTarget == enemy && second.FightTarget == enemy && third.FightTarget == enemy,
+                Is.True, "Precondition: all three allies hit the only enemy within reach.");
+
+            newcomer.TeleportTo(new Vector3(3.5f, 0f, 4.5f)); // в бой вошёл ещё один враг
+
+            system.Tick(1f);
+
+            Assert.That(first.FightTarget, Is.EqualTo(enemy), "The ally the enemy itself is fighting keeps its duel.");
+            Assert.That(second.FightTarget, Is.EqualTo(newcomer),
+                "One of the allies that merely joined the pile takes the enemy nobody attacks.");
+            Assert.That(third.FightTarget, Is.EqualTo(enemy), "The shared enemy is not abandoned.");
+            Assert.That(newcomer.FightTarget, Is.EqualTo(second), "The newcomer fights back against its new opponent.");
+        }
+
+        [Test]
+        public void Fight_EnemyHuntedByAUnitAlreadyFighting_IsFreeForOthers()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit busyHunter = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit joiner = SpawnGuard(system, grid, new Vector3(3.5f, 0f, 4.4f), config);
+            CombatUnit huntedEnemy = SpawnStandingEnemy(system, grid, new Vector3(6.5f, 0f, 6.5f), config);
+            system.Tick(0f);
+            Assert.That(busyHunter.FightTarget, Is.EqualTo(enemy), "Precondition: the first ally fights the enemy.");
+            Assert.That(joiner.FightTarget, Is.EqualTo(enemy), "Precondition: the second ally joined that fight.");
+
+            busyHunter.HuntTarget = huntedEnemy; // его цель охоты — другой враг, но сам он втянулся в бой
+            huntedEnemy.TeleportTo(new Vector3(2.5f, 0f, 4.5f));
+
+            system.Tick(0f);
+
+            Assert.That(joiner.FightTarget, Is.EqualTo(huntedEnemy),
+                "An enemy that a busy unit merely has as its hunt target is not taken: the free ally goes to it.");
+            Assert.That(huntedEnemy.FightTarget, Is.EqualTo(joiner), "It fights back.");
+            Assert.That(busyHunter.FightTarget, Is.EqualTo(enemy), "The ally in a mutual duel keeps its opponent.");
+        }
+
+        [Test]
+        public void Fight_EnemiesPiledOnOneAlly_RedistributeWhenAnotherAllyArrives()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit ally = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit first = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit second = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 2.5f), config);
+            CombatUnit third = SpawnStandingEnemy(system, grid, new Vector3(2.5f, 0f, 2.5f), config);
+            CombatUnit reinforcement = SpawnGuard(system, grid, new Vector3(6.5f, 0f, 6.5f), config);
+            system.Tick(1f);
+            Assert.That(first.FightTarget == ally && second.FightTarget == ally && third.FightTarget == ally,
+                Is.True, "Precondition: the only ally within reach takes all three enemies.");
+
+            reinforcement.TeleportTo(new Vector3(3.5f, 0f, 4.5f)); // подоспел второй союзник
+
+            system.Tick(1f);
+
+            Assert.That(first.FightTarget, Is.EqualTo(ally), "The enemy the ally itself is fighting keeps its duel.");
+            Assert.That(second.FightTarget, Is.EqualTo(reinforcement),
+                "One of the enemies that merely joined the pile turns to the ally nobody is fighting.");
+            Assert.That(third.FightTarget, Is.EqualTo(ally));
+            Assert.That(reinforcement.FightTarget, Is.EqualTo(second), "The reinforcement fights back.");
+        }
+
+        [Test]
+        public void Fight_UnitFreedFromItsTarget_CounterAttacksTheEnemyStillHittingIt()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnitConfig victimConfig = MakeConfig(10f, 10f, 1f); // падает с одного удара
+            CombatUnitConfig bystanderConfig = MakeConfig(100f, 10f, 1f, attackRadius: 0.7f, detectionRadius: 0.5f);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit victim = SpawnGuard(system, grid, new Vector3(3.0f, 0f, 3.5f), victimConfig);
+            CombatUnit striker = SpawnGuard(system, grid, new Vector3(4.5f, 0f, 3.5f), config);
+            CombatUnit bystander = SpawnGuard(system, grid, new Vector3(3.5f, 0f, 2.7f), bystanderConfig);
+
+            system.Tick(1f); // враг убивает свою первую цель; второй союзник его уже бьёт
+
+            Assert.That(victim.IsDead, Is.True, "Precondition: the enemy's first target fell.");
+            Assert.That(striker.FightTarget, Is.EqualTo(enemy), "Precondition: the second ally joined the fight.");
+
+            system.Tick(1f);
+
+            Assert.That(enemy.FightTarget, Is.EqualTo(striker),
+                "Freed from its first target, the enemy turns on the one still hitting it, not on the bystander.");
+            Assert.That(striker.Health, Is.EqualTo(90f));
+            Assert.That(bystander.Health, Is.EqualTo(100f));
+            Assert.That(enemy.Health, Is.EqualTo(80f));
+        }
+
+        [Test]
+        public void Fight_TargetTeleportedAway_EveryoneFightingItLetsGo()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 3.5f), config);
+            CombatUnit first = SpawnGuard(system, grid, new Vector3(2.5f, 0f, 3.5f), config);
+            CombatUnit second = SpawnGuard(system, grid, new Vector3(3.5f, 0f, 2.5f), config);
+            system.Tick(1f);
+            Assert.That(first.FightTarget, Is.EqualTo(enemy), "Precondition: both allies fight the enemy.");
+            Assert.That(second.FightTarget, Is.EqualTo(enemy));
+
+            enemy.TeleportTo(new Vector3(7.5f, 0f, 7.5f)); // пользователь перенёс врага прочь от обоих
+
+            system.Tick(1f);
+
+            Assert.That(first.FightTarget, Is.Null, "The enemy was dragged out of reach: the fight is over for its target.");
+            Assert.That(second.FightTarget, Is.Null, "…and for everyone else who was hitting it.");
+            Assert.That(enemy.Health, Is.EqualTo(80f), "Nobody keeps hitting a target that was dragged away.");
+        }
+
+        // ---------- Охрана держит зону своей станции ----------
+
+        [Test]
+        public void Guard_HuntsByTheStationZone_NotByWhereItStands()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit guard = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.5f), config);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(6.5f, 0f, 4.0f), config);
+            guard.TeleportTo(new Vector3(6.5f, 0f, 6.5f)); // юнита унесло на другой край карты: враг в 2,5 клетки от него
+            float sqrDistanceBefore = CombatUnit.SqrDistanceXZ(guard.Position, guard.StationPoint);
+
+            guard.Tick(0.1f);
+
+            Assert.That(guard.HuntTarget, Is.Null,
+                "An enemy beside the guard but outside the station zone is not hunted: the guard does not drift across the map.");
+            Assert.That(CombatUnit.SqrDistanceXZ(guard.Position, guard.StationPoint), Is.LessThan(sqrDistanceBefore),
+                "With no enemy in its zone the guard walks back to its station.");
+
+            enemy.TeleportTo(new Vector3(2.5f, 0f, 0.5f)); // враг у станции — в 5,7 клетки от охранника
+
+            guard.Tick(0.1f);
+
+            Assert.That(guard.HuntTarget, Is.EqualTo(enemy),
+                "An enemy inside the station zone is hunted from wherever the guard happens to stand.");
+        }
+
+        [Test]
+        public void Guard_ReleasesTargetThatLeftTheStationZone()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit guard = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.5f), config);
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 0.5f), config);
+            system.Tick(0f);
+            Assert.That(guard.HuntTarget, Is.EqualTo(enemy), "Precondition: the enemy inside the zone is hunted.");
+
+            enemy.TeleportTo(new Vector3(7.5f, 0f, 0.5f)); // вышел из зоны охраны: 7 клеток от станции
+
+            system.Tick(0f);
+
+            Assert.That(guard.HuntTarget, Is.Null, "A target that left the zone is let go.");
+        }
+
+        [Test]
+        public void Guard_AfterVictory_ReturnsToStation_InsteadOfChasingTheNextEnemy()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig guardConfig = MakeConfig(50f, 10f, 1f);
+            CombatUnitConfig enemyConfig = MakeConfig(10f, 5f, 1f);
+            CombatUnit guard = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.5f), guardConfig);
+            CombatUnit weakEnemy = SpawnStandingEnemy(system, grid, new Vector3(4.5f, 0f, 0.5f), enemyConfig);
+            CombatUnit nextEnemy = SpawnStandingEnemy(system, grid, new Vector3(6.5f, 0f, 1.5f), enemyConfig);
+
+            for (int tick = 0; tick < 60 && !weakEnemy.IsDead; tick++)
+            {
+                system.Tick(0.25f);
+                Assert.That(nextEnemy.Health, Is.EqualTo(10f), "The enemy outside the station zone is left alone.");
+            }
+
+            Assert.That(weakEnemy.IsDead, Is.True, "The enemy inside the zone is engaged and killed.");
+            Assert.That(guard.Health, Is.EqualTo(50f), "The guard strikes first, and the enemy falls to that one hit.");
+
+            for (int tick = 0; tick < 100
+                && CombatUnit.SqrDistanceXZ(guard.Position, guard.StationPoint) > StationArrivalSqr; tick++)
+            {
+                system.Tick(0.25f);
+            }
+
+            Assert.That(CombatUnit.SqrDistanceXZ(guard.Position, guard.StationPoint), Is.LessThan(StationArrivalSqr),
+                "After the victory the guard goes back to its post instead of chaining onto the next enemy.");
+            Assert.That(guard.HuntTarget, Is.Null);
+            Assert.That(nextEnemy.Health, Is.EqualTo(10f));
+        }
+
+        [Test]
+        public void Guards_ShareOutUnclaimedEnemies()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            Vector3 station = new Vector3(0.5f, 0f, 0.5f);
+            CombatUnit first = SpawnGuard(system, grid, station, config);
+            CombatUnit second = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.9f), config, station);
+            CombatUnit claimedEnemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 0.5f), config);
+            CombatUnit freeEnemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 2.3f), config);
+
+            system.Tick(0f);
+
+            Assert.That(first.HuntTarget, Is.EqualTo(claimedEnemy), "The first guard takes the enemy nearest to it.");
+            Assert.That(second.HuntTarget, Is.EqualTo(freeEnemy),
+                "The second guard takes the enemy nobody has claimed, although the claimed one is closer to it.");
+        }
+
+        [Test]
+        public void Guards_ThatSharedOneEnemy_TakeDifferentOnesWhenAnotherArrives()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            Vector3 station = new Vector3(0.5f, 0f, 0.5f);
+            CombatUnit first = SpawnGuard(system, grid, station, config);
+            CombatUnit second = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.9f), config, station);
+            CombatUnit firstEnemy = SpawnStandingEnemy(system, grid, new Vector3(3.5f, 0f, 0.5f), config);
+            CombatUnit lateEnemy = SpawnStandingEnemy(system, grid, new Vector3(7.5f, 0f, 1.5f), config); // вне зоны
+            system.Tick(0f);
+            Assert.That(first.HuntTarget, Is.EqualTo(firstEnemy), "Precondition: with one enemy in the zone both guards take it.");
+            Assert.That(second.HuntTarget, Is.EqualTo(firstEnemy));
+
+            lateEnemy.TeleportTo(new Vector3(3.5f, 0f, 1.5f)); // в зону вошёл второй враг
+
+            system.Tick(0f);
+
+            Assert.That(first.HuntTarget, Is.EqualTo(lateEnemy), "A guard whose enemy is already taken by a mate takes the newcomer.");
+            Assert.That(second.HuntTarget, Is.EqualTo(firstEnemy), "The other guard keeps its enemy.");
+        }
+
+        [Test]
+        public void Guard_FarFromItsStation_StillFightsEnemyWithinReach()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit guard = SpawnGuard(system, grid, new Vector3(6.5f, 0f, 6.5f), config,
+                station: new Vector3(0.5f, 0f, 0.5f));
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(6.5f, 0f, 5.5f), config);
+
+            system.Tick(1f);
+
+            Assert.That(guard.FightTarget, Is.EqualTo(enemy),
+                "The zone only decides whom to hunt: an enemy within reach is fought wherever the guard is.");
+            Assert.That(enemy.Health, Is.EqualTo(90f));
+        }
+
+        // ---------- Погоня ----------
+
+        [Test]
+        public void Pursue_UnreachableTarget_RetriesThePathNotEveryTick()
+        {
+            var cells = new FakeWalkabilityGrid(8, 8);
+            PathfindingGrid grid = new PathfindingGrid(cells);
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(100f, 10f, 1f);
+            CombatUnit guard = SpawnGuard(system, grid, new Vector3(0.5f, 0f, 0.5f), config);
+            foreach (Vector2Int step in new[] { new Vector2Int(-1, 0), new Vector2Int(1, 0), new Vector2Int(0, 1) })
+            {
+                cells.SetWalkable(new Vector2Int(4, 0) + step, false); // враг на островке: до него не дойти
+            }
+
+            CombatUnit enemy = SpawnStandingEnemy(system, grid, new Vector3(4.5f, 0f, 0.5f), config);
+
+            system.Tick(0.1f);
+            Assert.That(guard.HuntTarget, Is.EqualTo(enemy), "An unreachable enemy inside the zone is still hunted.");
+            Assert.That(cells.WalkableQueries, Is.GreaterThan(0), "Precondition: the first path search did run.");
+
+            for (int tick = 0; tick < 4; tick++) // 0,4 с — меньше паузы перед повтором
+            {
+                cells.WalkableQueries = 0;
+                system.Tick(0.1f);
+                Assert.That(cells.WalkableQueries, Is.Zero, "No path search while the retry pause lasts.");
+            }
+
+            cells.WalkableQueries = 0;
+            system.Tick(0.1f); // с прошлого поиска прошло 0,5 с
+            Assert.That(cells.WalkableQueries, Is.GreaterThan(0), "The search repeats once the pause is over.");
+        }
+
         private CombatSystem CreateSystem()
         {
             return new CombatSystem(MakeAsset<UnitDiedEvent>());
         }
 
+        // юнит для проверки построения маршрута: стоит в клетке (0,0) фейковой сетки
+        private CombatUnit SpawnPathfinderUnit(out PathfindingGrid grid, FakeWalkabilityGrid cells = null)
+        {
+            cells = cells ?? new FakeWalkabilityGrid(8, 8);
+            grid = new PathfindingGrid(cells);
+            CombatSystem system = new CombatSystem(MakeAsset<UnitDiedEvent>());
+            return system.Spawn(MakeConfig(50f, 5f, 1f), UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), new PointTarget(new Vector3(2.5f, 0f, 0.5f), 100f));
+        }
+
+        private static void BlockColumn(FakeWalkabilityGrid cells, int x, int zFrom, int zTo)
+        {
+            for (int z = zFrom; z <= zTo; z++)
+            {
+                cells.SetWalkable(new Vector2Int(x, z), false);
+            }
+        }
+
         private CombatUnitConfig MakeConfig(float maxHealth, float damage, float attackInterval,
-            float moveSpeed = 2f, float contactDistance = 1.25f, float detectionRadius = 6f)
+            float moveSpeed = 2f, float attackRadius = 2f, float detectionRadius = 6f)
         {
             CombatUnitConfig config = ScriptableObject.CreateInstance<CombatUnitConfig>();
             SerializedObject serialized = new SerializedObject(config);
@@ -526,7 +1319,7 @@ namespace Hackathon.Tests.EditMode
             serialized.FindProperty("_damage").floatValue = damage;
             serialized.FindProperty("_attackInterval").floatValue = attackInterval;
             serialized.FindProperty("_moveSpeed").floatValue = moveSpeed;
-            serialized.FindProperty("_contactDistance").floatValue = contactDistance;
+            serialized.FindProperty("_attackRadius").floatValue = attackRadius;
             serialized.FindProperty("_detectionRadius").floatValue = detectionRadius;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             _createdAssets.Add(config);

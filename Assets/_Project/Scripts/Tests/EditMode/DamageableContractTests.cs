@@ -128,6 +128,13 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Gate_FulfillsDamageableContract()
+        {
+            DamageableContract.AssertCoreContract(
+                () => new Gate(new FakeWalkabilityGrid(4, 4), new RectInt(1, 1, 1, 1), MaxHp), MaxHp);
+        }
+
+        [Test]
         public void PointTarget_Constructor_RejectsNaNAndInfinityMaxHealth()
         {
             float[] invalidMaxHealths = { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity };
@@ -199,6 +206,27 @@ namespace Hackathon.Tests.EditMode
             Assert.That(point.Health, Is.Zero);
         }
 
+        [Test]
+        public void Gate_BreachedThroughContract_RaisesBreachedOnce()
+        {
+            Gate gate = new Gate(new FakeWalkabilityGrid(4, 4), new RectInt(1, 1, 1, 1), MaxHp);
+            IDamageable damageable = gate;
+            int breachedCount = 0;
+            gate.Breached += _ => breachedCount++;
+
+            Assert.That(damageable.TakeDamage(2.5f), Is.True);
+            Assert.That(gate.Health, Is.EqualTo(97.5f),
+                "Damage applied through the contract reaches the gate's own health.");
+            Assert.That(gate.IsBreached, Is.False);
+
+            Assert.That(damageable.TakeDamage(MaxHp), Is.True);
+
+            Assert.That(gate.IsBreached, Is.True, "The contract and the gate agree on breaching.");
+            Assert.That(damageable.IsAlive, Is.False);
+            Assert.That(gate.Health, Is.Zero);
+            Assert.That(breachedCount, Is.EqualTo(1), "The gate reports its own breach: that is what frees its cells.");
+        }
+
         // ---------- Fractional damage in a real fight ----------
 
         [Test]
@@ -206,7 +234,7 @@ namespace Hackathon.Tests.EditMode
         {
             CombatSystem system = new CombatSystem(CreateAsset<UnitDiedEvent>());
             CombatUnitConfig config = CreateUnitConfig(maxHealth: 10f, damage: 2.5f);
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
                 CreateAsset<AttackPointActionSO>(), new PointTarget(new Vector3(3.5f, 0f, 0.5f), MaxHp));
             CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(1.5f, 0f, 0.5f), grid,
@@ -261,7 +289,7 @@ namespace Hackathon.Tests.EditMode
 
         private CombatUnit SpawnAlly(CombatSystem system, CombatUnitConfig config)
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             return system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
                 CreateAsset<GuardStationActionSO>());
         }

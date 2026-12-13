@@ -1,114 +1,207 @@
 using System;
 using System.Collections.Generic;
+using Hackathon.Core;
 using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Сетка проходимости карты. Запретные зоны (стены, здания) помечают клетки непроходимыми
-    // (ForbidArea), а поиск пути (A*, 4 направления) строит кратчайший маршрут только по свободным клеткам.
+    // Поиск пути (A*, 4 направления) по реальной сетке карты. Собственной сетки здесь нет:
+    // границы, проходимость и перевод координат берутся из IWalkabilityGrid (его реализует
+    // GridSystem), поэтому стены, постройки, препятствия и проломы поиску видны сразу.
+    //
+    // Ворота — единственное, что зависит от команды юнита: союзникам они не мешают,
+    // а врагу вход в клетку целых ворот стоит дороже обхода, сломанных — как обычный шаг.
     public sealed class PathfindingGrid
     {
-        private readonly bool[] _walkable;
+        // во сколько клеток (поверх шага) обходится врагу вход в целые ворота, если цена не задана
+        public const int DefaultIntactGatePathCost = 10;
+
+        private const int MoveStepCost = 1;
+
+        private readonly IWalkabilityGrid _grid;
         private readonly int _width;
         private readonly int _height;
-        private readonly float _cellSize;
-        private readonly Vector3 _origin;
+        private readonly int _intactGatePathCost;
+        private readonly Dictionary<Vector2Int, Gate> _gatesByCell = new Dictionary<Vector2Int, Gate>();
 
-        public int Width => _width;
-        public int Height => _height;
-        public float CellSize => _cellSize;
-
-        public PathfindingGrid(int width, int height, float cellSize, Vector3 origin)
+        // intactGatePathCost — во сколько клеток условно обходится врагу ломка целых ворот:
+        // враг идёт в обход, пока обход не длиннее этой цены.
+        public PathfindingGrid(IWalkabilityGrid grid, int intactGatePathCost = DefaultIntactGatePathCost)
         {
-            if (width <= 0)
+            _grid = grid ?? throw new ArgumentNullException(nameof(grid));
+            if (intactGatePathCost < 1)
             {
-                throw new ArgumentOutOfRangeException(nameof(width));
+                throw new ArgumentOutOfRangeException(nameof(intactGatePathCost));
             }
 
-            if (height <= 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(height));
-            }
-
-            if (cellSize <= 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(cellSize));
-            }
-
-            _width = width;
-            _height = height;
-            _cellSize = cellSize;
-            _origin = origin;
-            _walkable = new bool[width * height];
-            for (int i = 0; i < _walkable.Length; i++)
-            {
-                _walkable[i] = true;
-            }
+            _width = grid.Width;
+            _height = grid.Height;
+            _intactGatePathCost = intactGatePathCost;
         }
 
         public bool IsWalkable(Vector2Int cell)
         {
-            return InBounds(cell) && _walkable[CellIndex(cell)];
+            return _grid.IsWalkable(cell);
         }
 
         public Vector2Int WorldToCell(Vector3 world)
         {
-            int x = Mathf.FloorToInt((world.x - _origin.x) / _cellSize);
-            int z = Mathf.FloorToInt((world.z - _origin.z) / _cellSize);
-            return new Vector2Int(x, z);
+            return _grid.WorldToCell(world);
         }
 
         public Vector3 CellToWorldCenter(Vector2Int cell)
         {
-            float x = _origin.x + (cell.x + 0.5f) * _cellSize;
-            float z = _origin.z + (cell.y + 0.5f) * _cellSize;
-            return new Vector3(x, 0f, z);
+            return _grid.CellToWorldCenter(cell);
         }
 
-        // Запрещает прямоугольную зону в мировых координатах: все её клетки становятся непроходимыми.
-        public void ForbidArea(Vector3 center, Vector3 size)
+        // Вносит ворота в карту поиска: их клетки считаются проходимыми, а для врага — дорогими,
+        // пока ворота целы. Состояние ворот читается вживую, обновлять ничего не нужно.
+        public void RegisterGate(Gate gate)
         {
-            Vector3 min = center - size * 0.5f;
-            Vector3 max = center + size * 0.5f;
-            int minCellX = Mathf.Max(0, Mathf.FloorToInt((min.x - _origin.x) / _cellSize));
-            int minCellZ = Mathf.Max(0, Mathf.FloorToInt((min.z - _origin.z) / _cellSize));
-            int maxCellX = Mathf.Min(_width - 1, Mathf.CeilToInt((max.x - _origin.x) / _cellSize) - 1);
-            int maxCellZ = Mathf.Min(_height - 1, Mathf.CeilToInt((max.z - _origin.z) / _cellSize) - 1);
-
-            for (int x = minCellX; x <= maxCellX; x++)
+            if (gate == null)
             {
-                for (int z = minCellZ; z <= maxCellZ; z++)
+                throw new ArgumentNullException(nameof(gate));
+            }
+
+            RectInt cells = gate.Cells;
+            for (int y = cells.yMin; y < cells.yMax; y++)
+            {
+                for (int x = cells.xMin; x < cells.xMax; x++)
                 {
-                    _walkable[z * _width + x] = false;
+                    _gatesByCell[new Vector2Int(x, y)] = gate;
                 }
             }
         }
 
-        // Проверяет прямой отрезок движения на пересечение запретных клеток.
-        // Клетка, где уже стоит юнит, не считается — так он может выбраться из стены.
-        public bool SegmentBlocked(Vector3 from, Vector3 to)
+        // Первые целые ворота на маршруте врага — от startWorld через точки пути по порядку.
+        // Ворота, внутри которых враг уже стоит (его туда перенесли), считаются тоже: иначе он прошёл бы
+        // их насквозь. null — целых ворот на маршруте нет.
+        public Gate FindIntactGateOnPath(Vector3 startWorld, List<Vector3> path)
+        {
+            if (path == null)
+            {
+                throw new ArgumentNullException(nameof(path));
+            }
+
+            if (_gatesByCell.TryGetValue(WorldToCell(startWorld), out Gate ownGate) && !ownGate.IsBreached)
+            {
+                return ownGate;
+            }
+
+            Vector3 from = startWorld;
+            for (int i = 0; i < path.Count; i++)
+            {
+                SegmentBlocked(from, path[i], UnitTeam.Enemy, out Gate gate);
+                if (gate != null)
+                {
+                    return gate;
+                }
+
+                from = path[i];
+            }
+
+            return null;
+        }
+
+        // Проверяет прямой отрезок движения на препятствия для команды: запретные клетки и целые ворота
+        // (для врага). Клетка, где уже стоит юнит, не считается — так он может выбраться из стены.
+        // intactGate — целые ворота на отрезке, если отрезок упирается именно в них.
+        public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team, out Gate intactGate)
+        {
+            return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false);
+        }
+
+        public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team = UnitTeam.Ally)
+        {
+            return Blocked(from, to, team, out _, new RectInt(), alongWalls: false);
+        }
+
+        // Обзор стрелка до юнита: чужая стена или (для врага) целые ворота на прямой. Не считаются клетка самой
+        // цели и стена, на которой стоит стрелок или цель, — иначе лучник на стене не мог бы ни стрелять с неё
+        // (в том числе вдоль своей стены), ни быть целью.
+        public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team)
+        {
+            Vector2Int targetCell = WorldToCell(to);
+            return Blocked(from, to, team, out _, new RectInt(targetCell.x, targetCell.y, 1, 1), alongWalls: true);
+        }
+
+        // Обзор стрелка до постройки (ратуша, ворота): её собственные клетки не считаются.
+        public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team, RectInt targetCells)
+        {
+            return Blocked(from, to, team, out _, targetCells, alongWalls: false);
+        }
+
+        // Общая проверка прямой: отрезок from → to, клетки targetCells пропускаются. alongWalls — проверка
+        // обзора: непроходимые клетки, идущие по прямой от клетки стрелка и к клетке цели, не мешают (стена,
+        // на которой кто-то из них стоит); мешает только стена между ними.
+        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out Gate intactGate, RectInt targetCells, bool alongWalls)
         {
             Vector2Int currentCell = WorldToCell(from);
+            float cellSize = _grid.CellSize;
             float length = Vector3.Distance(from, to);
-            int samples = Mathf.Max(2, Mathf.CeilToInt(length / (_cellSize * 0.4f)));
+            int samples = Mathf.Max(2, Mathf.CeilToInt(length / (cellSize * 0.4f)));
+
+            // стена вплотную к цели: от конца прямой назад до первой проходимой клетки
+            int targetWallFrom = int.MaxValue;
+            if (alongWalls && !IsPassable(WorldToCell(to)))
+            {
+                for (int i = samples; i >= 1; i--)
+                {
+                    Vector2Int cell = WorldToCell(Vector3.Lerp(from, to, (float)i / samples));
+                    if (cell == currentCell || targetCells.Contains(cell))
+                    {
+                        continue;
+                    }
+
+                    if (IsPassable(cell))
+                    {
+                        break;
+                    }
+
+                    targetWallFrom = i;
+                }
+            }
+
+            bool onShootersWall = alongWalls && !IsPassable(currentCell);
             for (int i = 1; i <= samples; i++)
             {
                 float t = (float)i / samples;
                 Vector2Int cell = WorldToCell(Vector3.Lerp(from, to, t));
-                if (cell == currentCell || (InBounds(cell) && IsWalkable(cell)))
+                if (cell == currentCell || targetCells.Contains(cell) || i >= targetWallFrom)
                 {
                     continue;
                 }
 
-                return true;
+                if (onShootersWall)
+                {
+                    if (!IsPassable(cell))
+                    {
+                        continue; // та же стена, на которой стоит стрелок
+                    }
+
+                    onShootersWall = false; // прямая сошла со стены — дальше стены чужие
+                }
+
+                if (team == UnitTeam.Enemy && _gatesByCell.TryGetValue(cell, out Gate gate) && !gate.IsBreached)
+                {
+                    intactGate = gate;
+                    return true;
+                }
+
+                intactGate = null;
+                if (!InBounds(cell) || !IsPassable(cell))
+                {
+                    return true;
+                }
             }
 
+            intactGate = null;
             return false;
         }
 
-        // Кратчайший путь по свободным клеткам.
+        // Кратчайший путь по свободным клеткам; для врага — самый дешёвый с учётом ворот.
         // null — пути нет; пустой список — юнит уже в конечной клетке.
-        public List<Vector3> FindPath(Vector3 startWorld, Vector3 endWorld)
+        public List<Vector3> FindPath(Vector3 startWorld, Vector3 endWorld, UnitTeam team = UnitTeam.Ally)
         {
             Vector2Int startCell = WorldToCell(startWorld);
             Vector2Int endCell = WorldToCell(endWorld);
@@ -119,7 +212,7 @@ namespace Hackathon.Combat
 
             // конец должен быть проходим; старт разрешён даже в стене — так юнит
             // может выбраться, если его занесло внутрь запретной зоны
-            if (!IsWalkable(endCell))
+            if (!IsPassable(endCell))
             {
                 return null;
             }
@@ -171,10 +264,8 @@ namespace Hackathon.Combat
                 Vector2Int cell = new Vector2Int(current % _width, current / _width);
                 for (int dir = 0; dir < 4; dir++)
                 {
-                    int neighborX = cell.x + (dir == 0 ? 1 : dir == 1 ? -1 : 0);
-                    int neighborZ = cell.y + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
-                    Vector2Int neighbor = new Vector2Int(neighborX, neighborZ);
-                    if (!InBounds(neighbor) || !IsWalkable(neighbor))
+                    Vector2Int neighbor = Neighbor(cell, dir);
+                    if (!InBounds(neighbor) || !IsPassable(neighbor))
                     {
                         continue;
                     }
@@ -185,7 +276,7 @@ namespace Hackathon.Combat
                         continue;
                     }
 
-                    int newGScore = gScore[current] + 1;
+                    int newGScore = gScore[current] + StepCost(neighbor, team);
                     if (newGScore < gScore[neighborIndex])
                     {
                         gScore[neighborIndex] = newGScore;
@@ -201,51 +292,129 @@ namespace Hackathon.Combat
             return null;
         }
 
-        // Путь к ближайшей свободной клетке у цели — так враги подходят к точке,
-        // которая сама стоит на запретных клетках (здание).
-        public List<Vector3> FindPathToAdjacent(Vector3 startWorld, Vector3 targetWorld)
+        // Путь к свободной клетке вплотную к цели — так враги подходят к точке,
+        // которая сама стоит на запретных клетках (здание). Из клеток вокруг цели берётся
+        // ближайшая к юниту по маршруту: армии подходят к точке каждая со своей стороны,
+        // а не обходят её все с одной. null — доступной клетки у цели нет.
+        public List<Vector3> FindPathToAdjacent(Vector3 startWorld, Vector3 targetWorld, UnitTeam team = UnitTeam.Ally)
         {
+            Vector2Int startCell = WorldToCell(startWorld);
             Vector2Int targetCell = WorldToCell(targetWorld);
-            if (!InBounds(targetCell))
+            if (!InBounds(startCell) || !InBounds(targetCell))
             {
                 return null;
             }
 
-            if (IsWalkable(targetCell))
+            if (IsPassable(targetCell))
             {
-                return FindPath(startWorld, targetWorld);
+                return FindPath(startWorld, targetWorld, team);
             }
 
-            // ищем волной (BFS) ближайшую к цели свободную клетку
+            List<Vector2Int> cellsAroundTarget = FindCellsAroundTarget(targetCell);
+            Vector2Int? nearest = FindNearestByRoute(startCell, cellsAroundTarget);
+            return nearest.HasValue ? FindPath(startWorld, CellToWorldCenter(nearest.Value), team) : null;
+        }
+
+        // Клетка проходима для поиска пути: свободна в сетке или занята воротами
+        // (целые ворота враг оплачивает ценой шага, а не запретом — иначе ему некуда было бы идти).
+        private bool IsPassable(Vector2Int cell)
+        {
+            return IsWalkable(cell) || _gatesByCell.ContainsKey(cell);
+        }
+
+        // Шаг в клетку: обычный — 1, в клетку целых ворот для врага — 1 + цена ломки.
+        private int StepCost(Vector2Int cell, UnitTeam team)
+        {
+            bool intactGate = team == UnitTeam.Enemy
+                && _gatesByCell.TryGetValue(cell, out Gate gate)
+                && !gate.IsBreached;
+            return intactGate ? MoveStepCost + _intactGatePathCost : MoveStepCost;
+        }
+
+        // Свободные клетки, прилегающие к запретной области цели: волна идёт от клетки цели
+        // по запретным клеткам и останавливается на первом уровне, где встретилась свободная.
+        private List<Vector2Int> FindCellsAroundTarget(Vector2Int targetCell)
+        {
+            var cells = new List<Vector2Int>();
             bool[] visited = new bool[_width * _height];
             Queue<Vector2Int> frontier = new Queue<Vector2Int>();
             frontier.Enqueue(targetCell);
             visited[CellIndex(targetCell)] = true;
 
+            while (frontier.Count > 0 && cells.Count == 0)
+            {
+                int levelSize = frontier.Count; // клетки волны на текущем расстоянии от цели
+                for (int i = 0; i < levelSize; i++)
+                {
+                    Vector2Int cell = frontier.Dequeue();
+                    for (int dir = 0; dir < 4; dir++)
+                    {
+                        Vector2Int neighbor = Neighbor(cell, dir);
+                        if (!InBounds(neighbor) || visited[CellIndex(neighbor)])
+                        {
+                            continue;
+                        }
+
+                        visited[CellIndex(neighbor)] = true;
+                        if (IsPassable(neighbor))
+                        {
+                            cells.Add(neighbor);
+                        }
+                        else
+                        {
+                            frontier.Enqueue(neighbor);
+                        }
+                    }
+                }
+            }
+
+            return cells;
+        }
+
+        // Клетка из кандидатов, до которой от юнита короче всего идти по проходимым клеткам
+        // (при равной длине — первая по порядку обхода). null — ни одна не достижима.
+        private Vector2Int? FindNearestByRoute(Vector2Int startCell, List<Vector2Int> candidates)
+        {
+            bool[] visited = new bool[_width * _height];
+            bool[] isCandidate = new bool[_width * _height];
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                isCandidate[CellIndex(candidates[i])] = true;
+            }
+
+            Queue<Vector2Int> frontier = new Queue<Vector2Int>();
+            frontier.Enqueue(startCell);
+            visited[CellIndex(startCell)] = true;
             while (frontier.Count > 0)
             {
                 Vector2Int cell = frontier.Dequeue();
+                if (isCandidate[CellIndex(cell)])
+                {
+                    return cell; // волна дошла до этого кандидата раньше остальных
+                }
+
                 for (int dir = 0; dir < 4; dir++)
                 {
-                    int neighborX = cell.x + (dir == 0 ? 1 : dir == 1 ? -1 : 0);
-                    int neighborZ = cell.y + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
-                    Vector2Int neighbor = new Vector2Int(neighborX, neighborZ);
-                    if (!InBounds(neighbor) || visited[CellIndex(neighbor)])
+                    Vector2Int neighbor = Neighbor(cell, dir);
+                    if (!InBounds(neighbor) || visited[CellIndex(neighbor)] || !IsPassable(neighbor))
                     {
                         continue;
                     }
 
                     visited[CellIndex(neighbor)] = true;
-                    if (IsWalkable(neighbor))
-                    {
-                        return FindPath(startWorld, CellToWorldCenter(neighbor));
-                    }
-
                     frontier.Enqueue(neighbor);
                 }
             }
 
             return null;
+        }
+
+        // Соседняя клетка по одному из четырёх направлений: 0 — +x, 1 — −x, 2 — +z, 3 — −z.
+        private static Vector2Int Neighbor(Vector2Int cell, int dir)
+        {
+            return new Vector2Int(
+                cell.x + (dir == 0 ? 1 : dir == 1 ? -1 : 0),
+                cell.y + (dir == 2 ? 1 : dir == 3 ? -1 : 0));
         }
 
         private int TotalCost(int cellIndex, int[] gScore, int endIndex)
@@ -281,7 +450,7 @@ namespace Hackathon.Combat
 
         private bool InBounds(Vector2Int cell)
         {
-            return cell.x >= 0 && cell.y >= 0 && cell.x < _width && cell.y < _height;
+            return _grid.IsInBounds(cell);
         }
     }
 }

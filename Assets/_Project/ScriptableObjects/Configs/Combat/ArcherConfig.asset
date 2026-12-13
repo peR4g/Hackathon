@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1acaddaf13689d24aa03b5ff200e47dc, type: 3}
+  m_Name: ArcherConfig
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
+  _unitTag: Archer
+  _viewScale: 0.38
+  _maxHealth: 40
+  _damage: 4
+  _attackInterval: 1.5
+  _moveSpeed: 2
+  _attackRadius: 7
+  _detectionRadius: 7
+  _isRanged: 1
+  _wallOnly: 1

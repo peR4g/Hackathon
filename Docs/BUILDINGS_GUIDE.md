@@ -6,7 +6,7 @@
 
 ## 1. За что отвечает модуль (и за что нет)
 - **Отвечает за:** данные зданий (`BuildingConfigBase` и роли), runtime-состояние (`BuildingBase`), автоспавн ратуши 3×3, размещение/снос/разрушение 1×1 зданий, занятие клеток `GridSystem`, adjacency-бонусы, события постановки/удаления/изменения бонуса и префабные view; плюс стены (`Hackathon.Walls`): сегменты `InnerWall`/`OuterWall`, breach/release клетки и restore, а также ворота `WallGate : WallSegment, IGate` на серединах сторон колец по `WallGateSides`, доступные через `WallSystem.Gates`.
-- **Не отвечает за:** экономику (хранение ресурсов, тик производства — только `IResourceCostHandler`-контракт и готовый `EffectiveOutput`), найм юнитов из `RecruitBuilding`, стрельбу башен (`AttackBuilding` хранит только данные), победу/поражение при гибели ратуши (только событие `TownHallDestroyed`), UI/HUD, wall pushing и стоимость ремонта стен.
+- **Не отвечает за:** экономику (хранение ресурсов, тик производства — только `IResourceCostHandler`-контракт и готовый `EffectiveOutput`), найм юнитов из `RecruitBuilding` (его делает `Hackathon.Combat` через свой `UnitCatalog`), стрельбу башен (`AttackBuilding` хранит только данные), победу/поражение при гибели ратуши (только событие `TownHallDestroyed`), UI/HUD, wall pushing и стоимость ремонта стен.
 
 ## 2. Файлы и слои
 ```text
@@ -67,12 +67,12 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | Booster | `BoosterBuildingConfig` → `BoosterBuilding` | `_radius >= 1`; `_bonusPercent` конечное `> 0`; `_targetConfigs` непустой, без `null`, дублей и ссылки на себя | реализует `IAdjacencyBooster`, всё делегирует конфигу |
 | TownHall | `TownHallBuildingConfig` → `TownHallBuilding` | наследует валидацию бустера; футпринт сверяется с сеткой (см. §9) | `CanDemolish == false`, остальное — как у бустера |
 | Resource | `ResourceBuildingConfig` → `ResourceBuilding` | `_baseOutputPerCycle > 0` | `EffectiveOutput = BaseOutputPerCycle × AdjacencyBonusMultiplier` (без тика) |
-| Recruit | `RecruitBuildingConfig` → `RecruitBuilding` | `_unlockedUnitIds` непустой, без пустых строк и дублей; `_maxQueueSize > 0` | читает `UnlockedUnitIds`/`MaxQueueSize`; найма нет |
+| Recruit | `RecruitBuildingConfig` → `RecruitBuilding` | `_unlockedUnitIds` непустой, без пустых строк и дублей; `_maxQueueSize > 0` | читает `UnlockedUnitIds`/`MaxQueueSize`; найм делает Combat (`RecruitFlow` в `Runtime/Combat/`) — см. ниже |
 | Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
 
 - `CanBoost(target)` сравнивает **ассет** (ссылку на конфиг), а не класс: бустер с целью `FarmConfig` не действует на другой `ResourceBuildingConfig`.
 - Единицы измерения те же, что в контракте урона и Combat: `Damage` — `float` за удар, `Range`/`AoeRadius` — мировые единицы, `AttackInterval` — секунды.
-- Id юнитов в `RecruitBuildingConfig` — свободные строки: у `CombatUnitConfig` пока нет id, и `Hackathon.Buildings` не зависит от `Hackathon.Combat`.
+- Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости (`_maxQueueSize` пока только ограничивает размер отряда). В каталоге две записи: `melee` → `AllyConfig` и `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
 
 ## 4. `BuildingSystem`: как пользоваться
 `BuildingSystem` — pure C#, создаётся и тикается из `GridBootstrapper` (в будущем — `GameBootstrapper`), очищается через `Dispose()`.
@@ -135,7 +135,7 @@ Assets/_Project/Scripts/Runtime/Buildings/
   - `WallSystem.Gates` — `IReadOnlyList<IGate>`. При бреши клетка освобождается и `WallBreached` поднимается один раз. Восстановление возвращает HP и поднимает `WallRestored`; на клетке ворот без сегмента `TryRestoreOrBuildWall` создаёт ворота один раз. `Dispose` очищает список ворот.
   - `WallViewManager` выбирает для ворот `GatePrefab`. Имя view-экземпляра формируется по шаблону `{segment.Layer}_Gate_{segment.Cell.x}_{segment.Cell.y}`; при бреши view скрывается, при восстановлении показывается.
 - Сцена `Alexey.unity`: `WallsRoot` (origin, scale `1,1,1`) с `WallViewManager`; `GridBootstrapper` хранит `_innerWallConfig`, `_outerWallConfig`, `_wallViewManager`, создаёт `WallSystem` после `BuildingSystem` и диспозит в порядке `WallViewManager` → `WallSystem` до грида.
-- Границы Stage 2: нет repair cost, wall pushing/`TryMoveWall`, юнитов на стенах и `IAttacker`.
+- Границы Stage 2: нет repair cost, wall pushing/`TryMoveWall` и `IAttacker`. Юнитов на стенах держит боёвка: лучника можно поставить на клетку стены (`Runtime/Combat/CombatDeployment.IsWallCell` — `Obstacle` периметра и оба кольца `WallSystem`, кроме ворот); клетку он не занимает и стену не ломает — после пролома лучник остаётся стоять на месте и становится уязвим для мечников.
 
 ## 7. Ассеты
 | Ассет | Тип | Роль |
@@ -178,8 +178,8 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ResourceHudViewTests` | 10 |
 | `BuildPaletteHudViewTests` | 17 |
 
-- Весь набор `Hackathon.Tests.EditMode` — 521/521.
-- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); найм юнитов из `RecruitBuilding`; победа/поражение по `TownHallDestroyed`; юниты на стенах, wall pushing, repair cost; интеграция `Combat/Gate` с `IGate` (hand-off Максиму).
+- Весь набор `Hackathon.Tests.EditMode` — 521/521 (базовая линия до Stage 3 — 218). После влития ветки Максима добавлены боевые наборы; их количество фиксируется отдельным прогоном.
+- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); очередь найма — время и стоимость (сам найм делает `Hackathon.Combat`); победа/поражение по `TownHallDestroyed`; хостинг юнитов в `WallSystem` (лучников на стенах ставит Combat), wall pushing, repair cost; интеграция `Combat/Gate` с `IGate` (класс влит, контракт ещё не объявлен).
 
 ## 9. Ратуша и adjacency (Stage 3)
 - **Автоспавн.** Если `BuildingSystem` получил `townHallConfig`, он создаёт ровно одну ратушу в конструкторе: валидирует конфиг, требует `Footprint == размер Layout.TownHallRect` (источник истины — сетка) и проверяет, что все клетки всё ещё держат `CellOccupantType.TownHall`. Иначе конструктор бросает `ArgumentException` с `ParamName == "townHallConfig"` (невалидный конфиг, не тот футпринт, `null` от фабрики) или `InvalidOperationException` (грид не в стартовом состоянии). Клетки уже заняты сеткой, поэтому нет `TryOccupy`, cost, `BuildingPlaced` и adjacency-прохода.

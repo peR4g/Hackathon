@@ -27,4 +27,5 @@ MonoBehaviour:
   _demolishCost: []
   _unlockedUnitIds:
   - melee
+  - archer
   _maxQueueSize: 5

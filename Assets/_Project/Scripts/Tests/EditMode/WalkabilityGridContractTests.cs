@@ -152,16 +152,12 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void GridSystem_And_PathfindingGrid_WithCenteredOrigin_AgreeOnCellCoordinates()
+        public void GridSystem_And_PathfindingGrid_AgreeOnCells()
         {
             GridSystem gridSystem = CreateGrid(cellSize: 2f);
             IWalkabilityGrid walkability = gridSystem;
-            Vector3 centeredOrigin = new Vector3(-gridSystem.WorldWidth * 0.5f, 0f, -gridSystem.WorldHeight * 0.5f);
-            PathfindingGrid pathfindingGrid = new PathfindingGrid(
-                walkability.Width,
-                walkability.Height,
-                walkability.CellSize,
-                centeredOrigin);
+            // PathfindingGrid не хранит свою сетку: он читает ту же реализацию IWalkabilityGrid
+            PathfindingGrid pathfindingGrid = new PathfindingGrid(walkability);
 
             Vector2Int[] cells =
             {
@@ -181,6 +177,8 @@ namespace Hackathon.Tests.EditMode
                 Assert.That(pathfindingCenter.z, Is.EqualTo(expectedCenter.z).Within(0.0001f));
                 Assert.That(pathfindingGrid.WorldToCell(expectedCenter), Is.EqualTo(cell));
                 Assert.That(walkability.WorldToCell(pathfindingCenter), Is.EqualTo(cell));
+                Assert.That(pathfindingGrid.IsWalkable(cell), Is.EqualTo(walkability.IsWalkable(cell)),
+                    "The pathfinder must see the live walkability of the grid.");
             }
         }
 
