@@ -49,11 +49,34 @@ namespace Hackathon.Combat
         // Сколько волн уже выпущено.
         public int SentWaves => _sentWaves;
 
+        // Общее количество волн в настройке.
+        public int TotalWaves => _config.Waves.Count;
+
+        // Номер отображаемой волны: до первой показывается первая, после последней — последняя.
+        public int CurrentWave => TotalWaves <= 0 ? 0 : Mathf.Clamp(Mathf.Max(1, _sentWaves), 1, TotalWaves);
+
+        // Сколько врагов входит в отображаемую волну.
+        public int CurrentWaveEnemyCount => TotalWaves <= 0 ? 0 : _config.Waves[CurrentWave - 1].Count;
+
         // Все волны выпущены и отданы: больше ничего не произойдёт.
         public bool IsFinished => _config.IsFinished(_sentWaves);
 
         // Время до следующей волны в секундах: до первой — TimeToFirstWave, дальше — IntervalBetweenWaves.
-        public float SecondsToNextWave => _timer;
+        public float SecondsToNextWave => IsFinished ? 0f : Mathf.Max(0f, _timer);
+
+        // Пропуск ожидания до следующей волны.
+        public bool CanSkip => !IsFinished && _timer > 0f;
+
+        public bool SkipDelay()
+        {
+            if (!CanSkip)
+            {
+                return false;
+            }
+
+            _timer = 0f;
+            return true;
+        }
 
         // Шаг таймера. true — в этом шаге пришла волна, и её врагов нужно выпустить. Нулевой шаг разрешён:
         // при TimeToFirstWave = 0 волна приходит сразу.

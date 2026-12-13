@@ -171,17 +171,13 @@ namespace Hackathon.Combat
             return true;
         }
 
-        // Вызывается бустраппером каждый кадр.
+        // Вызывается бустраппером каждый кадр. ESC не читает: им управляет CombatBootstrapper, иначе
+        // один кадр закрывал бы и режим стройки, и поток найма.
         public void Tick()
         {
             if (!_bound)
             {
                 return;
-            }
-
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
-            {
-                _flow.CancelPlacement(); // Esc закрывает только постановку точки — открытый выбор юнита остаётся
             }
 
             if (_hintWarningUntil > 0f && Time.time >= _hintWarningUntil)

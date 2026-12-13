@@ -117,6 +117,22 @@ Assets/_Project/Scripts/Editor/RecruitPanelPrefabBuilder.cs — пересбор
 
 `EventSystem.IsPointerOverGameObject()` обновляется в `EventSystem` и может отставать на кадр. Эта особенность учтена в `CameraController`.
 
+### Боевой UI (`WaveHud.prefab`, `PauseMenu.prefab`, `EndScreen.prefab`)
+
+`Assets/_Project/UI/Prefabs/WaveHud.prefab` — верхняя полоса волн: Canvas `sortingOrder = 5`, панель по центру сверху (`anchoredPosition.y = -70`, ниже `TopResourceBar`), строки `Волна {N}/{M}`, `В волне: {состав}`, `Живых: {живые}` и `До следующей: {секунды} с` / `Волны закончились`, кнопка `Пропустить`. `WaveHudView.Bind(Func<WaveStatus>, Action)` получает снимок от `CombatBootstrapper.GetWaveStatus()` и вызывает `SkipWave()`; без конфига волн (`TotalWaves == 0`) панель скрыта.
+
+`PauseMenu.prefab` (`sortingOrder = 100`) и `EndScreen.prefab` (`sortingOrder = 110`) — полноэкранные оверлеи с затемняющим `Image`, который ловит клики; корни обоих префабов выключены и включаются только по состоянию. `PauseMenuView` пассивна: показывает себя только на `Paused`, `Продолжить` поднимает `GameState.Playing` через `GameStateRequestEvent`, `Выйти из игры` вызывает `Application.Quit` (в Editor игнорируется). `EndScreenView` показывает `Победа` на `Won` и `Поражение` на `Lost`. ESC, пауза и исход живут в `CombatBootstrapper`/`GameBootstrapper`, а не во вью.
+
+| Поле | Тип | Где |
+| :--- | :--- | :--- |
+| `_waveHud` | `WaveHudView` | `CombatBootstrapper` |
+| `_pauseMenu` | `PauseMenuView` | `CombatBootstrapper` |
+| `_gameStateChangedEvent` | `GameStateEvent` | `CombatBootstrapper`, `GridBootstrapper`, `GameBootstrapper` |
+| `_gameStateRequestEvent` | `GameStateRequestEvent` | `CombatBootstrapper`, `GameBootstrapper` |
+| `_endScreen` | `EndScreenView` | `GameBootstrapper` |
+
+Префабы пересобираются пунктом `Hackathon/UI - Rebuild Battle UI Prefabs` (`Editor/BattleUiPrefabBuilder.cs`); проводка в `Alexey2` — пунктом `Hackathon/Scenes/Alexey 2 - Wire Battle UI` (`Editor/BattleUiSceneSetup.cs`), он же создаёт `Assets/_Project/ScriptableObjects/Events/GameStateRequest.asset`. Оба пункта идемпотентны.
+
 ## 6. Передача другим сценам
 
 `MaksimScene.unity` уже проведена (2026-12-13): `GameplayHud.prefab` стоит корневым объектом, `EventSystem` с `InputSystemUIInputModule` добавлен, все пять полей `GridBootstrapper` заполнены. Там же стоит `RecruitPanel.prefab`, привязанный к `CombatBootstrapper`; `Alexey2.unity` получает оба префаба пунктом `Hackathon/Scenes/Alexey 2 - Build Combat Test Scene`. Ссылки на ассеты переносит пункт меню `Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey`, `GameplayHud` и `EventSystem` ставит `Hackathon/Scenes/Maksim Scene - Add Gameplay HUD`, панель найма — `Hackathon/Scenes/Maksim Scene - Add Recruit Panel`.
@@ -125,7 +141,8 @@ Assets/_Project/Scripts/Editor/RecruitPanelPrefabBuilder.cs — пересбор
 
 ## 7. Отложено на потом
 
-- Экраны за пределами HUD: меню, настройки и экран поражения.
+- Главное меню, настройки, рестарт и загрузка сцен.
+- Реакции Насти/Короля на победу и поражение.
 - Создание UI в рантайме.
 - Проводка в `SampleScene.unity`.
 

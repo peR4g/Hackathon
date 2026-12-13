@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 using Hackathon.Buildings;
 using Hackathon.Core;
 using Hackathon.Grid;
+using Hackathon.UI;
 using Hackathon.Walls;
 
 namespace Hackathon.Combat
@@ -67,6 +68,16 @@ namespace Hackathon.Combat
         [Tooltip("Настройка волн: сколько ждать до первой, перерыв между волнами и состав каждой волны. Пусто — точки армии врагов из сцены спавнят свои армии при старте")]
         [SerializeField] private CombatWaveConfig _waveConfig;
 
+        [Header("Состояние игры и UI")]
+        [Tooltip("Канал состояния игры: ESC ставит/снимает паузу, победа и поражение уходят в GameBootstrapper. Пусто — пауза и исход боя выключены")]
+        [SerializeField] private GameStateEvent _gameStateChangedEvent;
+        [Tooltip("Канал запросов состояния: ESC просит Paused/Playing, а применяет их GameBootstrapper")]
+        [SerializeField] private GameStateRequestEvent _gameStateRequestEvent;
+        [Tooltip("HUD волн (префаб WaveHud): номер волны, состав, живые враги, отсчёт и кнопка пропуска")]
+        [SerializeField] private WaveHudView _waveHud;
+        [Tooltip("Меню паузы (префаб PauseMenu): ESC открывает, «Продолжить» возвращает в игру")]
+        [SerializeField] private PauseMenuView _pauseMenu;
+
         [Header("Точки армии")]
         [Tooltip("Точки армии врагов (красные рамки в Scene): работают, только когда конфиг волн пуст")]
         [SerializeField] private ArmyPoint[] _enemySpawnPoints = Array.Empty<ArmyPoint>();
@@ -115,6 +126,9 @@ namespace Hackathon.Combat
         private bool _rightPressActive;
         private readonly Dictionary<Vector2Int, GameObject> _armyPointPlates = new Dictionary<Vector2Int, GameObject>(); // клетка → табличка нанятой точки армии
         private bool _tornDown; // TearDown уже выполнен: при выходе из Play он приходит и в OnApplicationQuit, и в OnDestroy
+        private GameState _gameState = GameState.Playing;
+        private bool _townHallDestroyed;
+        private bool _outcomeRaised;
 
         // Start, а не Awake: сетку создаёт GridBootstrapper в своём Awake, а Start гарантированно
         // выполняется после всех Awake сцены — порядок задан без ScriptExecutionOrder.
@@ -223,6 +237,21 @@ namespace Hackathon.Combat
             CreateStationPlaceholders();
             CreateGateViews();
             CreateTownHallLabel();
+
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised += OnGameStateChanged;
+            }
+
+            if (_waveHud != null)
+            {
+                _waveHud.Bind(GetWaveStatus, SkipWave);
+            }
+
+            if (_pauseMenu != null)
+            {
+                _pauseMenu.Bind(_gameStateChangedEvent, _gameStateRequestEvent);
+            }
 
             if (_waves != null)
             {
@@ -1114,6 +1143,13 @@ namespace Hackathon.Combat
                 return;
             }
 
+            HandleEscape();
+
+            if (_gameState != GameState.Playing)
+            {
+                return;
+            }
+
             _system.Tick(Time.deltaTime);
             _towerDefense?.Tick(Time.deltaTime);
             TickWaves(Time.deltaTime);
@@ -1143,6 +1179,61 @@ namespace Hackathon.Combat
 
             _recruitPanel.Tick();
             HandleRecruitInput();
+            _waveHud?.Tick();
+            EvaluateOutcome();
+        }
+
+        // ESC в одном месте: сначала снимает режим стройки/сноса, затем закрывает поток найма и только потом
+        // ставит или снимает паузу. Won/Lost ESC игнорируют — иначе GameStateController получил бы
+        // недопустимый переход Won/Lost -> Paused. Режим стройки снимает сам BuildingPlacementView в этом же
+        // кадре, поэтому здесь ESC не потребляется.
+        private void HandleEscape()
+        {
+            if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                return;
+            }
+
+            if (_gameState != GameState.Playing && _gameState != GameState.Paused)
+            {
+                return;
+            }
+
+            if (_gameState == GameState.Playing)
+            {
+                BuildingPlacementView placement = _gridBootstrapper.Placement;
+                if (placement != null && placement.IsModeActive)
+                {
+                    return;
+                }
+
+                if (_recruitFlow != null)
+                {
+                    if (_recruitFlow.CurrentPhase == RecruitFlow.Phase.Placing)
+                    {
+                        _recruitFlow.CancelPlacement(); // панель остаётся на выборе отряда
+                        return;
+                    }
+
+                    if (_recruitFlow.CurrentPhase == RecruitFlow.Phase.Choosing)
+                    {
+                        _recruitFlow.Cancel(); // открытый выбор закрывается
+                        return;
+                    }
+                }
+            }
+
+            RequestState(_gameState == GameState.Playing ? GameState.Paused : GameState.Playing);
+        }
+
+        private void RequestState(GameState state)
+        {
+            _gameStateRequestEvent?.Raise(state);
+        }
+
+        private void OnGameStateChanged(GameState state)
+        {
+            _gameState = state;
         }
 
         // Волны врагов: таймер спавнера, затем выпуск всей подготовленной волны за кадр (враги на разных
@@ -1184,19 +1275,90 @@ namespace Hackathon.Combat
             enemy.StartMarch();
         }
 
+        // Снимок волн для HUD. Без конфига волн возвращается default: HUD скрыт, сцена-песочница не «побеждает».
+        public WaveStatus GetWaveStatus()
+        {
+            if (_waves == null)
+            {
+                return default;
+            }
+
+            return new WaveStatus(
+                _waves.CurrentWave,
+                _waves.TotalWaves,
+                _waves.CurrentWaveEnemyCount,
+                CountEnemies(),
+                _waves.SecondsToNextWave,
+                _waves.CanSkip,
+                _waves.IsFinished);
+        }
+
+        // Пропуск перерыва: следующая волна придёт на ближайшем тике. Во время паузы и после последней волны
+        // кнопка не работает.
+        public void SkipWave()
+        {
+            if (_gameState != GameState.Playing || _waves == null)
+            {
+                return;
+            }
+
+            _waves.SkipDelay();
+        }
+
         private int CountEnemies()
         {
             int count = 0;
             IReadOnlyList<CombatUnit> units = _system.Units;
             for (int i = 0; i < units.Count; i++)
             {
-                if (units[i].Team == UnitTeam.Enemy)
+                if (units[i].Team == UnitTeam.Enemy && !units[i].IsDead)
                 {
                     count++;
                 }
             }
 
             return count;
+        }
+
+        // Живые союзники: мёртвые остаются в Units до следующего RemoveDead, поэтому IsDead обязателен.
+        private int CountAllies()
+        {
+            int count = 0;
+            IReadOnlyList<CombatUnit> units = _system.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (units[i].Team == UnitTeam.Ally && !units[i].IsDead)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        // Исход проверяется после всех тиков кадра: убитые башней уже помечены IsDead и не считаются живыми.
+        // Запрос уходит один раз — повторные Won/Lost не нужны.
+        private void EvaluateOutcome()
+        {
+            if (_outcomeRaised)
+            {
+                return;
+            }
+
+            BattleOutcome outcome = BattleOutcomeEvaluator.Evaluate(
+                _waves != null,
+                _waves != null && _waves.IsFinished,
+                CountEnemies(),
+                CountAllies(),
+                _townHallDestroyed);
+
+            if (outcome == BattleOutcome.None)
+            {
+                return;
+            }
+
+            _outcomeRaised = true;
+            RequestState(outcome == BattleOutcome.Victory ? GameState.Won : GameState.Lost);
         }
 
         // Клетка края свободна для спавна: на карте, проходима и еще никем не занята (стеной, постройкой
@@ -1304,9 +1466,11 @@ namespace Hackathon.Combat
             }
         }
 
-        // Ратуша разрушена — главная цель врагов достигнута. Враги после этого точку не атакуют (AttackPointActionSO).
+        // Ратуша разрушена — главная цель врагов достигнута. Враги после этого точку не атакуют
+        // (AttackPointActionSO). Исход поднимает EvaluateOutcome в этом же кадре; здесь только флаг.
         private void HandlePointDestroyed()
         {
+            _townHallDestroyed = true;
             GameLog.Info(LogCategory.Gameplay, "Town hall is destroyed: the enemies reached their goal.");
         }
 
@@ -1348,6 +1512,23 @@ namespace Hackathon.Combat
             }
 
             _tornDown = true;
+
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised -= OnGameStateChanged;
+            }
+
+            if (_waveHud != null)
+            {
+                _waveHud.Dispose();
+                _waveHud = null;
+            }
+
+            if (_pauseMenu != null)
+            {
+                _pauseMenu.Dispose();
+                _pauseMenu = null;
+            }
 
             if (_unitDiedEvent != null)
             {

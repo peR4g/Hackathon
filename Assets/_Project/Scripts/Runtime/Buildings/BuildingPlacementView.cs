@@ -36,6 +36,9 @@ namespace Hackathon.Buildings
 
         public bool IsDemolishMode => _isDemolishMode;
 
+        // Режим стройки или сноса выбран: ESC сначала снимает его, а не открывает паузу.
+        public bool IsModeActive => _selectedIndex >= 0 || _isDemolishMode;
+
         public void Initialize(
             GridSystem grid,
             GridSelectionService selection,

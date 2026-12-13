@@ -37,6 +37,7 @@ namespace Hackathon.Grid
         [SerializeField] private WallConfig _innerWallConfig;
         [SerializeField] private WallConfig _outerWallConfig;
         [SerializeField] private WallViewManager _wallViewManager;
+        [SerializeField] private GameStateEvent _gameStateChangedEvent;
 
         private GridSystem _grid;
         private GridSelectionService _selection;
@@ -44,6 +45,7 @@ namespace Hackathon.Grid
         private BuildingSystem _buildingSystem;
         private PopulationSystem _populationSystem;
         private WallSystem _wallSystem;
+        private GameState _gameState = GameState.Playing;
 
         /// <summary>Read-only access to the wall system for other scene-local bootstrappers; null until Awake succeeds.</summary>
         public WallSystem Walls => _wallSystem;
@@ -312,6 +314,12 @@ namespace Hackathon.Grid
             _wallViewManager.Initialize(_grid, _wallSystem);
             _resourceHudView.Initialize(_economySystem, _populationSystem);
             _buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView);
+
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised += OnGameStateChanged;
+            }
+
             GameLog.Info(
                 LogCategory.Grid,
                 $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s), {_wallSystem.Gates.Count} gate(s).");
@@ -319,6 +327,11 @@ namespace Hackathon.Grid
 
         private void Update()
         {
+            if (_gameState != GameState.Playing)
+            {
+                return;
+            }
+
             if (_cameraController != null)
             {
                 _cameraController.Tick();
@@ -347,6 +360,11 @@ namespace Hackathon.Grid
 
         private void OnDestroy()
         {
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised -= OnGameStateChanged;
+            }
+
             if (_buildPaletteHudView != null)
             {
                 _buildPaletteHudView.Dispose();
@@ -417,6 +435,11 @@ namespace Hackathon.Grid
                 _grid.Dispose();
                 _grid = null;
             }
+        }
+
+        private void OnGameStateChanged(GameState state)
+        {
+            _gameState = state;
         }
 
         private bool TryValidateBuildingPalette(out string error)

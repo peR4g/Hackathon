@@ -182,6 +182,273 @@ namespace Hackathon.Tests.EditMode
             Assert.That(spawner.SecondsToNextWave, Is.EqualTo(1f));
         }
 
+        [Test]
+        public void TotalWaves_EqualsTheConfiguredWaveCount()
+        {
+            CombatWaveConfig config = MakeThreeWaveConfig();
+            CombatWaveSpawner spawner = MakeSpawner(config);
+
+            Assert.That(
+                spawner.TotalWaves,
+                Is.EqualTo(config.Waves.Count),
+                "TotalWaves must report the number of waves authored in the config.");
+        }
+
+        [Test]
+        public void CurrentWave_BeforeTheFirstWave_IsOne()
+        {
+            CombatWaveSpawner spawner = MakeSpawner(MakeThreeWaveConfig());
+
+            Assert.That(
+                spawner.CurrentWave,
+                Is.EqualTo(1),
+                "The HUD must display wave 1 before the first wave has been sent.");
+        }
+
+        [Test]
+        public void CurrentWave_AfterTheFirstAndSecondWavesAreFlushed_TracksTheDisplayedWave()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeThreeWaveConfig(), sides);
+
+            Assert.That(spawner.Tick(0f), Is.True, "The first wave must become due at its zero initial delay.");
+            FlushWave(spawner, sides);
+            Assert.That(
+                spawner.CurrentWave,
+                Is.EqualTo(1),
+                "After wave 1 is flushed, the displayed wave remains wave 1 until wave 2 arrives.");
+
+            Assert.That(spawner.Tick(5f), Is.True, "The inter-wave delay must make wave 2 due.");
+            FlushWave(spawner, sides);
+            Assert.That(
+                spawner.CurrentWave,
+                Is.EqualTo(2),
+                "After wave 2 is flushed, the displayed wave must be wave 2.");
+        }
+
+        [Test]
+        public void CurrentWave_AfterTheLastWaveIsFlushed_IsClampedToTotalWaves()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeThreeWaveConfig(), sides);
+
+            Assert.That(spawner.Tick(0f), Is.True, "The first wave must become due at its zero initial delay.");
+            FlushWave(spawner, sides);
+            Assert.That(spawner.Tick(5f), Is.True, "The second wave must become due after its interval.");
+            FlushWave(spawner, sides);
+            Assert.That(spawner.Tick(5f), Is.True, "The last wave must become due after its interval.");
+            FlushWave(spawner, sides);
+
+            Assert.That(
+                spawner.CurrentWave,
+                Is.EqualTo(spawner.TotalWaves),
+                "After the last wave, CurrentWave must stay on the last wave rather than advance to TotalWaves + 1.");
+            Assert.That(
+                spawner.CurrentWave,
+                Is.LessThanOrEqualTo(spawner.TotalWaves),
+                "CurrentWave must be clamped and never exceed TotalWaves after completion.");
+        }
+
+        [Test]
+        public void CurrentWaveEnemyCount_EqualsTheCompositionOfTheDisplayedWave()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeThreeWaveConfig(), sides);
+
+            Assert.That(
+                spawner.CurrentWaveEnemyCount,
+                Is.EqualTo(2),
+                "Before the first wave, the displayed composition must be wave 1's total of 2 enemies.");
+
+            Assert.That(spawner.Tick(0f), Is.True, "The first wave must become due at its zero initial delay.");
+            List<Vector2Int> firstWave = FlushWave(spawner, sides);
+            Assert.That(
+                firstWave,
+                Has.Count.EqualTo(2),
+                "Flushing wave 1 must release its exact two-enemy composition.");
+            Assert.That(
+                spawner.CurrentWaveEnemyCount,
+                Is.EqualTo(2),
+                "Between waves, the displayed composition remains wave 1's total, not its survivor count.");
+
+            Assert.That(spawner.Tick(5f), Is.True, "The inter-wave delay must make wave 2 due.");
+            List<Vector2Int> secondWave = FlushWave(spawner, sides);
+            Assert.That(
+                secondWave,
+                Has.Count.EqualTo(5),
+                "Flushing wave 2 must release its exact five-enemy composition.");
+            Assert.That(
+                spawner.CurrentWaveEnemyCount,
+                Is.EqualTo(5),
+                "After wave 2 arrives, the displayed composition must be wave 2's total.");
+
+            Assert.That(spawner.Tick(5f), Is.True, "The final inter-wave delay must make wave 3 due.");
+            List<Vector2Int> lastWave = FlushWave(spawner, sides);
+            Assert.That(
+                lastWave,
+                Has.Count.EqualTo(1),
+                "Flushing wave 3 must release its exact one-enemy composition.");
+            Assert.That(
+                spawner.CurrentWaveEnemyCount,
+                Is.EqualTo(1),
+                "After the last wave, the displayed composition must remain wave 3's total.");
+        }
+
+        [Test]
+        public void SecondsToNextWave_WhenTheDueTimerIsNegative_IsClampedToZero()
+        {
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(2f, 5f, Wave(1, _melee)));
+
+            Assert.That(spawner.Tick(3f), Is.True, "Ticking past the first-wave delay must make the wave due.");
+            Assert.That(
+                spawner.SecondsToNextWave,
+                Is.EqualTo(0f),
+                "The public countdown must never expose a negative timer while a wave is due.");
+        }
+
+        [Test]
+        public void SecondsToNextWave_WhenTheLastWaveIsFlushed_IsZero()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(0f, 5f, Wave(1, _melee)), sides);
+
+            Assert.That(spawner.Tick(0f), Is.True, "The only wave must become due at its zero initial delay.");
+            FlushWave(spawner, sides);
+
+            Assert.That(
+                spawner.SecondsToNextWave,
+                Is.EqualTo(0f),
+                "A finished spawner must expose zero seconds instead of retaining the inter-wave interval.");
+        }
+
+        [Test]
+        public void CanSkip_BeforeTheFirstWave_IsTrueWhileTheInitialTimerIsPositive()
+        {
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(5f, 5f, Wave(1, _melee)));
+
+            Assert.That(
+                spawner.CanSkip,
+                Is.True,
+                "A pending first wave with a positive timer can be started early.");
+        }
+
+        [Test]
+        public void CanSkip_BetweenWaves_IsTrueWhileTheInterWaveTimerIsPositive()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(0f, 5f, Wave(1, _melee), Wave(1, _melee)), sides);
+
+            Assert.That(spawner.Tick(0f), Is.True, "The first wave must become due at its zero initial delay.");
+            FlushWave(spawner, sides);
+
+            Assert.That(
+                spawner.CanSkip,
+                Is.True,
+                "Between waves, a positive inter-wave timer keeps skipping available.");
+        }
+
+        [Test]
+        public void CanSkip_WhenTheTimerReachesExactlyZero_IsFalse()
+        {
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(5f, 5f, Wave(1, _melee)));
+
+            Assert.That(spawner.Tick(5f), Is.True, "The first wave must become due when its timer reaches zero.");
+            Assert.That(
+                spawner.CanSkip,
+                Is.False,
+                "Skipping must be disabled once the wave is already due at exactly zero seconds.");
+        }
+
+        [Test]
+        public void CanSkip_AfterTheLastWaveIsFlushed_IsFalse()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(0f, 5f, Wave(1, _melee)), sides);
+
+            Assert.That(spawner.Tick(0f), Is.True, "The only wave must become due at its zero initial delay.");
+            FlushWave(spawner, sides);
+
+            Assert.That(
+                spawner.CanSkip,
+                Is.False,
+                "No skip is available after the final configured wave has been sent.");
+        }
+
+        [Test]
+        public void CanSkip_WhenADueWaveIsBlocked_IsFalse()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(
+                MakeConfig(2f, 5f, Wave(1, _melee)),
+                sides,
+                _ => false);
+
+            Assert.That(spawner.Tick(3f), Is.True, "Ticking past the delay must make the blocked wave due without arming it.");
+            Assert.That(
+                spawner.CanSkip,
+                Is.False,
+                "Skipping must remain disabled while a due wave is blocked by unavailable edge cells.");
+        }
+
+        [Test]
+        public void SkipDelay_BeforeTheFirstWave_ArmsTheSameCompositionOnTheNextZeroTick()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(10f, 5f, Wave(2, _melee)), sides);
+
+            Assert.That(spawner.SkipDelay(), Is.True, "A positive initial timer must be skippable.");
+            Assert.That(
+                spawner.SecondsToNextWave,
+                Is.EqualTo(0f),
+                "Skipping the initial delay must set the public countdown to zero.");
+            Assert.That(
+                spawner.Tick(0f),
+                Is.True,
+                "The next zero-duration tick must report the skipped first wave as due.");
+
+            List<Vector2Int> taken = FlushWave(spawner, sides);
+            Assert.That(
+                taken,
+                Has.Count.EqualTo(2),
+                "Skipping must preserve and flush the first wave's exact two-enemy composition.");
+            Assert.That(
+                spawner.SentWaves,
+                Is.EqualTo(1),
+                "Flushing the skipped first wave must advance SentWaves exactly once.");
+        }
+
+        [Test]
+        public void SkipDelay_WhenFinished_ReturnsFalseAndLeavesThePublicTimerUnchanged()
+        {
+            List<Vector2Int>[] sides = Sides(10, 10, 1);
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(0f, 5f, Wave(1, _melee)), sides);
+
+            Assert.That(spawner.Tick(0f), Is.True, "The only wave must become due at its zero initial delay.");
+            FlushWave(spawner, sides);
+            float secondsBeforeSkip = spawner.SecondsToNextWave;
+
+            Assert.That(spawner.SkipDelay(), Is.False, "A finished spawner must reject a skip request.");
+            Assert.That(
+                spawner.SecondsToNextWave,
+                Is.EqualTo(secondsBeforeSkip),
+                "Rejecting a skip after completion must leave the exposed countdown unchanged.");
+        }
+
+        [Test]
+        public void SkipDelay_WhenTheWaveIsAlreadyDue_ReturnsFalseAndLeavesThePublicTimerUnchanged()
+        {
+            CombatWaveSpawner spawner = MakeSpawner(MakeConfig(5f, 5f, Wave(1, _melee)));
+
+            Assert.That(spawner.Tick(5f), Is.True, "Ticking to the delay boundary must make the wave due.");
+            float secondsBeforeSkip = spawner.SecondsToNextWave;
+
+            Assert.That(spawner.SkipDelay(), Is.False, "A wave that is already due must reject a skip request.");
+            Assert.That(
+                spawner.SecondsToNextWave,
+                Is.EqualTo(secondsBeforeSkip),
+                "Rejecting a skip for a due wave must leave the exposed countdown unchanged.");
+        }
+
         // ---------- Раскладка по краям ----------
 
         [Test]
@@ -409,6 +676,16 @@ namespace Hackathon.Tests.EditMode
 
             public int[] Counts { get; }
             public CombatUnitConfig[] Configs { get; }
+        }
+
+        private CombatWaveConfig MakeThreeWaveConfig()
+        {
+            return MakeConfig(
+                0f,
+                5f,
+                Wave(2, _melee),
+                Wave(5, _archer),
+                Wave(1, _melee));
         }
 
         private static CombatWaveSpawner MakeSpawner(
