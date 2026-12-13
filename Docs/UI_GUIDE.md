@@ -102,9 +102,9 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка HU
 
 ## 6. Передача другим сценам
 
-`MaksimScene.unity` и `Ivan.unity` обе содержат `GridBootstrapper`. В каждой сцене добавьте `EventSystem` с `InputSystemUIInputModule` и пустым `actionsAsset`, а `GameplayHud.prefab` разместите корневым объектом сцены.
+`MaksimScene.unity` уже проведена (2026-12-13): `GameplayHud.prefab` стоит корневым объектом, `EventSystem` с `InputSystemUIInputModule` добавлен, все пять полей `GridBootstrapper` заполнены. Ссылки на ассеты переносит пункт меню `Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey`, `GameplayHud` и `EventSystem` ставит `Hackathon/Scenes/Maksim Scene - Add Gameplay HUD`.
 
-Подключите пять полей `GridBootstrapper`: `_cameraConfig` → `DefaultCameraConfig`, `_economyConfig` → `DefaultEconomyConfig`, `_economyChangedEvent` → `EconomyChanged`, `_resourceHudView` и `_buildPaletteHudView`. Если поля не подключены, `GridBootstrapper` останавливает инициализацию на fail-fast-валидации в `Awake`. Постройки теперь списывают ресурсы из конфигов.
+`Ivan.unity` ещё не проведена: добавьте `EventSystem` с `InputSystemUIInputModule` и пустым `actionsAsset`, разместите `GameplayHud.prefab` корневым объектом сцены и подключите пять полей `GridBootstrapper`: `_cameraConfig` → `DefaultCameraConfig`, `_economyConfig` → `DefaultEconomyConfig`, `_economyChangedEvent` → `EconomyChanged`, `_resourceHudView` и `_buildPaletteHudView`. Если поля не подключены, `GridBootstrapper` останавливает инициализацию на fail-fast-валидации в `Awake`. Постройки списывают ресурсы из конфигов.
 
 ## 7. Отложено на потом
 
