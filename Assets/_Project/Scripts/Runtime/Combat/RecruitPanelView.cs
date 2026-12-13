@@ -17,7 +17,7 @@ namespace Hackathon.Combat
         // сколько секунд панель объясняет, почему клетка не подошла
         private const float RejectionSeconds = 2.5f;
 
-        private const string ChoosingHint = "Выберите юнита и число юнитов в отряде.";
+        private const string ChoosingHint = "Выберите юнита: отряд выйдет полного состава.";
         private const string PlacingHint = "Кликните по свободной клетке внутри базы.\nEsc или правый клик — отмена.";
         private const string WallPlacingHint = "Лучники встают только на стену: кликните по свободной клетке стены (не по воротам).\nEsc или правый клик — отмена.";
         private const string RejectionHint = "Здесь точке армии стоять нельзя: клетка занята или не для юнитов.\nВыберите другую клетку.";
@@ -51,8 +51,6 @@ namespace Hackathon.Combat
         [SerializeField] private GameObject _choosing;
         [SerializeField] private OptionSlot[] _optionSlots;
         [SerializeField] private TMP_Text _count;
-        [SerializeField] private Button _decrease;
-        [SerializeField] private Button _increase;
         [SerializeField] private Button _confirm;
         [SerializeField] private Button _cancel;
         [SerializeField] private TMP_Text _hint;
@@ -62,8 +60,6 @@ namespace Hackathon.Combat
 
         private RecruitFlow _flow;
         private UnityAction[] _optionActions;
-        private UnityAction _decreaseAction;
-        private UnityAction _increaseAction;
         private UnityAction _confirmAction;
         private UnityAction _cancelAction;
         private float _hintWarningUntil; // до какого Time.time держать причину отказа
@@ -111,12 +107,8 @@ namespace Hackathon.Combat
                 _optionSlots[i].Button.onClick.AddListener(_optionActions[i]);
             }
 
-            _decreaseAction = delegate { _flow.ChangeCount(-1); };
-            _increaseAction = delegate { _flow.ChangeCount(1); };
             _confirmAction = delegate { _flow.TryConfirm(); };
             _cancelAction = delegate { _flow.Cancel(); };
-            _decrease.onClick.AddListener(_decreaseAction);
-            _increase.onClick.AddListener(_increaseAction);
             _confirm.onClick.AddListener(_confirmAction);
             _cancel.onClick.AddListener(_cancelAction);
 
@@ -130,7 +122,7 @@ namespace Hackathon.Combat
         private bool ValidateWiring()
         {
             if (_panel == null || _title == null || _choosing == null || _count == null
-                || _decrease == null || _increase == null || _confirm == null || _cancel == null
+                || _confirm == null || _cancel == null
                 || _hint == null || _optionSlots == null || _optionSlots.Length == 0)
             {
                 GameLog.Error(LogCategory.Gameplay,
@@ -200,15 +192,11 @@ namespace Hackathon.Combat
                 }
             }
 
-            RemoveClickListener(_decrease, _decreaseAction);
-            RemoveClickListener(_increase, _increaseAction);
             RemoveClickListener(_confirm, _confirmAction);
             RemoveClickListener(_cancel, _cancelAction);
 
             _flow = null;
             _optionActions = null;
-            _decreaseAction = null;
-            _increaseAction = null;
             _confirmAction = null;
             _cancelAction = null;
             _hintWarningUntil = 0f;
@@ -273,7 +261,7 @@ namespace Hackathon.Combat
                 _optionSlots[i].Background.color = i == _flow.SelectedIndex ? _selectedColor : _normalColor;
             }
 
-            _count.text = "Юнитов в отряде: " + _flow.Count + "  (до " + _flow.MaxCount + ")";
+            _count.text = "В отряде: " + _flow.Count;
             _hint.color = Color.white;
             _hint.text = choosing ? ChoosingHint : (IsWallOnly(_flow.Selected) ? WallPlacingHint : PlacingHint);
 

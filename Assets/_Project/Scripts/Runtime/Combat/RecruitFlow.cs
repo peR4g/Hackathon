@@ -20,12 +20,22 @@ namespace Hackathon.Combat
         private readonly Func<UnitCatalog.Unit, Vector2Int, bool> _canPlace;
         private readonly List<UnitCatalog.Unit> _options = new List<UnitCatalog.Unit>();
 
+        // размер отряда по типу юнита: воины идут полной пятёркой, лучники — четвёркой
+        public const int WarriorSquadSize = ArmyFormation.MaxUnits;
+        public const int ArcherSquadSize = 4;
+
         // canPlace — можно ли поставить точку армии этого юнита в клетку: правило зависит от типа юнита
         // (лучник — только на стену).
         public RecruitFlow(UnitCatalog catalog, Func<UnitCatalog.Unit, Vector2Int, bool> canPlace)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _canPlace = canPlace ?? throw new ArgumentNullException(nameof(canPlace));
+        }
+
+        // Сколько юнитов в отряде: мечники и прочие идут по пятеро, лучники — по четыре.
+        public static int SquadSizeFor(UnitCatalog.Unit unit)
+        {
+            return unit.Config != null && unit.Config.IsRanged ? ArcherSquadSize : WarriorSquadSize;
         }
 
         public Phase CurrentPhase { get; private set; }
@@ -40,10 +50,9 @@ namespace Hackathon.Combat
 
         public UnitCatalog.Unit? Selected => SelectedIndex >= 0 ? _options[SelectedIndex] : (UnitCatalog.Unit?)null;
 
-        public int Count { get; private set; } = 1;
-
-        // Предел отряда: сколько юнитов помещается в точку армии, но не больше, чем открыла казарма.
-        public int MaxCount { get; private set; } = 1;
+        // Отряд всегда полного состава за раз, число не выбирается: воинов 5, лучников 4.
+        // Оба значения укладываются в клетку (ArmyFormation.MaxUnits).
+        public int Count { get; private set; }
 
         public event Action Changed;
 
@@ -54,7 +63,7 @@ namespace Hackathon.Combat
 
         // Открывает найм. skippedIds — через запятую id казармы, которых нет в каталоге (пусто, если все нашлись).
         // false — казарма не открывает ни одного юнита из каталога; найм остаётся закрытым.
-        public bool TryOpen(string sourceName, IReadOnlyList<string> unlockedUnitIds, int maxBatchSize, out string skippedIds)
+        public bool TryOpen(string sourceName, IReadOnlyList<string> unlockedUnitIds, out string skippedIds)
         {
             if (string.IsNullOrWhiteSpace(sourceName))
             {
@@ -64,11 +73,6 @@ namespace Hackathon.Combat
             if (unlockedUnitIds == null)
             {
                 throw new ArgumentNullException(nameof(unlockedUnitIds));
-            }
-
-            if (maxBatchSize < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(maxBatchSize));
             }
 
             _options.Clear();
@@ -94,12 +98,18 @@ namespace Hackathon.Combat
             }
 
             SourceName = sourceName;
-            MaxCount = Mathf.Min(maxBatchSize, ArmyFormation.MaxUnits);
             SelectedIndex = 0;
-            Count = 1;
+            Count = 1; // отряд полного состава — выставится по выбору юнита
             CurrentPhase = Phase.Choosing;
+            ApplySquadSize();
             Changed?.Invoke();
             return true;
+        }
+
+        // Отряд полного состава для выбранного юнита: воинов 5, лучников 4.
+        private void ApplySquadSize()
+        {
+            Count = Selected.HasValue ? SquadSizeFor(Selected.Value) : 1;
         }
 
         public bool TrySelect(int optionIndex)
@@ -115,21 +125,9 @@ namespace Hackathon.Combat
             }
 
             SelectedIndex = optionIndex;
+            ApplySquadSize(); // сменился тип — сменился и размер отряда
             Changed?.Invoke();
             return true;
-        }
-
-        // Число юнитов отряда; за пределы 1..MaxCount не выходит.
-        public void ChangeCount(int delta)
-        {
-            int next = Mathf.Clamp(Count + delta, 1, MaxCount);
-            if (next == Count)
-            {
-                return;
-            }
-
-            Count = next;
-            Changed?.Invoke();
         }
 
         // Отряд выбран — дальше казарма ждёт клетку точки армии.
@@ -200,7 +198,6 @@ namespace Hackathon.Combat
             _options.Clear();
             SelectedIndex = -1;
             Count = 1;
-            MaxCount = 1;
         }
     }
 }

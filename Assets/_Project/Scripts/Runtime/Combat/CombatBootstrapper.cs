@@ -798,7 +798,7 @@ namespace Hackathon.Combat
             Vector2Int cell = barracks.OriginCell;
             Vector3 center = _grid.CellToWorldCenter(cell);
             string source = "Казарма (" + center.x.ToString("0") + ", " + center.z.ToString("0") + ")";
-            if (!_recruitFlow.TryOpen(source, barracks.UnlockedUnitIds, barracks.MaxQueueSize, out string skippedIds))
+            if (!_recruitFlow.TryOpen(source, barracks.UnlockedUnitIds, out string skippedIds))
             {
                 GameLog.Error(LogCategory.Gameplay,
                     $"Barracks at {cell} unlocks no unit from '{_unitCatalog.name}': '{string.Join("', '", ToArray(barracks.UnlockedUnitIds))}'.");
