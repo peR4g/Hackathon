@@ -53,10 +53,16 @@ namespace Hackathon.Combat
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
         [SerializeField] private GridBootstrapper _gridBootstrapper;
 
-        [Header("Расстановка на сцене")]
+        [Header("Стены сцены")]
         [Tooltip("Маркеры запретных зон: позиция = центр, масштаб = размер. Клетки сетки под маркером становятся препятствиями — юниты их обходят")]
         [SerializeField] private Transform[] _forbiddenZones = Array.Empty<Transform>();
-        [Tooltip("Точки армии врагов (красные рамки в Scene): в каждой свой тип юнитов и своё число юнитов. Армия появляется в одной клетке сетки")]
+
+        [Header("Волны врагов")]
+        [Tooltip("Настройка волн: сколько ждать до первой, перерыв между волнами и состав каждой волны. Пусто — точки армии врагов из сцены спавнят свои армии при старте")]
+        [SerializeField] private CombatWaveConfig _waveConfig;
+
+        [Header("Точки армии")]
+        [Tooltip("Точки армии врагов (красные рамки в Scene): работают, только когда конфиг волн пуст")]
         [SerializeField] private ArmyPoint[] _enemySpawnPoints = Array.Empty<ArmyPoint>();
         [Tooltip("Точки армии союзников (зелёные рамки в Scene) — армия появляется в одной клетке сетки")]
         [SerializeField] private ArmyPoint[] _allySpawnPoints = Array.Empty<ArmyPoint>();
@@ -85,6 +91,10 @@ namespace Hackathon.Combat
         private readonly List<Transform> _gateMarkersOfGates = new List<Transform>(); // маркёр i — ворота из _gates[i]
         private readonly List<StructureView> _gateViews = new List<StructureView>();
         private readonly List<ProjectileView> _projectiles = new List<ProjectileView>(); // летящие снаряды лучников
+
+        // волны врагов: спавнер (чистая логика) и четыре стороны края карты, по которым он раскладывает врагов
+        private CombatWaveSpawner _waves;
+        private readonly List<Vector2Int>[] _edgeSides = new List<Vector2Int>[4];
 
         // найм из казарм
         private RecruitFlow _recruitFlow;
@@ -169,6 +179,18 @@ namespace Hackathon.Combat
             _system.Shot += HandleShot;
             _unitDiedEvent.Raised += HandleUnitDied;
 
+            if (_waveConfig != null)
+            {
+                _waves = new CombatWaveSpawner(_waveConfig, CanSpawnEnemyAt);
+                for (int i = 0; i < _edgeSides.Length; i++)
+                {
+                    _edgeSides[i] = new List<Vector2Int>();
+                }
+
+                CombatWaveSpawner.BuildPerimeterSides(
+                    _grid.Width, _grid.Height, _grid.Layout.EnemySpawnBorderWidth, _edgeSides);
+            }
+
             int enemyCount = SpawnEnemies();
             int allyCount = SpawnAllies();
             CreateRecruitFlow();
@@ -176,8 +198,18 @@ namespace Hackathon.Combat
             CreateGateViews();
             CreateTownHallLabel();
 
-            GameLog.Info(LogCategory.Gameplay,
-                $"Combat demo started on a {_grid.Width}x{_grid.Height} grid: {enemyCount} enemies in {_enemySpawnPoints.Length} army point(s), {allyCount} allies in {_allySpawnPoints.Length}, {_gates.Count} gate(s).");
+            if (_waves != null)
+            {
+                GameLog.Info(LogCategory.Gameplay,
+                    $"Combat started on a {_grid.Width}x{_grid.Height} grid: {_waveConfig.Waves.Count} wave(s) of enemies from the map edges, "
+                    + $"first in {_waveConfig.TimeToFirstWave}s, then every {_waveConfig.IntervalBetweenWaves}s; "
+                    + $"{allyCount} allies in {_allySpawnPoints.Length} army point(s), {_gates.Count} gate(s).");
+            }
+            else
+            {
+                GameLog.Info(LogCategory.Gameplay,
+                    $"Combat started on a {_grid.Width}x{_grid.Height} grid: {enemyCount} enemies in {_enemySpawnPoints.Length} army point(s), {allyCount} allies in {_allySpawnPoints.Length}, {_gates.Count} gate(s).");
+            }
         }
 
         private bool ValidateRefs()
@@ -199,9 +231,20 @@ namespace Hackathon.Combat
                 valid = false;
             }
 
-            if (_enemySpawnPoints.Length == 0 || _allySpawnPoints.Length == 0)
+            if (_waveConfig != null && !_waveConfig.TryValidate(out string waveError))
             {
-                GameLog.Warn(LogCategory.Gameplay, "CombatBootstrapper has no army points: nothing will spawn.");
+                GameLog.Error(LogCategory.Gameplay, $"CombatBootstrapper: invalid wave config '{_waveConfig.name}': {waveError}");
+                valid = false;
+            }
+
+            if (_waveConfig == null && _enemySpawnPoints.Length == 0)
+            {
+                GameLog.Warn(LogCategory.Gameplay, "CombatBootstrapper has neither a wave config nor enemy army points: no enemies will spawn.");
+            }
+
+            if (_allySpawnPoints.Length == 0)
+            {
+                GameLog.Warn(LogCategory.Gameplay, "CombatBootstrapper has no ally army points: no allies will spawn.");
             }
 
             return valid;
@@ -337,15 +380,22 @@ namespace Hackathon.Combat
 
         // Точки армии должны иметь верный конфиг и существующий Unity-тег и стоять на проходимых клетках
         // (не внутри запретной зоны, стены или ратуши); станции — на клетках, где сетка разрешает
-        // ставить юнитов, и все на разных.
+        // ставить юнитов, и все на разных. Без конфига волн проверяются и точки врагов: с волнами они
+        // могут оставаться в сцене, но не спавнят.
         private bool ArePointsOnGrid()
         {
             // без сокращения: в лог попадают все проблемные точки сразу
-            return AreArmyPointsValid(_enemySpawnPoints, "Enemy army point")
-                & AreArmyPointsValid(_allySpawnPoints, "Ally army point")
-                & AreSpawnCellsWalkable(_enemySpawnPoints, "Enemy army point")
+            bool valid = AreArmyPointsValid(_allySpawnPoints, "Ally army point")
                 & AreSpawnCellsWalkable(_allySpawnPoints, "Ally army point")
                 & AreStationsFree();
+
+            if (_waves == null)
+            {
+                valid &= AreArmyPointsValid(_enemySpawnPoints, "Enemy army point")
+                    & AreSpawnCellsWalkable(_enemySpawnPoints, "Enemy army point");
+            }
+
+            return valid;
         }
 
         // Конфиг юнитов точки должен быть верным, а его тег — существовать как Unity-тег:
@@ -519,9 +569,16 @@ namespace Hackathon.Combat
                 : _allySpawnPoints[armyIndex].transform;
         }
 
-        // Армии врагов: юниты точки появляются в одной клетке — каждый в своём слоте.
+        // Враги: с конфигом волн армии не появляются при старте — они приходят волнами (TickWaves).
+        // Без конфига работают точки армии врагов из сцены: юниты точки появляются в одной клетке, каждый
+        // в своём слоте — так остаются рабочими тестовые раскладки.
         private int SpawnEnemies()
         {
+            if (_waves != null)
+            {
+                return 0;
+            }
+
             int spawned = 0;
             for (int i = 0; i < _enemySpawnPoints.Length; i++)
             {
@@ -936,6 +993,7 @@ namespace Hackathon.Combat
             }
 
             _system.Tick(Time.deltaTime);
+            TickWaves(Time.deltaTime);
 
             for (int i = 0; i < _views.Count; i++)
             {
@@ -962,6 +1020,67 @@ namespace Hackathon.Combat
 
             _recruitPanel.Tick();
             HandleRecruitInput();
+        }
+
+        // Волны врагов: таймер спавнера, затем выпуск всей подготовленной волны за кадр (враги на разных
+        // краях, в пути они не дерутся). Идёт после Tick системы: свежая волна встаёт в пустые клетки,
+        // освободившиеся за прошлые кадры. Ограничения на «за кадр» нет — волна небольшая (до 200).
+        private void TickWaves(float deltaTime)
+        {
+            if (_waves == null || _waves.IsFinished || !_waves.Tick(deltaTime))
+            {
+                return;
+            }
+
+            if (!_waves.TryArmNextWave(_edgeSides))
+            {
+                return; // край застроен: попробуем снова, таймер стоит на нуле
+            }
+
+            int spawned = 0;
+            while (_waves.TryTakeNextEnemy(out CombatUnitConfig config, out Vector2Int cell))
+            {
+                SpawnWaveEnemy(config, cell);
+                spawned++;
+            }
+
+            if (spawned > 0)
+            {
+                GameLog.Info(LogCategory.Gameplay,
+                    $"Wave {_waves.SentWaves} spawned: {spawned} enemies on the map edges, all marching to the town hall.");
+            }
+        }
+
+        // Враг волны: появляется в центре свободной клетки края и идёт к ратуше (AttackPointActionSO).
+        // В пути он ни с кем не дерётся, но его можно бить.
+        private void SpawnWaveEnemy(CombatUnitConfig config, Vector2Int cell)
+        {
+            Vector3 position = CellCenter(cell, config);
+            CombatUnit enemy = SpawnUnit(config, UnitTeam.Enemy, position, _enemyAction, _pointTarget,
+                _waves.SentWaves + "." + (CountEnemies() + 1));
+            enemy.StartMarch();
+        }
+
+        private int CountEnemies()
+        {
+            int count = 0;
+            IReadOnlyList<CombatUnit> units = _system.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (units[i].Team == UnitTeam.Enemy)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        // Клетка края свободна для спавна: на карте, проходима и еще никем не занята (стеной, постройкой
+        // или уже появившимся врагом).
+        private bool CanSpawnEnemyAt(Vector2Int cell)
+        {
+            return _deployment.IsWalkable(cell);
         }
 
         // Выстрел лучника: снаряд летит от стрелка (чуть выше центра) к цели. Урон к этому моменту уже нанесён.
@@ -1136,6 +1255,12 @@ namespace Hackathon.Combat
             }
 
             _projectiles.Clear();
+            _waves = null;
+            for (int i = 0; i < _edgeSides.Length; i++)
+            {
+                _edgeSides[i]?.Clear();
+            }
+
             _gates.Clear();
             _gateMarkersOfGates.Clear();
             _deployment?.Dispose();

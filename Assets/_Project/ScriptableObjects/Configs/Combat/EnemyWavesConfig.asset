@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 96417a8b72b7e4541aaa7505ea430b2b, type: 3}
+  m_Name: EnemyWavesConfig
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatWaveConfig
+  _timeToFirstWave: 20
+  _intervalBetweenWaves: 45
+  _waves:
+  - _enemies:
+    - _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+      _count: 8
+  - _enemies:
+    - _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+      _count: 14
+  - _enemies:
+    - _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+      _count: 20
