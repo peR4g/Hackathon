@@ -140,6 +140,17 @@ namespace Hackathon.Combat
                 _pathfinding.RegisterGate(_gates[i]);
             }
 
+            // Ворота на кольцах стен строит WallSystem (GridBootstrapper.Walls); боёвка их не создаёт,
+            // только регистрирует в поиске пути — пролом и ремонт видны ей вживую через IsBreached.
+            IReadOnlyList<IGate> ringGates = _gridBootstrapper.Walls?.Gates;
+            if (ringGates != null)
+            {
+                for (int i = 0; i < ringGates.Count; i++)
+                {
+                    _pathfinding.RegisterGate(ringGates[i]);
+                }
+            }
+
             if (!TryCreatePointTarget())
             {
                 enabled = false;

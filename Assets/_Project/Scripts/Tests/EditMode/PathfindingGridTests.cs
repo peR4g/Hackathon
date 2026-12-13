@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Hackathon.Combat;
+using Hackathon.Core;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -264,7 +265,7 @@ namespace Hackathon.Tests.EditMode
             BlockColumn(cells, WallX, 0, 8);
             Gate gate = PlaceGate(grid, cells, GateCell);
 
-            Assert.That(grid.SegmentBlocked(CellCenter(3, 4), CellCenter(5, 4), UnitTeam.Enemy, out Gate blocking), Is.True,
+            Assert.That(grid.SegmentBlocked(CellCenter(3, 4), CellCenter(5, 4), UnitTeam.Enemy, out IGate blocking), Is.True,
                 "An intact gate stops the enemy army.");
             Assert.That(blocking, Is.SameAs(gate));
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hackathon.Combat;
 using Hackathon.Grid;
 using Hackathon.Walls;
 using NUnit.Framework;
@@ -52,6 +53,20 @@ namespace Hackathon.Tests.EditMode
                 new RectInt(cell.x, cell.y, 1, 1),
                 min,
                 max);
+        }
+
+        [Test]
+        public void Gate_FulfillsGateContract()
+        {
+            // те же клетки, что в GateTests: (3,4) и (4,4) при CellSize = 1
+            RectInt cells = new RectInt(3, 4, 2, 1);
+            FakeWalkabilityGrid grid = new FakeWalkabilityGrid(8, 8);
+
+            GateContract.AssertCoreContract(
+                () => new Gate(grid, cells, 200f),
+                cells,
+                new Vector3(3f, 0f, 4f),
+                new Vector3(5f, 0f, 5f));
         }
 
         [Test]

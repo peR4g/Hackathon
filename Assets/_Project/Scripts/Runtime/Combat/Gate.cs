@@ -7,7 +7,7 @@ namespace Hackathon.Combat
     // Ворота — проход в стене. Союзники проходят через них всегда, врагам они мешают,
     // пока не разрушены (здоровье дошло до нуля). Чистый C#: клетки ворот занимает
     // и освобождает CombatDeployment, маршрут через них строит PathfindingGrid.
-    public sealed class Gate : IDamageable
+    public sealed class Gate : IGate
     {
         public RectInt Cells => Footprint.Cells;
 

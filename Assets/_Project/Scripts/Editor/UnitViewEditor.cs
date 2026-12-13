@@ -48,7 +48,7 @@ namespace Hackathon.Editor
                         ? "главная точка (разрушена)"
                         : "главная точка " + goal.Position.ToString("F1") + ", прочность " + goal.Health.ToString("0"));
                 EditorGUILayout.LabelField("Ломает ворота", unit.GateTarget != null
-                    ? unit.GateTarget.MaxHealth.ToString("0") + " HP, осталось " + unit.GateTarget.Health.ToString("0")
+                    ? unit.GateTarget.MaxHp.ToString("0") + " HP, осталось " + unit.GateTarget.CurrentHp.ToString("0")
                     : "нет");
             }
             else

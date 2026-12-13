@@ -22,7 +22,7 @@ namespace Hackathon.Combat
         private readonly int _width;
         private readonly int _height;
         private readonly int _intactGatePathCost;
-        private readonly Dictionary<Vector2Int, Gate> _gatesByCell = new Dictionary<Vector2Int, Gate>();
+        private readonly Dictionary<Vector2Int, IGate> _gatesByCell = new Dictionary<Vector2Int, IGate>();
 
         // intactGatePathCost — во сколько клеток условно обходится врагу ломка целых ворот:
         // враг идёт в обход, пока обход не длиннее этой цены.
@@ -56,7 +56,7 @@ namespace Hackathon.Combat
 
         // Вносит ворота в карту поиска: их клетки считаются проходимыми, а для врага — дорогими,
         // пока ворота целы. Состояние ворот читается вживую, обновлять ничего не нужно.
-        public void RegisterGate(Gate gate)
+        public void RegisterGate(IGate gate)
         {
             if (gate == null)
             {
@@ -76,14 +76,14 @@ namespace Hackathon.Combat
         // Первые целые ворота на маршруте врага — от startWorld через точки пути по порядку.
         // Ворота, внутри которых враг уже стоит (его туда перенесли), считаются тоже: иначе он прошёл бы
         // их насквозь. null — целых ворот на маршруте нет.
-        public Gate FindIntactGateOnPath(Vector3 startWorld, List<Vector3> path)
+        public IGate FindIntactGateOnPath(Vector3 startWorld, List<Vector3> path)
         {
             if (path == null)
             {
                 throw new ArgumentNullException(nameof(path));
             }
 
-            if (_gatesByCell.TryGetValue(WorldToCell(startWorld), out Gate ownGate) && !ownGate.IsBreached)
+            if (_gatesByCell.TryGetValue(WorldToCell(startWorld), out IGate ownGate) && !ownGate.IsBreached)
             {
                 return ownGate;
             }
@@ -91,7 +91,7 @@ namespace Hackathon.Combat
             Vector3 from = startWorld;
             for (int i = 0; i < path.Count; i++)
             {
-                SegmentBlocked(from, path[i], UnitTeam.Enemy, out Gate gate);
+                SegmentBlocked(from, path[i], UnitTeam.Enemy, out IGate gate);
                 if (gate != null)
                 {
                     return gate;
@@ -106,7 +106,7 @@ namespace Hackathon.Combat
         // Проверяет прямой отрезок движения на препятствия для команды: запретные клетки и целые ворота
         // (для врага). Клетка, где уже стоит юнит, не считается — так он может выбраться из стены.
         // intactGate — целые ворота на отрезке, если отрезок упирается именно в них.
-        public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team, out Gate intactGate)
+        public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate)
         {
             return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false);
         }
@@ -134,7 +134,7 @@ namespace Hackathon.Combat
         // Общая проверка прямой: отрезок from → to, клетки targetCells пропускаются. alongWalls — проверка
         // обзора: непроходимые клетки, идущие по прямой от клетки стрелка и к клетке цели, не мешают (стена,
         // на которой кто-то из них стоит); мешает только стена между ними.
-        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out Gate intactGate, RectInt targetCells, bool alongWalls)
+        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate, RectInt targetCells, bool alongWalls)
         {
             Vector2Int currentCell = WorldToCell(from);
             float cellSize = _grid.CellSize;
@@ -182,7 +182,7 @@ namespace Hackathon.Combat
                     onShootersWall = false; // прямая сошла со стены — дальше стены чужие
                 }
 
-                if (team == UnitTeam.Enemy && _gatesByCell.TryGetValue(cell, out Gate gate) && !gate.IsBreached)
+                if (team == UnitTeam.Enemy && _gatesByCell.TryGetValue(cell, out IGate gate) && !gate.IsBreached)
                 {
                     intactGate = gate;
                     return true;
@@ -326,7 +326,7 @@ namespace Hackathon.Combat
         private int StepCost(Vector2Int cell, UnitTeam team)
         {
             bool intactGate = team == UnitTeam.Enemy
-                && _gatesByCell.TryGetValue(cell, out Gate gate)
+                && _gatesByCell.TryGetValue(cell, out IGate gate)
                 && !gate.IsBreached;
             return intactGate ? MoveStepCost + _intactGatePathCost : MoveStepCost;
         }

@@ -1,3 +1,4 @@
+using Hackathon.Core;
 using UnityEngine;
 
 namespace Hackathon.Combat
@@ -34,7 +35,7 @@ namespace Hackathon.Combat
             }
 
             // маршрут построен: целые ворота на нём ломаем, прежде чем идти дальше
-            Gate gate = unit.GateTarget;
+            IGate gate = unit.GateTarget;
             if (gate != null)
             {
                 BreakGate(unit, gate, deltaTime);
@@ -53,7 +54,7 @@ namespace Hackathon.Combat
         // Ворота на маршруте врага. В радиусе удара — стоим и бьём по таймеру, вне радиуса — подходим.
         // Разрушенные ворота больше не мешают: маршрут строится заново, с учётом их новой цены.
         // Лучнику нужна ещё и прямая до ворот: сквозь стены он не бьёт.
-        private static void BreakGate(CombatUnit unit, Gate gate, float deltaTime)
+        private static void BreakGate(CombatUnit unit, IGate gate, float deltaTime)
         {
             if (gate.IsBreached)
             {
@@ -62,7 +63,7 @@ namespace Hackathon.Combat
             }
 
             bool inReach = unit.IsRanged
-                ? unit.CanReach(gate.Footprint)
+                ? unit.CanReach(gate)
                 : gate.DistanceTo(unit.Position) <= unit.AttackRadius;
             if (inReach)
             {

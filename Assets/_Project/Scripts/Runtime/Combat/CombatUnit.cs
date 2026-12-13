@@ -65,7 +65,7 @@ namespace Hackathon.Combat
         public Vector3 FormationOffset { get; set; }
 
         // Целые ворота на маршруте, которые враг сейчас ломает (null — таких нет; у союзников всегда null).
-        public Gate GateTarget { get; set; }
+        public IGate GateTarget { get; set; }
 
         public CombatUnit(CombatUnitConfig config, UnitTeam team, Vector3 spawnPosition, PathfindingGrid grid,
             CombatSystem system, UnitActionSO defaultAction, PointTarget pointTarget)
@@ -169,6 +169,15 @@ namespace Hackathon.Combat
         {
             return target.DistanceTo(Position) <= AttackRadius
                 && !_grid.SightBlocked(Position, target.NearestPointTo(Position), Team, target.Cells);
+        }
+
+        // Выстрел по воротам (любой реализатор IGate): расстояние до ближайшей точки футпринта
+        // в радиусе атаки, и на прямой до центра ворот нет стены или закрытых ворот.
+        // Клетки самих ворот не считаются — по ним стреляют сквозь собственный проём.
+        public bool CanReach(IGate gate)
+        {
+            return gate.DistanceTo(Position) <= AttackRadius
+                && !_grid.SightBlocked(Position, gate.Center, Team, gate.Cells);
         }
 
         // Юнит отправляется на свою станцию пешком (вышел из казармы) — см. IsMarching.
@@ -412,7 +421,7 @@ namespace Hackathon.Combat
         }
 
         // Первые целые ворота на построенном маршруте — их враг ломает, прежде чем идти дальше.
-        private Gate FindGateOnPath()
+        private IGate FindGateOnPath()
         {
             return Team == UnitTeam.Enemy ? _grid.FindIntactGateOnPath(Position, Path) : null;
         }
@@ -502,7 +511,7 @@ namespace Hackathon.Combat
                 // прямой отрезок упёрся в препятствие: в целые ворота — запоминаем их
                 // (действие врага их сломает), в запретную зону — сбрасываем маршрут,
                 // на следующем тике действие построит новый
-                if (_grid.SegmentBlocked(Position, waypoint, Team, out Gate gate))
+                if (_grid.SegmentBlocked(Position, waypoint, Team, out IGate gate))
                 {
                     if (gate != null)
                     {
