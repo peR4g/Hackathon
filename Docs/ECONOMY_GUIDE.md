@@ -1,0 +1,88 @@
+# Economy Guide — Краткий гид по экономике
+
+> **Статус:** Реализовано; компиляция 0/0, EditMode 521/521, из них 56 — экономика (`EconomySystemTests`). Экономика подключена только в `TestScenes/Alexey.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
+
+Краткая памятка для команды и агентов о чистом сервисе экономики (`Hackathon.Economy`), контракте стоимости и конфигурации.
+
+## 1. За что отвечает экономика (и за что нет)
+- **Отвечает за:** начальные балансы ресурсов, периодический тик дохода с дробным переносом, проверку и списание стоимости (`CanAfford`, `TrySpend`), пересчёт дохода построек через `BuildingSystem`, реализацию `IResourceCostHandler` и событие `Changed`.
+- **Не отвечает за:** производство Wood/Iron, People как лимит, возврат ресурсов при сносе, горячую клавишу сноса, траты на найм, стоимость стен/ворот, `Trophies`, паузу, проводку в `SampleScene.unity` и сценах участников, HUD (см. `Docs/UI_GUIDE.md`).
+
+## 2. Файлы и слои
+```text
+Assets/_Project/Scripts/Runtime/Economy/
+├── EconomyConfig.cs — начальные балансы и длительность цикла дохода
+└── EconomySystem.cs — балансы, траты и периодический доход
+
+Assets/_Project/Scripts/Runtime/Core/Contracts/
+└── IResourceCostHandler.cs — контракт проверки и списания стоимости ресурсов
+
+Assets/_Project/Scripts/Runtime/Buildings/
+└── FreeResourceCostHandler.cs — всегда доступная тестовая реализация контракта
+
+Assets/_Project/Scripts/Tests/EditMode/
+└── EconomySystemTests.cs — EditMode-тесты экономики
+
+Assets/_Project/ScriptableObjects/Configs/DefaultEconomyConfig.asset — конфиг экономики по умолчанию
+Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка экономики
+```
+Чистая логика балансов, трат и периодического дохода находится в `EconomySystem`; `IResourceCostHandler` задаёт контракт. `EconomyConfig` хранит настройки как `ScriptableObject`, включая начальные балансы и длительность цикла дохода.
+
+## 3. `EconomyConfig` и стоимости
+- **`EconomyConfig`:** `_incomeCycleSeconds` задаёт длительность цикла дохода, `_startingResources` — стартовые балансы ресурсов. `TryValidate(out string error)` проверяет, что длительность цикла положительная и конечная, а каждый стартовый ресурс имеет допустимый тип, положительное количество и не дублирует другой тип.
+- **`DefaultEconomyConfig.asset`:** цикл дохода — 5 секунд. Стартовые балансы:
+
+| Ресурс | Количество |
+| :--- | ---: |
+| Food | 50 |
+| Wood | 200 |
+| Iron | 100 |
+| People | 20 |
+
+- **`BuildingConfigBase`:** `_buildCost` и `_demolishCost` — массивы `ResourceAmount[]`; свойства `BuildCost` и `DemolishCost` возвращают пустой список, если массив равен `null`. Проверка `TryValidateCosts` отклоняет записи с неположительным количеством и повторяющиеся типы ресурсов; `null` допустим.
+
+| Здание | Стоимость строительства | Стоимость сноса |
+| :--- | :--- | :--- |
+| Farm | Wood 10 | Пусто |
+| House | Wood 15, Food 5 | Пусто |
+| Mill | Wood 20, Iron 5 | Пусто |
+| Church | Wood 25, Iron 10 | Пусто |
+| Barracks | Wood 30, Iron 15, People 5 | Пусто |
+| Watchtower | Wood 20, Iron 20 | Пусто |
+
+У ратуши обе стоимости пусты: она автоспавнится в конструкторе `BuildingSystem` без затрат (см. `Docs/BUILDINGS_GUIDE.md`).
+
+`FreeResourceCostHandler` всегда разрешает проверку и списание стоимости; это реализация для EditMode-тестов, а в проде используется `EconomySystem`.
+
+## 4. `EconomySystem`: как пользоваться
+- **Создание:** `EconomySystem(EconomyConfig config, GameEvent economyChangedEvent = null)` проверяет, что `config` не равен `null`, затем вызывает `config.TryValidate`. Для `null` выбрасывается `ArgumentNullException`, для невалидного конфига — `ArgumentException` с текстом ошибки. Стартовые балансы копируются из `StartingResources`. Необязательный `GameEvent` сохраняется как ссылка; без него сервис работает без SO-сигнала.
+- **Подключение построек:** `BindBuildings(BuildingSystem buildings)` подписывается на `BuildingPlaced`, `BuildingRemoved` и `BuildingBonusChanged`, затем сразу пересчитывает доход. Пересчёт суммирует `EffectiveOutput` всех `ResourceBuilding` по их `ProducedResource`; при последующих событиях построек он выполняется снова. Сервис допускает только одно подключение: повторный вызов выбрасывает `InvalidOperationException`; `null` также приводит к исключению.
+- **Доход (`Tick(float deltaTime)`):** неотрицательное конечное время добавляется к таймеру; за каждый полный `_incomeCycleSeconds` начисляется доход. Дробные части накапливаются отдельно по типам ресурсов, а в баланс добавляются только целые единицы, остаток сохраняется. `RaiseChanged` вызывается, только если баланс реально увеличился. Отрицательный, `NaN` или бесконечный `deltaTime` записывается в `GameLog` и пропускается.
+- **Проверка и списание (`CanAfford` / `TrySpend`):** повторяющиеся типы ресурсов сначала суммируются. `CanAfford` только проверяет достаточность; нехватка возвращает `false`. `TrySpend` при нехватке также возвращает `false` без списания, а при достаточном балансе вычитает суммы и возвращает `true`. Для `null`-списка или пустого списка оба метода возвращают `false` и `true` соответственно; пустая стоимость ничего не меняет и не вызывает `Changed`. Элементы с недопустимым типом или неположительным количеством отклоняются.
+- **Чтение:** `GetAmount(ResourceType type)` возвращает текущий баланс, а `GetIncomePerCycle(ResourceType type)` — суммарный доход этого ресурса за цикл. Для значения `ResourceType` вне диапазона оба метода выбрасывают `ArgumentOutOfRangeException`.
+- **События:** `Changed` вызывается через `RaiseChanged` после реального начисления, успешного списания непустой стоимости или изменения суммарного дохода при пересчёте. Метод сначала вызывает подписчиков `Changed`, затем, если передан канал, вызывает `GameEvent.Raise()`. Класс не регистрирует подписчиков канала сам; конкретные подписчики `Changed` и канала в этом коде не перечислены.
+- **Логирование и ошибки:** `GameLog.Error(LogCategory.Gameplay, ...)` используется для невалидного `deltaTime`, `null`-списка стоимости, типа ресурса вне диапазона и неположительного количества в стоимости. Для этих ошибок `Tick` возвращается без обработки, а методы проверки/списания возвращают `false`, не выбрасывая исключение. Это не общее правило для всех ошибок: невалидный конфиг, некорректный вызов `BindBuildings`, обращение после `Dispose` в методах с `ThrowIfDisposed`, а также неизвестный тип ресурса в геттерах приводят к исключениям.
+- **Очистка (`Dispose`):** отписывается от трёх событий `BuildingSystem`, обнуляет `Changed` и помечает сервис освобождённым. Повторный вызов безопасно завершается без действий. Переданный `GameEvent` не отписывается: сервис вызывает его `Raise()`, но не подписывается на канал.
+
+## 5. Сцена и проводка
+Экономика подключена только в `Assets/_Project/Scenes/TestScenes/Alexey.unity`. В `GridBootstrapper` за неё и HUD отвечают поля:
+- `_economyConfig` ссылается на `DefaultEconomyConfig.asset`, а `_economyChangedEvent` — на SO-канал `EconomyChanged`.
+- `_resourceHudView` и `_buildPaletteHudView` задают HUD-вью; `_buildingPalette` содержит 6 конфигов построек.
+
+В `Awake` `GridBootstrapper` проверяет назначения полей и содержимое палитры через `FailValidation`; `EconomyConfig.TryValidate` также выполняется до создания сервиса. После валидации создаётся `_economySystem = new EconomySystem(_economyConfig, _economyChangedEvent)`. Затем создаётся `_buildingSystem`, выполняется `_economySystem.BindBuildings(_buildingSystem)`, а вью инициализируются вызовами `_resourceHudView.Initialize(_economySystem)` и `_buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView)`.
+
+`GridBootstrapper.Update` вызывает `_economySystem.Tick(Time.deltaTime)`. `OnDestroy` вызывает `_economySystem.Dispose()`.
+
+После мержа `MaksimScene.unity` или `Ivan.unity` без проводки этих полей валидация завершается через fail-fast. Владельцы сцен подключают поля по hand-off в `Docs/UI_GUIDE.md`.
+
+| Набор тестов | Количество |
+| :--- | ---: |
+| `EconomySystemTests` | 56 |
+| `BuildingPlacementViewTests` | 17 |
+| `ResourceHudViewTests` | 10 |
+| `BuildPaletteHudViewTests` | 17 |
+| `TryValidate_ResourceUndefinedProducedResource_Fails` в `BuildingSystemTests` | 1 |
+| **Всего** | **101** |
+
+## 6. Отложено на потом
+За пределами экономики: производство Wood/Iron, People как лимит, возврат ресурсов при сносе, траты на найм, стоимость стен и ворот, `Trophies`, пауза, проводка в `SampleScene.unity` и сцены участников.
