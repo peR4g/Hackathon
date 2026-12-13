@@ -3,7 +3,12 @@ guid: dd982e7626b185042b1fd6b430e1dc68
 ModelImporter:
   serializedVersion: 24600
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: WallMat
+    second: {fileID: 2100000, guid: 5bd18f9c27b94284d8a9a00175dac2a5, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
