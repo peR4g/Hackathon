@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Hackathon.Core;
+using Hackathon.Economy;
 using Hackathon.Population;
 using TMPro;
 using UnityEngine;
@@ -22,6 +23,9 @@ namespace Hackathon.Combat
         private const float RejectionSeconds = 2.5f;
 
         private const string ChoosingHint = "Выберите юнита: отряд выйдет полного состава.";
+        private const string PopulationBlockedHint = "Нет свободных мест населения: постройте дом.";
+        private const string BarracksFullHint = "В казарме нет свободных мест.";
+        private const string NoResourcesHint = "Не хватает ресурсов.";
         private const string PlacingHint = "Кликните по свободной клетке внутри базы.\nEsc или правый клик — отмена.";
         private const string WallPlacingHint = "Лучники встают только на стену: кликните по свободной клетке стены (не по воротам).\nEsc или правый клик — отмена.";
         private const string RejectionHint = "Здесь точке армии стоять нельзя: клетка занята или не для юнитов.\nВыберите другую клетку.";
@@ -292,13 +296,14 @@ namespace Hackathon.Combat
                 if (showPopulation)
                 {
                     _populationText.text = "Население: " + _population.Current + "/"
-                        + _population.HousingCapacity + " · прокорм: " + _population.FeedableCapacity;
+                        + _population.HousingCapacity + " · свободно " + _population.Available
+                        + " · прокорм: " + _population.FeedableCapacity;
                 }
             }
 
             if (choosing)
             {
-                _confirm.interactable = _flow.CanAffordSelected && _flow.CanAddPopulation;
+                _confirm.interactable = _flow.CanAffordSelected && _flow.CanAddPopulation && _flow.CanFitInBarracks;
             }
 
             int optionCount = _flow.Options.Count;
@@ -316,8 +321,9 @@ namespace Hackathon.Combat
             }
 
             _count.text = "В отряде: " + _flow.Count;
-            _hint.color = Color.white;
-            _hint.text = choosing ? ChoosingHint : (IsWallOnly(_flow.Selected) ? WallPlacingHint : PlacingHint);
+            string hint = choosing ? ChoosingHintFor(_flow) : (IsWallOnly(_flow.Selected) ? WallPlacingHint : PlacingHint);
+            _hint.color = hint == ChoosingHint || !choosing ? Color.white : _warningColor;
+            _hint.text = hint;
 
             // панель включается в этом же кадре: ContentSizeFitter пересчитывает высоту только при
             // принудительном ребилде, иначе она остаётся нулевой до следующей раскладки
@@ -337,7 +343,7 @@ namespace Hackathon.Combat
             IReadOnlyList<ResourceAmount> cost = RecruitPurchase.AggregateCost(selected.Value.Cost, _flow.Count);
             if (cost.Count == 0)
             {
-                return "Цена: Free";
+                return "Цена: Бесплатно";
             }
 
             var builder = new StringBuilder("Цена: ");
@@ -348,12 +354,34 @@ namespace Hackathon.Combat
                     builder.Append(", ");
                 }
 
-                builder.Append(cost[i].Type.ToString());
+                builder.Append(ResourceDisplayNames.Get(cost[i].Type));
                 builder.Append(' ');
                 builder.Append(cost[i].Amount.ToString(CultureInfo.InvariantCulture));
             }
 
             return builder.ToString();
+        }
+
+        // Почему подтверждение недоступно: причина важнее общей подсказки, иначе игрок не понимает,
+        // что казарма открылась, но нанять сейчас нельзя.
+        private static string ChoosingHintFor(RecruitFlow flow)
+        {
+            if (!flow.CanAddPopulation)
+            {
+                return PopulationBlockedHint;
+            }
+
+            if (!flow.CanFitInBarracks)
+            {
+                return BarracksFullHint;
+            }
+
+            if (!flow.CanAffordSelected)
+            {
+                return NoResourcesHint;
+            }
+
+            return ChoosingHint;
         }
 
         // Подсказки постановки зависят от выбранного юнита: лучника можно поставить только на стену.

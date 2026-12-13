@@ -574,6 +574,60 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void TryConfirm_NoBarracksRoom_RaisesPurchaseRejectedAndStaysChoosing()
+        {
+            RecruitFlow flow = CreateFlow(canFitInBarracks: delegate { return false; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
+            string rejection = null;
+            flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
+
+            Assert.That(flow.TryConfirm(), Is.False);
+
+            Assert.That(rejection, Is.EqualTo("В казарме нет свободных мест."));
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Choosing));
+        }
+
+        [Test]
+        public void TryPlace_NoBarracksRoomAfterConfirm_RaisesPurchaseRejectedAndStaysPlacing()
+        {
+            bool hasRoom = true;
+            RecruitFlow flow = CreateFlow(canFitInBarracks: delegate { return hasRoom; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
+            Assert.That(flow.TryConfirm(), Is.True);
+            hasRoom = false;
+            string rejection = null;
+            int requested = 0;
+            flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
+            flow.ArmyRequested += delegate { requested++; };
+
+            Assert.That(flow.TryPlace(ZoneCell), Is.False);
+
+            Assert.That(rejection, Is.EqualTo("В казарме нет свободных мест."));
+            Assert.That(requested, Is.Zero);
+            Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Placing));
+        }
+
+        [Test]
+        public void CanFitInBarracks_PredicateSeesSquadSize()
+        {
+            int seen = 0;
+            RecruitFlow flow = CreateFlow(canFitInBarracks: delegate(int count) { seen = count; return true; });
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
+
+            Assert.That(flow.CanFitInBarracks, Is.True);
+            Assert.That(seen, Is.EqualTo(RecruitFlow.WarriorSquadSize));
+        }
+
+        [Test]
+        public void CanFitInBarracks_NullPredicate_IsTrue()
+        {
+            RecruitFlow flow = CreateFlow();
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
+
+            Assert.That(flow.CanFitInBarracks, Is.True);
+        }
+
+        [Test]
         public void CanAffordSelected_NullPredicate_IsTrue()
         {
             RecruitFlow flow = CreateFlow();
@@ -624,9 +678,10 @@ namespace Hackathon.Tests.EditMode
 
         private RecruitFlow CreateFlow(
             Func<UnitCatalog.Unit, int, bool> canAfford = null,
-            Func<int, bool> canAddPopulation = null)
+            Func<int, bool> canAddPopulation = null,
+            Func<int, bool> canFitInBarracks = null)
         {
-            return new RecruitFlow(_catalog, CanPlaceArmyPoint, canAfford, canAddPopulation);
+            return new RecruitFlow(_catalog, CanPlaceArmyPoint, canAfford, canAddPopulation, canFitInBarracks);
         }
 
         // то же правило, что в CombatBootstrapper.CanPlaceArmyPoint: лучник — только на стену, остальные —

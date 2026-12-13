@@ -703,7 +703,7 @@ namespace Hackathon.Combat
 
         private void CreateRecruitFlow()
         {
-            _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint, CanAffordRecruit, CanAddPopulation);
+            _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint, CanAffordRecruit, CanAddPopulation, CanFitInBarracks);
             _recruitFlow.ArmyRequested += HandleArmyRequested;
             _recruitFlow.Changed += ApplyPlacementHighlight; // подсветка клеток следует за режимом и выбранным юнитом
 
@@ -721,6 +721,12 @@ namespace Hackathon.Combat
         private bool CanAddPopulation(int count)
         {
             return _gridBootstrapper.Population.CanAdd(count);
+        }
+
+        // В казарме должно хватить мест на весь отряд: воинов 5, лучников 4.
+        private bool CanFitInBarracks(int count)
+        {
+            return _recruitSource != null && _recruitSource.AvailableUnits >= count;
         }
 
         // Пока выбирается, куда поставить отряд, красим клетки по правилу этого отряда: лучнику — только
@@ -822,21 +828,18 @@ namespace Hackathon.Combat
             }
         }
 
+        // Панель открывается всегда, когда казарма что-то предлагает: если не хватает населения, мест
+        // в казарме или ресурсов, она сама покажет причину и выключит подтверждение. Тихо игнорировать
+        // клик нельзя — игрок не понимает, почему найм не работает.
         private void OpenRecruit(RecruitBuilding barracks)
         {
             Vector2Int cell = barracks.OriginCell;
             Vector3 center = _grid.CellToWorldCenter(cell);
             string source = "Казарма (" + center.x.ToString("0") + ", " + center.z.ToString("0") + ")";
             _recruitSource = barracks;
-            if (barracks.AvailableUnits < 1 || _gridBootstrapper.Population.Available < 1)
-            {
-                GameLog.Info(LogCategory.Gameplay,
-                    $"Barracks at {cell} cannot recruit now: {barracks.AvailableUnits} barracks slot(s), {_gridBootstrapper.Population.Available} population slot(s) free.");
-                return;
-            }
-
             if (!_recruitFlow.TryOpen(source, barracks.UnlockedUnitIds, out string skippedIds))
             {
+                _recruitSource = null;
                 GameLog.Error(LogCategory.Gameplay,
                     $"Barracks at {cell} unlocks no unit from '{_unitCatalog.name}': '{string.Join("', '", ToArray(barracks.UnlockedUnitIds))}'.");
                 return;

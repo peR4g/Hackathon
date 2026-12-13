@@ -132,7 +132,7 @@ namespace Hackathon.Tests.EditMode
 
             refs.View.Bind(flow);
 
-            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Food 25, Wood 25, Iron 10"));
+            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Еда 25, Дерево 25, Железо 10"));
         }
 
         [Test]
@@ -143,7 +143,7 @@ namespace Hackathon.Tests.EditMode
 
             refs.View.Bind(flow);
 
-            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Food 12, Wood 32, Iron 12"));
+            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Еда 12, Дерево 32, Железо 12"));
         }
 
         [Test]
@@ -154,7 +154,7 @@ namespace Hackathon.Tests.EditMode
 
             refs.View.Bind(flow);
 
-            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Free"));
+            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Бесплатно"));
         }
 
         // ---------- Население ----------
@@ -169,7 +169,7 @@ namespace Hackathon.Tests.EditMode
 
             refs.View.Bind(flow, population);
 
-            Assert.That(refs.PopulationText.text, Is.EqualTo("Население: 2/10 · прокорм: 6"));
+            Assert.That(refs.PopulationText.text, Is.EqualTo("Население: 2/10 · свободно 4 · прокорм: 6"));
         }
 
         [Test]
@@ -205,6 +205,39 @@ namespace Hackathon.Tests.EditMode
             refs.View.Bind(flow);
 
             Assert.That(refs.Confirm.interactable, Is.False);
+        }
+
+        [Test]
+        public void Confirm_NoBarracksRoom_IsNotInteractable()
+        {
+            ViewRefs refs = CreateView();
+            RecruitFlow flow = CreateOpenFlow(CreateCatalog(null), canFitInBarracks: delegate { return false; });
+
+            refs.View.Bind(flow);
+
+            Assert.That(refs.Confirm.interactable, Is.False);
+        }
+
+        [Test]
+        public void Hint_NoPopulation_ExplainsWhatIsMissing()
+        {
+            ViewRefs refs = CreateView();
+            RecruitFlow flow = CreateOpenFlow(CreateCatalog(null), canAddPopulation: delegate { return false; });
+
+            refs.View.Bind(flow);
+
+            Assert.That(refs.Hint.text, Is.EqualTo("Нет свободных мест населения: постройте дом."));
+        }
+
+        [Test]
+        public void Hint_NoBarracksRoom_ExplainsWhatIsMissing()
+        {
+            ViewRefs refs = CreateView();
+            RecruitFlow flow = CreateOpenFlow(CreateCatalog(null), canFitInBarracks: delegate { return false; });
+
+            refs.View.Bind(flow);
+
+            Assert.That(refs.Hint.text, Is.EqualTo("В казарме нет свободных мест."));
         }
 
         [Test]
@@ -311,9 +344,10 @@ namespace Hackathon.Tests.EditMode
         private RecruitFlow CreateOpenFlow(
             UnitCatalog catalog,
             Func<UnitCatalog.Unit, int, bool> canAfford = null,
-            Func<int, bool> canAddPopulation = null)
+            Func<int, bool> canAddPopulation = null,
+            Func<int, bool> canFitInBarracks = null)
         {
-            var flow = new RecruitFlow(catalog, CanPlaceAnywhere, canAfford, canAddPopulation);
+            var flow = new RecruitFlow(catalog, CanPlaceAnywhere, canAfford, canAddPopulation, canFitInBarracks);
             Assert.That(flow.TryOpen(Barracks, new[] { UnitId }, out string skippedIds), Is.True, skippedIds);
             return flow;
         }

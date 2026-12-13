@@ -20,6 +20,7 @@ namespace Hackathon.Combat
         private readonly Func<UnitCatalog.Unit, Vector2Int, bool> _canPlace;
         private readonly Func<UnitCatalog.Unit, int, bool> _canAfford;
         private readonly Func<int, bool> _canAddPopulation;
+        private readonly Func<int, bool> _canFitInBarracks;
         private readonly List<UnitCatalog.Unit> _options = new List<UnitCatalog.Unit>();
 
         // размер отряда по типу юнита: воины идут полной пятёркой, лучники — четвёркой
@@ -27,18 +28,20 @@ namespace Hackathon.Combat
         public const int ArcherSquadSize = 4;
 
         // canPlace — можно ли поставить точку армии этого юнита в клетку: правило зависит от типа юнита
-        // (лучник — только на стену). canAfford и canAddPopulation — необязательные гейты покупки:
-        // null означает «без ограничения».
+        // (лучник — только на стену). canAfford, canAddPopulation и canFitInBarracks — необязательные гейты
+        // покупки: null означает «без ограничения».
         public RecruitFlow(
             UnitCatalog catalog,
             Func<UnitCatalog.Unit, Vector2Int, bool> canPlace,
             Func<UnitCatalog.Unit, int, bool> canAfford = null,
-            Func<int, bool> canAddPopulation = null)
+            Func<int, bool> canAddPopulation = null,
+            Func<int, bool> canFitInBarracks = null)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _canPlace = canPlace ?? throw new ArgumentNullException(nameof(canPlace));
             _canAfford = canAfford;
             _canAddPopulation = canAddPopulation;
+            _canFitInBarracks = canFitInBarracks;
         }
 
         // Сколько юнитов в отряде: мечники и прочие идут по пятеро, лучники — по четыре.
@@ -77,6 +80,9 @@ namespace Hackathon.Combat
         }
 
         public bool CanAddPopulation => _canAddPopulation == null || _canAddPopulation(Count);
+
+        // Хватает ли в казарме свободных мест на отряд полного состава.
+        public bool CanFitInBarracks => _canFitInBarracks == null || _canFitInBarracks(Count);
 
         public event Action Changed;
 
@@ -177,6 +183,12 @@ namespace Hackathon.Combat
                 return false;
             }
 
+            if (!CanFitInBarracks)
+            {
+                PurchaseRejected?.Invoke("В казарме нет свободных мест.");
+                return false;
+            }
+
             CurrentPhase = Phase.Placing;
             Changed?.Invoke();
             return true;
@@ -201,6 +213,12 @@ namespace Hackathon.Combat
             if (!CanAddPopulation)
             {
                 PurchaseRejected?.Invoke("Нет свободных мест населения.");
+                return false;
+            }
+
+            if (!CanFitInBarracks)
+            {
+                PurchaseRejected?.Invoke("В казарме нет свободных мест.");
                 return false;
             }
 
