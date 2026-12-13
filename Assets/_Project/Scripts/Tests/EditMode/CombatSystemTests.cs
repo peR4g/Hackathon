@@ -535,6 +535,147 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void UnitView_AttachModel_PutsTheModelAtTheFootOffset_AndHidesThePrimitive()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            GameObject modelPrefab = new GameObject("ModelPrefab");
+            modelPrefab.AddComponent<Animator>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(unit, config.ViewScale);
+                view.AttachModel(modelPrefab);
+
+                Transform model = viewGo.transform.Find("Model");
+                Assert.That(model, Is.Not.Null, "The model is attached as a child named Model.");
+                Assert.That(model.localPosition, Is.EqualTo(new Vector3(0f, -0.5f, 0f)),
+                    "The prefab pivot is at the feet, so the model is lowered to the collider bottom.");
+                Assert.That(viewGo.GetComponent<MeshRenderer>().enabled, Is.False,
+                    "The primitive body is hidden, but its collider and label stay.");
+                Assert.That(viewGo.GetComponent<SphereCollider>(), Is.Not.Null);
+                Assert.That(viewGo.transform.Find("Label"), Is.Not.Null);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(modelPrefab);
+            }
+        }
+
+        [Test]
+        public void UnitView_Sync_TurnsTheModelTowardsItsHeading()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 0.1f);
+            CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = new Vector3(4.5f, 0f, 0.5f); // станция на востоке
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject modelPrefab = new GameObject("ModelPrefab");
+            modelPrefab.AddComponent<Animator>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(ally, config.ViewScale);
+                view.AttachModel(modelPrefab);
+                view.Sync();
+
+                Transform model = viewGo.transform.Find("Model");
+                Assert.That(Vector3.Dot(model.forward, Vector3.right), Is.GreaterThan(0.99f),
+                    "The model turns towards the direction the unit is heading.");
+                Assert.That(Vector3.Dot(viewGo.transform.forward, Vector3.forward), Is.EqualTo(1f).Within(0.001f),
+                    "The view root never rotates: the label stays upright and the collider stays round.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(modelPrefab);
+            }
+        }
+
+        [Test]
+        public void UnitView_Sync_TurnsTheModelTowardsTheFightTarget()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 0.1f);
+            PointTarget point = new PointTarget(new Vector3(7f, 0f, 0.5f), 100f);
+            CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(1.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+            ally.EnterFight(enemy);
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject modelPrefab = new GameObject("ModelPrefab");
+            modelPrefab.AddComponent<Animator>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(ally, config.ViewScale);
+                view.AttachModel(modelPrefab);
+                view.Sync();
+
+                Transform model = viewGo.transform.Find("Model");
+                Assert.That(Vector3.Dot(model.forward, Vector3.right), Is.GreaterThan(0.99f),
+                    "While fighting, the model looks at the opponent instead of its station.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(modelPrefab);
+            }
+        }
+
+        [Test]
+        public void UnitView_BeginDeath_HidesTheLabel_AndHoldsTheBodyUntilThePoseEnds()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject modelPrefab = new GameObject("ModelPrefab");
+            modelPrefab.AddComponent<Animator>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(unit, config.ViewScale);
+                view.AttachModel(modelPrefab);
+                Vector3 restingSpot = viewGo.transform.position;
+
+                view.BeginDeath();
+
+                Assert.That(viewGo.transform.Find("Label").gameObject.activeSelf, Is.False,
+                    "The label disappears at once.");
+                Assert.That(view.IsDying, Is.True);
+
+                unit.TeleportTo(new Vector3(5.5f, 0f, 0.5f)); // логика юнита уже не должна двигать тело
+                view.Sync();
+
+                Assert.That(viewGo.transform.position, Is.EqualTo(restingSpot),
+                    "A dying view stops following the logic.");
+                Assert.That(view.TickDeath(0.5f), Is.False, "The death pose is still playing.");
+                Assert.That(view.TickDeath(0.8f), Is.True, "After the pose the view can be removed.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(modelPrefab);
+            }
+        }
+
+        [Test]
         public void MoveAlongPath_StopsWhenSegmentHitsWall()
         {
             FakeWalkabilityGrid cells = new FakeWalkabilityGrid(8, 8);
@@ -1530,7 +1671,92 @@ namespace Hackathon.Tests.EditMode
                 Is.EqualTo(settled).Within(0.01f), "The gap is stable.");
         }
 
+        // ---------- Событие атаки и модель юнита ----------
 
+        [Test]
+        public void TryAttack_RaisesAttackedOnlyWhenTheIntervalElapses()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            int attacks = 0;
+            ally.Attacked += () => attacks++;
+
+            Assert.That(ally.TryAttack(0.5f), Is.False);
+            Assert.That(attacks, Is.Zero, "A half interval is not an attack.");
+
+            Assert.That(ally.TryAttack(0.5f), Is.True);
+            Assert.That(attacks, Is.EqualTo(1), "The attack that elapsed the interval raises Attacked once.");
+
+            Assert.That(ally.TryAttack(0.5f), Is.False);
+            Assert.That(attacks, Is.EqualTo(1), "No extra event between attacks.");
+        }
+
+        [Test]
+        public void Fight_Tick_RaisesAttackedForEveryLandedHit()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            PointTarget point = new PointTarget(new Vector3(4f, 0f, 0f), 100f);
+            CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+            CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(1.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackNearestEnemyActionSO>());
+            int enemyAttacks = 0;
+            int allyAttacks = 0;
+            enemy.Attacked += () => enemyAttacks++;
+            ally.Attacked += () => allyAttacks++;
+
+            system.Tick(1f);
+
+            Assert.That(enemyAttacks, Is.EqualTo(1), "A landed hit raises Attacked.");
+            Assert.That(allyAttacks, Is.EqualTo(1), "Both sides of the fight animate their hits.");
+        }
+
+        [Test]
+        public void CombatUnitConfig_TryValidate_RejectsModelPrefabWithoutAnimator()
+        {
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            SetTag(config, "Мечник");
+            GameObject model = new GameObject("ModelWithoutAnimator");
+            try
+            {
+                SerializedObject serialized = new SerializedObject(config);
+                serialized.FindProperty("_modelPrefab").objectReferenceValue = model;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+
+                Assert.That(config.TryValidate(out string error), Is.False);
+                Assert.That(error, Does.Contain("Animator"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(model);
+            }
+        }
+
+        [Test]
+        public void CombatUnitConfig_TryValidate_AcceptsModelPrefabWithAnimator()
+        {
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            SetTag(config, "Мечник");
+            GameObject model = new GameObject("ModelWithAnimator");
+            model.AddComponent<Animator>();
+            try
+            {
+                SerializedObject serialized = new SerializedObject(config);
+                serialized.FindProperty("_modelPrefab").objectReferenceValue = model;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+
+                Assert.That(config.TryValidate(out string error), Is.True, error);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(model);
+            }
+        }
 
         // юнит для проверки построения маршрута: стоит в клетке (0,0) фейковой сетки
         private CombatUnit SpawnPathfinderUnit(out PathfindingGrid grid, FakeWalkabilityGrid cells = null)
@@ -1548,6 +1774,13 @@ namespace Hackathon.Tests.EditMode
             {
                 cells.SetWalkable(new Vector2Int(x, z), false);
             }
+        }
+
+        private static void SetTag(CombatUnitConfig config, string tag)
+        {
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_unitTag").stringValue = tag;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private CombatUnitConfig MakeConfig(float maxHealth, float damage, float attackInterval,

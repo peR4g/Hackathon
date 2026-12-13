@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
   _unitTag: Enemy
   _viewScale: 0.38
+  _modelPrefab: {fileID: 1339454002810234086, guid: 4efb1b37d5b4b2044b8946c75aa19530, type: 3}
   _maxHealth: 60
   _damage: 5
   _attackInterval: 1

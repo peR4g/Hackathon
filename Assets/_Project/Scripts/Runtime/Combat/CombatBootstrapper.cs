@@ -1009,6 +1009,7 @@ namespace Hackathon.Combat
 
             UnitView view = placeholder.AddComponent<UnitView>();
             view.Bind(unit, config.ViewScale);
+            view.AttachModel(config.ModelPrefab); // пусто в конфиге — юнит остаётся примитивом
             _views.Add(view);
             return unit;
         }
@@ -1155,9 +1156,18 @@ namespace Hackathon.Combat
             _towerDefense?.Tick(Time.deltaTime);
             TickWaves(Time.deltaTime);
 
-            for (int i = 0; i < _views.Count; i++)
+            // Погибшие сначала доигрывают позу смерти и только потом удаляются вместе с вьюхой.
+            for (int i = _views.Count - 1; i >= 0; i--)
             {
-                _views[i].Sync();
+                UnitView view = _views[i];
+                if (view.TickDeath(Time.deltaTime))
+                {
+                    Destroy(view.gameObject);
+                    _views.RemoveAt(i);
+                    continue;
+                }
+
+                view.Sync();
             }
 
             if (_townHallView != null)
@@ -1455,15 +1465,14 @@ namespace Hackathon.Combat
                 }
             }
 
-            for (int i = _views.Count - 1; i >= 0; i--)
+            // Вьюха не удаляется сразу: юнит ложится и доигрывает смерть, а Update уберёт его
+            // через TickDeath. Логика юнита к этому моменту уже удалена из CombatSystem.
+            for (int i = 0; i < _views.Count; i++)
             {
-                if (_views[i].Unit != unit)
+                if (_views[i].Unit == unit)
                 {
-                    continue;
+                    _views[i].BeginDeath();
                 }
-
-                Destroy(_views[i].gameObject);
-                _views.RemoveAt(i);
             }
         }
 

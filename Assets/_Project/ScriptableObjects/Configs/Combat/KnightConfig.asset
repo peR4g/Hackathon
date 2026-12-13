@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
   _unitTag: Knight
   _viewScale: 0.38
+  _modelPrefab: {fileID: 1882740190959217410, guid: 7e44550f89f1f8f499e1521c978f4562, type: 3}
   _maxHealth: 80
   _damage: 8
   _attackInterval: 1.2

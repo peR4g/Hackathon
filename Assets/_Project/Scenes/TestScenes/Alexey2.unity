@@ -1480,6 +1480,7 @@ MonoBehaviour:
   _populationChangedEvent: {fileID: 11400000, guid: 45ea7c2c0ef9b1e4f88cb1ed12d4d778, type: 2}
   _resourceHudView: {fileID: 661445661}
   _buildPaletteHudView: {fileID: 661445660}
+  _kingView: {fileID: 0}
   _buildingPalette:
   - {fileID: 11400000, guid: bfb8aaa69d7808d47b08802b35a0955c, type: 2}
   - {fileID: 11400000, guid: a4a923a967998ff40a0f597b04c67021, type: 2}
@@ -2517,7 +2518,7 @@ MonoBehaviour:
   _unitDiedEvent: {fileID: 11400000, guid: 602a9b26840232a448a80b9df945af2c, type: 2}
   _unitCatalog: {fileID: 11400000, guid: 03209d13b4410b64abcc82ac9eb2a050, type: 2}
   _recruitPanel: {fileID: 197999655}
-  _projectilePrefab: {fileID: 0}
+  _projectilePrefab: {fileID: 382433561749061665, guid: a5010ca2d55d28f498234950592a4182, type: 3}
   _towerProjectilePrefab: {fileID: 6033440066557652407, guid: 034e8f7b1143b824fa43e466967273bc, type: 3}
   _gridBootstrapper: {fileID: 1079848664}
   _forbiddenZones: []

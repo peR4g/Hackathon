@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
   _unitTag: Archer
   _viewScale: 0.38
+  _modelPrefab: {fileID: 6514966146412431795, guid: 24745247278c441429abed00afb05e43, type: 3}
   _maxHealth: 40
   _damage: 4
   _attackInterval: 1.5

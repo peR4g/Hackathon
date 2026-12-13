@@ -14,6 +14,8 @@ namespace Hackathon.Combat
         [SerializeField] private string _unitTag = string.Empty;
         [Tooltip("Размер юнита в мире. 0.38 — при нём пять юнитов помещаются в одну клетку сетки")]
         [SerializeField, Min(0.05f)] private float _viewScale = ArmyFormation.FittingUnitScale;
+        [Tooltip("Префаб модели юнита (Art/Models/Units, собранный Hackathon/Combat/Units - Build Unit Prefabs). Пусто — юнит остаётся кубом/сферой-плейсхолдером")]
+        [SerializeField] private GameObject _modelPrefab;
 
         [Header("Характеристики")]
         [SerializeField, Min(1f)] private float _maxHealth = 50f;       // запас здоровья
@@ -39,6 +41,8 @@ namespace Hackathon.Combat
 
         public float ViewScale => _viewScale;
 
+        public GameObject ModelPrefab => _modelPrefab;
+
         public float MaxHealth => _maxHealth;
         public float Damage => _damage;
         public float AttackInterval => _attackInterval;
@@ -57,6 +61,14 @@ namespace Hackathon.Combat
             if (string.IsNullOrWhiteSpace(_unitTag))
             {
                 error = $"{nameof(UnitTag)} must not be empty: it is the unit type and the Unity tag of its object.";
+                return false;
+            }
+
+            // Модель без Animator не заведётся: UnitView ждёт аниматор, чтобы играть Idle/Walk/Attack/Death.
+            // Пустое поле — не ошибка, это штатный путь примитива.
+            if (_modelPrefab != null && _modelPrefab.GetComponentInChildren<Animator>(true) == null)
+            {
+                error = $"{nameof(ModelPrefab)} '{_modelPrefab.name}' has no Animator.";
                 return false;
             }
 

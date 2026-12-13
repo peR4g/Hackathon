@@ -33,6 +33,10 @@ namespace Hackathon.Combat
         // игроку разница в сантиметры не видна, а касание на полу не должно засчитываться
         private const float WallHeightTolerance = 0.02f;
 
+        // Юнит нанёс удар (сработал ритм атаки). Событие для вида: показать замах/выстрел.
+        // Поднимается в TryAttack — общий ритм и для боя, и для атаки построек.
+        public event Action Attacked;
+
         public UnitTeam Team { get; }
         public Vector3 Position { get; private set; }
         public float Health { get; private set; }
@@ -420,6 +424,7 @@ namespace Hackathon.Combat
         }
 
         // Возвращает true, когда с прошлого удара прошло AttackInterval секунд.
+        // Успешный удар — единственное место, где поднимается Attacked.
         public bool TryAttack(float deltaTime)
         {
             _attackTimer += deltaTime;
@@ -429,6 +434,7 @@ namespace Hackathon.Combat
             }
 
             _attackTimer -= _config.AttackInterval;
+            Attacked?.Invoke();
             return true;
         }
 

@@ -1853,11 +1853,15 @@ MonoBehaviour:
   _unitDiedEvent: {fileID: 11400000, guid: 602a9b26840232a448a80b9df945af2c, type: 2}
   _unitCatalog: {fileID: 11400000, guid: 03209d13b4410b64abcc82ac9eb2a050, type: 2}
   _recruitPanel: {fileID: 547189453}
-  _projectilePrefab: {fileID: 0}
+  _projectilePrefab: {fileID: 382433561749061665, guid: a5010ca2d55d28f498234950592a4182, type: 3}
   _towerProjectilePrefab: {fileID: 6033440066557652407, guid: 034e8f7b1143b824fa43e466967273bc, type: 3}
   _gridBootstrapper: {fileID: 1079848664}
   _forbiddenZones: []
   _waveConfig: {fileID: 11400000, guid: 8fc490aef6032ca40a5a84ac2a49ae1c, type: 2}
+  _gameStateChangedEvent: {fileID: 0}
+  _gameStateRequestEvent: {fileID: 0}
+  _waveHud: {fileID: 0}
+  _pauseMenu: {fileID: 0}
   _enemySpawnPoints: []
   _allySpawnPoints:
   - {fileID: 1375149288}
@@ -1987,6 +1991,7 @@ MonoBehaviour:
   _innerWallConfig: {fileID: 11400000, guid: 68f240c62f4de314ebda582ade283e49, type: 2}
   _outerWallConfig: {fileID: 11400000, guid: 4e244715aa2f25648aa3ecc8acbbc752, type: 2}
   _wallViewManager: {fileID: 186776750}
+  _gameStateChangedEvent: {fileID: 0}
 --- !u!4 &1079848665
 Transform:
   m_ObjectHideFlags: 0
@@ -2056,6 +2061,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Core.GameBootstrapper
   _logConfig: {fileID: 11400000, guid: 23413f7c8fa881840b902195042fb8d2, type: 2}
   _gameStateChangedEvent: {fileID: 11400000, guid: 9c4bb3c31caf91d4faf695c47f1df0dc, type: 2}
+  _gameStateRequestEvent: {fileID: 0}
+  _endScreen: {fileID: 0}
 --- !u!4 &1196876921
 Transform:
   m_ObjectHideFlags: 0
