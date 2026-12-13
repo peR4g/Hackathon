@@ -7,6 +7,9 @@ namespace Hackathon.Walls
     [CreateAssetMenu(menuName = "Hackathon/Configs/Walls/Wall Config")]
     public sealed class WallConfig : ScriptableObject
     {
+        // Unity's flags dropdown пишет «Everything» как -1; по смыслу это все стороны, а не ошибка.
+        private const WallGateSides Everything = (WallGateSides)(-1);
+
         [SerializeField] private WallLayer _layer;
         [SerializeField] private int _maxHp = 100;
         [SerializeField] private GameObject _prefab;
@@ -27,7 +30,16 @@ namespace Hackathon.Walls
 
         public int GateMaxHp => _gateMaxHp;
 
-        public WallGateSides GateSides => _gateSides;
+        public WallGateSides GateSides => _gateSides == Everything ? WallGateSides.All : _gateSides;
+
+        // Инспектор может оставить «Everything» в сериализованном поле — сразу приводим его к All.
+        private void OnValidate()
+        {
+            if (_gateSides == Everything)
+            {
+                _gateSides = WallGateSides.All;
+            }
+        }
 
         public bool TryValidate(out string error)
         {
@@ -49,9 +61,10 @@ namespace Hackathon.Walls
                 return false;
             }
 
-            if (((int)_gateSides & ~(int)WallGateSides.All) != 0)
+            WallGateSides gateSides = GateSides;
+            if (((int)gateSides & ~(int)WallGateSides.All) != 0)
             {
-                error = $"{nameof(_gateSides)} contains undefined flags (got {(int)_gateSides}).";
+                error = $"{nameof(_gateSides)} contains undefined flags (got {(int)gateSides}).";
                 return false;
             }
 
