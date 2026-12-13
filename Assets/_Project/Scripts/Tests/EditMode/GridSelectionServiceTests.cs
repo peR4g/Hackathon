@@ -122,6 +122,32 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void SetPlacementRule_OverridesAvailability_AndClearingRestoresIt()
+        {
+            GridSystem grid = CreateGrid();
+            GridSelectionService selection = CreateSelection(grid);
+            Vector2Int wall = new Vector2Int(6, 4);
+            Vector2Int ground = new Vector2Int(5, 5);
+            int changed = 0;
+            selection.AvailabilityChanged += () => changed++;
+            Func<Vector2Int, bool> rule = cell => cell == wall;
+
+            selection.SetPlacementRule(rule);
+
+            Assert.That(selection.IsCellAvailable(wall), Is.True, "The rule offers the wall even though the cell is occupied.");
+            Assert.That(selection.IsCellAvailable(ground), Is.False, "Ground is rejected while the rule says walls only.");
+            Assert.That(changed, Is.EqualTo(1), "The view is told to repaint.");
+
+            selection.SetPlacementRule(rule);
+            Assert.That(changed, Is.EqualTo(1), "The same rule does not repaint again.");
+
+            selection.SetPlacementRule(null);
+            Assert.That(selection.IsCellAvailable(ground), Is.True, "Without a rule the default answer is back.");
+            Assert.That(selection.IsCellAvailable(wall), Is.False);
+            Assert.That(changed, Is.EqualTo(2));
+        }
+
+        [Test]
         public void IsCellAvailable_ReflectsZonesOccupancyAndBounds()
         {
             GridSystem grid = CreateGrid();

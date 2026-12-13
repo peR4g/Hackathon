@@ -5,9 +5,12 @@ using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Поиск пути (A*, 4 направления) по реальной сетке карты. Собственной сетки здесь нет:
+    // Поиск пути (A*, 8 направлений — включая диагонали) по реальной сетке карты. Собственной сетки здесь нет:
     // границы, проходимость и перевод координат берутся из IWalkabilityGrid (его реализует
     // GridSystem), поэтому стены, постройки, препятствия и проломы поиску видны сразу.
+    //
+    // Диагональ разрешена, только когда свободны обе смежные прямые клетки (без срезания углов), стоит 14
+    // против 10 за прямую — так путь идёт наискосок, но не пролезает в щель между двумя стенами.
     //
     // Ворота — единственное, что зависит от команды юнита: союзникам они не мешают,
     // а врагу вход в клетку целых ворот стоит дороже обхода, сломанных — как обычный шаг.
@@ -16,17 +19,26 @@ namespace Hackathon.Combat
         // во сколько клеток (поверх шага) обходится врагу вход в целые ворота, если цена не задана
         public const int DefaultIntactGatePathCost = 10;
 
-        private const int MoveStepCost = 1;
+        // цена шага в десятых клетки: прямая — 10, диагональ — 14 (√2 · 10)
+        private const int MoveStepCost = 10;
+        private const int DiagonalStepCost = 14;
+
+        // сколько направлений перебирает поиск: 4 прямых, затем 4 диагонали
+        private const int DirectionCount = 8;
 
         private readonly IWalkabilityGrid _grid;
         private readonly int _width;
         private readonly int _height;
         private readonly int _intactGatePathCost;
+        private readonly Func<Vector2Int, bool> _barricade;
         private readonly Dictionary<Vector2Int, IGate> _gatesByCell = new Dictionary<Vector2Int, IGate>();
 
         // intactGatePathCost — во сколько клеток условно обходится врагу ломка целых ворот:
         // враг идёт в обход, пока обход не длиннее этой цены.
-        public PathfindingGrid(IWalkabilityGrid grid, int intactGatePathCost = DefaultIntactGatePathCost)
+        // barricade (необязательно) — низкая преграда (внешнее кольцо): ходить сквозь неё нельзя, но стрелок
+        // видит и бьёт сквозь неё, поэтому обзор её пропускает.
+        public PathfindingGrid(IWalkabilityGrid grid, int intactGatePathCost = DefaultIntactGatePathCost,
+            Func<Vector2Int, bool> barricade = null)
         {
             _grid = grid ?? throw new ArgumentNullException(nameof(grid));
             if (intactGatePathCost < 1)
@@ -37,6 +49,7 @@ namespace Hackathon.Combat
             _width = grid.Width;
             _height = grid.Height;
             _intactGatePathCost = intactGatePathCost;
+            _barricade = barricade;
         }
 
         public bool IsWalkable(Vector2Int cell)
@@ -108,33 +121,35 @@ namespace Hackathon.Combat
         // intactGate — целые ворота на отрезке, если отрезок упирается именно в них.
         public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate)
         {
-            return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false);
+            return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false, sightPassesBarricade: false);
         }
 
         public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team = UnitTeam.Ally)
         {
-            return Blocked(from, to, team, out _, new RectInt(), alongWalls: false);
+            return Blocked(from, to, team, out _, new RectInt(), alongWalls: false, sightPassesBarricade: false);
         }
 
         // Обзор стрелка до юнита: чужая стена или (для врага) целые ворота на прямой. Не считаются клетка самой
         // цели и стена, на которой стоит стрелок или цель, — иначе лучник на стене не мог бы ни стрелять с неё
-        // (в том числе вдоль своей стены), ни быть целью.
+        // (в том числе вдоль своей стены), ни быть целью. Барикада (внешнее кольцо) обзору не мешает.
         public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team)
         {
             Vector2Int targetCell = WorldToCell(to);
-            return Blocked(from, to, team, out _, new RectInt(targetCell.x, targetCell.y, 1, 1), alongWalls: true);
+            return Blocked(from, to, team, out _, new RectInt(targetCell.x, targetCell.y, 1, 1), alongWalls: true, sightPassesBarricade: true);
         }
 
         // Обзор стрелка до постройки (ратуша, ворота): её собственные клетки не считаются.
         public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team, RectInt targetCells)
         {
-            return Blocked(from, to, team, out _, targetCells, alongWalls: false);
+            return Blocked(from, to, team, out _, targetCells, alongWalls: false, sightPassesBarricade: true);
         }
 
         // Общая проверка прямой: отрезок from → to, клетки targetCells пропускаются. alongWalls — проверка
         // обзора: непроходимые клетки, идущие по прямой от клетки стрелка и к клетке цели, не мешают (стена,
-        // на которой кто-то из них стоит); мешает только стена между ними.
-        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate, RectInt targetCells, bool alongWalls)
+        // на которой кто-то из них стоит); мешает только стена между ними. sightPassesBarricade — барикада
+        // на прямой обзору не мешает (только обзору: ходьбе она мешает всегда).
+        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate, RectInt targetCells,
+            bool alongWalls, bool sightPassesBarricade)
         {
             Vector2Int currentCell = WorldToCell(from);
             float cellSize = _grid.CellSize;
@@ -182,6 +197,13 @@ namespace Hackathon.Combat
                     onShootersWall = false; // прямая сошла со стены — дальше стены чужие
                 }
 
+                // барикада (внешнее кольцо) мешает ходьбе, но не обзору — клетка пропускается целиком,
+                // даже если это кольцевые ворота: на середине стороны внешнего кольца стоят именно они.
+                if (sightPassesBarricade && IsSeeThrough(cell))
+                {
+                    continue;
+                }
+
                 if (team == UnitTeam.Enemy && _gatesByCell.TryGetValue(cell, out IGate gate) && !gate.IsBreached)
                 {
                     intactGate = gate;
@@ -189,7 +211,12 @@ namespace Hackathon.Combat
                 }
 
                 intactGate = null;
-                if (!InBounds(cell) || !IsPassable(cell))
+                if (!InBounds(cell))
+                {
+                    return true;
+                }
+
+                if (!IsPassable(cell))
                 {
                     return true;
                 }
@@ -197,6 +224,12 @@ namespace Hackathon.Combat
 
             intactGate = null;
             return false;
+        }
+
+        // Клетка не мешает обзору: проходимая или низкая преграда (барикада) — сквозь неё стреляют.
+        private bool IsSeeThrough(Vector2Int cell)
+        {
+            return _barricade != null && _barricade(cell);
         }
 
         // Кратчайший путь по свободным клеткам; для врага — самый дешёвый с учётом ворот.
@@ -262,12 +295,17 @@ namespace Hackathon.Combat
                 }
 
                 Vector2Int cell = new Vector2Int(current % _width, current / _width);
-                for (int dir = 0; dir < 4; dir++)
+                for (int dir = 0; dir < DirectionCount; dir++)
                 {
                     Vector2Int neighbor = Neighbor(cell, dir);
                     if (!InBounds(neighbor) || !IsPassable(neighbor))
                     {
                         continue;
+                    }
+
+                    if (dir >= 4 && !CanCutCorner(cell, neighbor))
+                    {
+                        continue; // диагональ сквозь щель между двумя непроходимыми клетками
                     }
 
                     int neighborIndex = CellIndex(neighbor);
@@ -276,7 +314,7 @@ namespace Hackathon.Combat
                         continue;
                     }
 
-                    int newGScore = gScore[current] + StepCost(neighbor, team);
+                    int newGScore = gScore[current] + StepCost(neighbor, team, dir >= 4);
                     if (newGScore < gScore[neighborIndex])
                     {
                         gScore[neighborIndex] = newGScore;
@@ -322,13 +360,22 @@ namespace Hackathon.Combat
             return IsWalkable(cell) || _gatesByCell.ContainsKey(cell);
         }
 
-        // Шаг в клетку: обычный — 1, в клетку целых ворот для врага — 1 + цена ломки.
-        private int StepCost(Vector2Int cell, UnitTeam team)
+        // Шаг в клетку: прямая — 10, диагональ — 14; вход в целые ворота для врага — плюс цена ломки
+        // (она задана в клетках, поэтому переводится в те же десятые).
+        private int StepCost(Vector2Int cell, UnitTeam team, bool diagonal)
         {
             bool intactGate = team == UnitTeam.Enemy
                 && _gatesByCell.TryGetValue(cell, out IGate gate)
                 && !gate.IsBreached;
-            return intactGate ? MoveStepCost + _intactGatePathCost : MoveStepCost;
+            int step = diagonal ? DiagonalStepCost : MoveStepCost;
+            return intactGate ? step + _intactGatePathCost * MoveStepCost : step;
+        }
+
+        // Диагональ клетка → neighbor проходит, только если обе прямые клетки между ними проходимы:
+        // иначе юнит срезал бы угол сквозь стену.
+        private bool CanCutCorner(Vector2Int from, Vector2Int to)
+        {
+            return IsPassable(new Vector2Int(to.x, from.y)) && IsPassable(new Vector2Int(from.x, to.y));
         }
 
         // Свободные клетки, прилегающие к запретной области цели: волна идёт от клетки цели
@@ -347,10 +394,15 @@ namespace Hackathon.Combat
                 for (int i = 0; i < levelSize; i++)
                 {
                     Vector2Int cell = frontier.Dequeue();
-                    for (int dir = 0; dir < 4; dir++)
+                    for (int dir = 0; dir < DirectionCount; dir++)
                     {
                         Vector2Int neighbor = Neighbor(cell, dir);
                         if (!InBounds(neighbor) || visited[CellIndex(neighbor)])
+                        {
+                            continue;
+                        }
+
+                        if (dir >= 4 && !CanCutCorner(cell, neighbor))
                         {
                             continue;
                         }
@@ -393,10 +445,15 @@ namespace Hackathon.Combat
                     return cell; // волна дошла до этого кандидата раньше остальных
                 }
 
-                for (int dir = 0; dir < 4; dir++)
+                for (int dir = 0; dir < DirectionCount; dir++)
                 {
                     Vector2Int neighbor = Neighbor(cell, dir);
                     if (!InBounds(neighbor) || visited[CellIndex(neighbor)] || !IsPassable(neighbor))
+                    {
+                        continue;
+                    }
+
+                    if (dir >= 4 && !CanCutCorner(cell, neighbor))
                     {
                         continue;
                     }
@@ -409,12 +466,20 @@ namespace Hackathon.Combat
             return null;
         }
 
-        // Соседняя клетка по одному из четырёх направлений: 0 — +x, 1 — −x, 2 — +z, 3 — −z.
+        // Соседняя клетка по направлению: 0–3 прямые (+x, −x, +z, −z), 4–7 диагонали (те же пары по кругу).
         private static Vector2Int Neighbor(Vector2Int cell, int dir)
         {
-            return new Vector2Int(
-                cell.x + (dir == 0 ? 1 : dir == 1 ? -1 : 0),
-                cell.y + (dir == 2 ? 1 : dir == 3 ? -1 : 0));
+            switch (dir)
+            {
+                case 0: return new Vector2Int(cell.x + 1, cell.y);
+                case 1: return new Vector2Int(cell.x - 1, cell.y);
+                case 2: return new Vector2Int(cell.x, cell.y + 1);
+                case 3: return new Vector2Int(cell.x, cell.y - 1);
+                case 4: return new Vector2Int(cell.x + 1, cell.y + 1);
+                case 5: return new Vector2Int(cell.x + 1, cell.y - 1);
+                case 6: return new Vector2Int(cell.x - 1, cell.y + 1);
+                default: return new Vector2Int(cell.x - 1, cell.y - 1);
+            }
         }
 
         private int TotalCost(int cellIndex, int[] gScore, int endIndex)
@@ -424,8 +489,11 @@ namespace Hackathon.Combat
                 return int.MaxValue;
             }
 
-            int heuristic = Math.Abs(cellIndex % _width - endIndex % _width)
-                + Math.Abs(cellIndex / _width - endIndex / _width);
+            int dx = Math.Abs(cellIndex % _width - endIndex % _width);
+            int dy = Math.Abs(cellIndex / _width - endIndex / _width);
+            // диагональное расстояние в тех же десятых: диагоналей — min, остаток — прямыми.
+            // Эвристика кратчайшего пути на 8 направлений и не переоценивает его.
+            int heuristic = (Math.Max(dx, dy) - Math.Min(dx, dy)) * MoveStepCost + Math.Min(dx, dy) * DiagonalStepCost;
             return gScore[cellIndex] + heuristic;
         }
 

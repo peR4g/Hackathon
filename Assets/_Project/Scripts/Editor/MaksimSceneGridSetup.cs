@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Hackathon.Buildings;
 using Hackathon.Combat;
+using Hackathon.Core;
 using Hackathon.Grid;
 using Hackathon.UI;
 using UnityEditor;
@@ -48,6 +49,7 @@ namespace Hackathon.Editor
         private const string RecruitPanelMenuPath = "Hackathon/Scenes/Maksim Scene - Add Recruit Panel";
         private const string RecruitPanelPrefabPath = "Assets/_Project/UI/Prefabs/RecruitPanel.prefab";
         private const string RecruitPanelRootName = "RecruitPanel";
+        private const string AlignMenuPath = "Hackathon/Scenes/Maksim Scene - Align Combat With Alexey 2";
 
         // папки маркёров под CombatBootstrapper — в них лежат маркёры для полей боёвки
         private const string ForbiddenZoneGroup = "Запретные зоны";
@@ -64,6 +66,18 @@ namespace Hackathon.Editor
         private const string UnitCatalogPath = "Assets/_Project/ScriptableObjects/Configs/Combat/UnitCatalog.asset";
         private const string DefaultRecruitUnitId = "melee";     // так юнит записан в BarracksConfig
         private const string DefaultRecruitUnitName = "Мечник"; // как он зовётся в панели найма
+        private const string EnemyArcherConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyArcherConfig.asset";
+
+        // GameBootstrapper: в MaksimScene его нет, а без него не настраивается лог и состояние игры
+        private const string GameBootstrapperRootName = "GameBootstrapper";
+        private const string DebugLogConfigPath = "Assets/_Project/ScriptableObjects/Configs/DebugLogConfig.asset";
+        private const string GameStateChangedPath = "Assets/_Project/ScriptableObjects/Events/GameStateChanged.asset";
+
+        // волны врагов: ассет конфига и стартовые значения — три волны с ростом, первая через 20 с
+        private const string WaveConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyWavesConfig.asset";
+        private const float FirstWaveDelay = 20f;
+        private const float WaveInterval = 45f;
+        private static readonly int[] WaveSizes = { 8, 14, 20 };
 
         // лучники: конфиги юнитов и действие ставятся рядом с остальной боёвкой
         private const string CombatConfigFolder = "Assets/_Project/ScriptableObjects/Configs/Combat";
@@ -273,6 +287,275 @@ namespace Hackathon.Editor
 
             SetReference(bootstrapper, "_recruitPanel", view);
             report.Add("RecruitPanel привязан к CombatBootstrapper.");
+        }
+
+        // Седьмой пункт: приводит боевую часть сцены к раскладке Alexey2 — враги и станции снаружи колец стен,
+        // маркёров периметра и ворот нет (кольцевые ворота боёвка берёт из WallSystem), есть GameBootstrapper.
+        [MenuItem(AlignMenuPath)]
+        public static void AlignCombatWithAlexey2()
+        {
+            RunSetup("Align Combat With Alexey 2", AlignCombatWithAlexey2Scene);
+        }
+
+        private static void AlignCombatWithAlexey2Scene(Scene target, List<string> report)
+        {
+            GameObject combatRoot = FindRoot(target, TargetCombatRootName);
+            CombatBootstrapper bootstrapper = combatRoot != null ? combatRoot.GetComponent<CombatBootstrapper>() : null;
+            if (bootstrapper == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{TargetCombatRootName}' with a CombatBootstrapper.");
+            }
+
+            RemoveGroup(combatRoot, ForbiddenZoneGroup, report);
+            RemoveGroup(combatRoot, GateGroup, report);
+
+            // точки врагов заменяются волнами: спавн идёт с краёв карты
+            RemoveGroup(combatRoot, EnemySpawnGroup, report);
+
+            EnsureGameBootstrapper(target, report);
+
+            // точки союзников и станции — раскладка Alexey2 (AlexeyCombatSceneSetup.AllyPoints/AllyStations):
+            // между кольцами стен и внешним краем, чтобы врагам приходилось ломать кольцевые ворота
+            Transform allyGroup = FindOrCreateGroup(combatRoot.transform, AllySpawnGroup);
+            Transform stationGroup = FindOrCreateGroup(combatRoot.transform, AllyStationGroup);
+
+            ArmyPoint[] allies = PlaceArmyPoints(allyGroup, CreateAlexey2AllyPoints(), report);
+            Transform[] stations = PlaceMarkers(stationGroup, CreateAlexey2Stations());
+
+            // временная сетка — та же, что GridBootstrapper создаст в Play: маркеры обязаны встать в её клетки
+            GameObject gridView = FindRoot(target, GridViewName);
+            GridBootstrapper gridBootstrapper = gridView != null ? gridView.GetComponent<GridBootstrapper>() : null;
+            if (gridBootstrapper == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
+            }
+
+            ValidateAlexey2Markers(LoadGridConfig(gridBootstrapper), allies, stations, report);
+
+            SetReference(bootstrapper, "_gridBootstrapper", gridBootstrapper);
+            SetReference(bootstrapper, "_waveConfig", EnsureWaveConfig(report));
+            SetArray(bootstrapper, "_forbiddenZones", Array.Empty<UnityEngine.Object>());
+            SetArray(bootstrapper, "_gateMarkers", Array.Empty<UnityEngine.Object>());
+            SetArray(bootstrapper, "_enemySpawnPoints", Array.Empty<UnityEngine.Object>());
+            SetArray(bootstrapper, "_allySpawnPoints", allies);
+            SetArray(bootstrapper, "_allyStationPoints", stations);
+            report.Add("Боевая часть приведена к Alexey2: маркёры периметра и ворот и точки врагов убраны, враги приходят волнами с краёв карты.");
+            report.Add("Пункт «Enclose Base With Gates» снова добавит маркёры периметра — после него повторите этот пункт.");
+        }
+
+        // Конфиг волн врагов. Существующий не меняется: времена и состав правятся в инспекторе.
+        private static CombatWaveConfig EnsureWaveConfig(List<string> report)
+        {
+            CombatWaveConfig config = AssetDatabase.LoadAssetAtPath<CombatWaveConfig>(WaveConfigPath);
+            if (config != null)
+            {
+                report.Add("Конфиг волн «" + config.name + "» уже есть: правьте времена и состав в инспекторе.");
+                return config;
+            }
+
+            CombatUnitConfig enemy = LoadAsset<CombatUnitConfig>(EnemyConfigPath);
+            config = ScriptableObject.CreateInstance<CombatWaveConfig>();
+            AssetDatabase.CreateAsset(config, WaveConfigPath);
+
+            SerializedObject serialized = new SerializedObject(config);
+            SetNumber(serialized, "_timeToFirstWave", FirstWaveDelay);
+            SetNumber(serialized, "_intervalBetweenWaves", WaveInterval);
+
+            SerializedProperty waves = serialized.FindProperty("_waves");
+            waves.arraySize = WaveSizes.Length;
+            for (int i = 0; i < WaveSizes.Length; i++)
+            {
+                SerializedProperty enemies = waves.GetArrayElementAtIndex(i).FindPropertyRelative("_enemies");
+                enemies.arraySize = 1;
+                SerializedProperty enemyEntry = enemies.GetArrayElementAtIndex(0);
+                enemyEntry.FindPropertyRelative("_unitConfig").objectReferenceValue = enemy;
+                enemyEntry.FindPropertyRelative("_count").intValue = WaveSizes[i];
+            }
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssetIfDirty(config); // только этот ассет
+
+            report.Add("Создан конфиг волн «" + config.name + "»: первая через " + FirstWaveDelay + " с, далее каждые "
+                + WaveInterval + " с, врагов по волнам " + string.Join("/", WaveSizes) + " («" + enemy.name + "»).");
+            return config;
+        }
+
+        // Удаляет папку маркёров целиком: у раскладки Alexey2 этих маркеров нет.
+        private static void RemoveGroup(GameObject combatRoot, string groupName, List<string> report)
+        {
+            Transform group = combatRoot.transform.Find(groupName);
+            if (group == null)
+            {
+                report.Add("Папки «" + groupName + "» нет.");
+                return;
+            }
+
+            int count = group.childCount;
+            Undo.DestroyObjectImmediate(group.gameObject);
+            report.Add("Папка «" + groupName + "» удалена вместе с маркёрами: " + count + ".");
+        }
+
+        // GameBootstrapper настраивает GameLog и состояние игры — без него сцена рабочая не по-настоящему.
+        private static void EnsureGameBootstrapper(Scene target, List<string> report)
+        {
+            GameObject root = FindRoot(target, GameBootstrapperRootName);
+            if (root == null)
+            {
+                root = new GameObject(GameBootstrapperRootName, typeof(GameBootstrapper));
+                SceneManager.MoveGameObjectToScene(root, target);
+                Undo.RegisterCreatedObjectUndo(root, "Create GameBootstrapper");
+                report.Add("Создан корень GameBootstrapper.");
+            }
+            else
+            {
+                report.Add("GameBootstrapper уже стоит в сцене.");
+            }
+
+            GameBootstrapper bootstrapper = root.GetComponent<GameBootstrapper>();
+            if (bootstrapper == null)
+            {
+                bootstrapper = Undo.AddComponent<GameBootstrapper>(root);
+            }
+
+            SetReference(bootstrapper, "_logConfig", LoadAsset<DebugLogConfig>(DebugLogConfigPath));
+            SetReference(bootstrapper, "_gameStateChangedEvent", LoadAsset<GameStateEvent>(GameStateChangedPath));
+            report.Add("GameBootstrapper привязан к конфигу лога и каналу состояния игры.");
+        }
+
+        private static MarkerLayout[] CreateAlexey2AllyPoints()
+        {
+            return new[]
+            {
+                new MarkerLayout("Точка союзника 1", AllySpawnGroup, new Vector3(0f, 0.5f, 8f), Vector3.one),
+                new MarkerLayout("Точка союзника 2", AllySpawnGroup, new Vector3(-8f, 0.5f, 0f), Vector3.one),
+                new MarkerLayout("Точка союзника 3", AllySpawnGroup, new Vector3(8f, 0.5f, 0f), Vector3.one),
+            };
+        }
+
+        private static MarkerLayout[] CreateAlexey2Stations()
+        {
+            return new[]
+            {
+                new MarkerLayout("Станция 1", AllyStationGroup, new Vector3(0f, 0.5f, 14f), Vector3.one),
+                new MarkerLayout("Станция 2", AllyStationGroup, new Vector3(-14f, 0.5f, 0f), Vector3.one),
+                new MarkerLayout("Станция 3", AllyStationGroup, new Vector3(14f, 0.5f, 0f), Vector3.one),
+            };
+        }
+
+        // Маркёр на месте раскладки: существующий переставляется, недостающий создаётся. Куб без коллайдера.
+        private static Transform PlaceMarker(Transform group, MarkerLayout layout)
+        {
+            Transform marker = group.Find(layout.Name);
+            if (marker == null)
+            {
+                GameObject created = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Undo.RegisterCreatedObjectUndo(created, "Align Combat With Alexey 2");
+                SceneManager.MoveGameObjectToScene(created, group.gameObject.scene);
+                created.name = layout.Name;
+                marker = created.transform;
+                marker.SetParent(group, false);
+                Undo.DestroyObjectImmediate(created.GetComponent<Collider>()); // у маркёров коллайдера нет
+            }
+
+            Undo.RecordObject(marker, "Move Combat Marker");
+            marker.position = layout.Position;
+            marker.localScale = layout.Scale;
+            return marker;
+        }
+
+        private static Transform[] PlaceMarkers(Transform group, MarkerLayout[] layouts)
+        {
+            var markers = new Transform[layouts.Length];
+            for (int i = 0; i < layouts.Length; i++)
+            {
+                markers[i] = PlaceMarker(group, layouts[i]);
+            }
+
+            return markers;
+        }
+
+        // Точки армии: маркер + ArmyPoint с конфигом союзника. Все союзные точки одинаковые, число — максимум.
+        private static ArmyPoint[] PlaceArmyPoints(Transform group, MarkerLayout[] layouts, List<string> report)
+        {
+            CombatUnitConfig allyConfig = LoadAsset<CombatUnitConfig>(AllyConfigPath);
+
+            var points = new ArmyPoint[layouts.Length];
+            for (int i = 0; i < layouts.Length; i++)
+            {
+                Transform marker = PlaceMarker(group, layouts[i]);
+                ArmyPoint point = marker.GetComponent<ArmyPoint>();
+                if (point == null)
+                {
+                    point = Undo.AddComponent<ArmyPoint>(marker.gameObject);
+                }
+
+                SetReference(point, "_unitConfig", allyConfig);
+                SetInteger(point, "_unitCount", ArmyFormation.MaxUnits);
+                points[i] = point;
+            }
+
+            UnitTagSync.EnsureTagsExist(new[] { allyConfig.UnitTag });
+            report.Add("Точки армии союзников расставлены: " + layouts.Length + ".");
+            return points;
+        }
+
+        // Проверка маркеров той же временной сеткой, что GridBootstrapper создаст в Play: клетки спавна
+        // проходимы, клетки станций разрешают юнитов и не совпадают. Иначе сцена не сохраняется.
+        private static void ValidateAlexey2Markers(
+            GridConfig config, ArmyPoint[] allies, Transform[] stations, List<string> report)
+        {
+            using (GridSystem grid = new GridSystem(config))
+            {
+                CombatDeployment deployment = new CombatDeployment(grid);
+                try
+                {
+                    for (int i = 0; i < allies.Length; i++)
+                    {
+                        ValidateSpawnCell(deployment, allies[i].transform, "Точка союзника", report);
+                    }
+
+                    var usedCells = new HashSet<Vector2Int>();
+                    for (int i = 0; i < stations.Length; i++)
+                    {
+                        if (!deployment.TryGetCellPosition(stations[i].position, out Vector2Int cell, out _))
+                        {
+                            throw new InvalidOperationException($"Станция {stations[i].name} стоит за пределами карты.");
+                        }
+
+                        if (!deployment.CanPlaceStation(cell))
+                        {
+                            throw new InvalidOperationException(
+                                $"Станция {stations[i].name} в клетке {cell} не разрешает юнитов (стена, постройка или зона).");
+                        }
+
+                        if (!usedCells.Add(cell))
+                        {
+                            throw new InvalidOperationException($"Две станции делят клетку {cell}.");
+                        }
+
+                        report.Add(stations[i].name + ": клетка " + cell + " (станция).");
+                    }
+                }
+                finally
+                {
+                    deployment.Dispose();
+                }
+            }
+        }
+
+        private static void ValidateSpawnCell(CombatDeployment deployment, Transform marker, string role, List<string> report)
+        {
+            if (!deployment.TryGetCellPosition(marker.position, out Vector2Int cell, out _))
+            {
+                throw new InvalidOperationException($"{role} {marker.name} стоит за пределами карты.");
+            }
+
+            if (!deployment.IsWalkable(cell))
+            {
+                throw new InvalidOperationException($"{role} {marker.name} в клетке {cell} непроходима (стена или зона).");
+            }
+
+            report.Add(marker.name + ": клетка " + cell + ".");
         }
 
         // Общая часть пунктов меню: открывает сцену, выполняет настройку одной группой Undo и сохраняет результат.
@@ -1199,6 +1482,31 @@ namespace Hackathon.Editor
                 property.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
             }
 
+            serialized.ApplyModifiedProperties();
+        }
+
+        private static T LoadAsset<T>(string path)
+            where T : UnityEngine.Object
+        {
+            T asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset == null)
+            {
+                throw new InvalidOperationException($"Missing asset {path}.");
+            }
+
+            return asset;
+        }
+
+        private static void SetInteger(UnityEngine.Object owner, string propertyName, int value)
+        {
+            SerializedObject serialized = new SerializedObject(owner);
+            SerializedProperty property = serialized.FindProperty(propertyName);
+            if (property == null)
+            {
+                throw new InvalidOperationException($"{owner.GetType().Name} has no serialized field '{propertyName}'.");
+            }
+
+            property.intValue = value;
             serialized.ApplyModifiedProperties();
         }
     }

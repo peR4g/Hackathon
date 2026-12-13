@@ -60,6 +60,9 @@ namespace Hackathon.Grid
         /// <summary>Population created in <c>Awake</c>; null until then or when validation failed. Read-only access for other scene-local bootstrappers.</summary>
         public PopulationSystem Population => _populationSystem;
 
+        /// <summary>Hover/selection service of the grid view; null before <c>Awake</c>. Other modules set placement rules on it.</summary>
+        public GridSelectionService Selection => _selection;
+
         private void Awake()
         {
             if (_config == null)

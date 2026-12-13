@@ -101,7 +101,7 @@ namespace Hackathon.Tests.EditMode
             int changed = 0;
             flow.Changed += delegate { changed++; };
 
-            Assert.That(flow.TryOpen(Barracks, new[] { "bowman", "archer", "melee" }, 5, out string skippedIds), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "bowman", "archer", "melee" }, out string skippedIds), Is.True);
 
             Assert.That(skippedIds, Is.EqualTo("bowman"));
             Assert.That(flow.Options, Has.Count.EqualTo(2));
@@ -113,25 +113,38 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void Open_SelectsTheFirstUnit_WithOneUnitInBatch()
+        public void Open_SelectsTheFirstUnit_WithAFullWarriorSquad()
         {
             RecruitFlow flow = CreateFlow();
 
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, out _), Is.True);
 
             Assert.That(flow.SelectedIndex, Is.EqualTo(0));
             Assert.That(flow.Selected.Value.Id, Is.EqualTo("melee"));
-            Assert.That(flow.Count, Is.EqualTo(1));
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.WarriorSquadSize), "Warriors always come in full squads of five.");
         }
 
-        [TestCase(3, 3)]
-        [TestCase(99, 5)]
-        public void Open_BatchLimit_IsCappedByTheBarracks_AndByArmyPointSize(int barracksLimit, int expectedLimit)
+        // отряд полного состава зависит от типа: лучники идут по четыре
+        [Test]
+        public void Select_ArcherSwitchesToTheArcherSquadSize_WarriorBackToFive()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, barracksLimit, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, out _), Is.True);
 
-            Assert.That(flow.MaxCount, Is.EqualTo(expectedLimit));
+            Assert.That(flow.TrySelect(1), Is.True);
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.ArcherSquadSize), "Archers always come in squads of four.");
+
+            Assert.That(flow.TrySelect(0), Is.True);
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.WarriorSquadSize), "Back to the warrior squad.");
+        }
+
+        [Test]
+        public void Open_IgnoresTheBarracksQueueSize()
+        {
+            RecruitFlow flow = CreateFlow();
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
+
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.WarriorSquadSize));
         }
 
         [Test]
@@ -139,7 +152,7 @@ namespace Hackathon.Tests.EditMode
         {
             RecruitFlow flow = CreateFlow();
 
-            Assert.That(flow.TryOpen(Barracks, new[] { "bowman", "knight" }, 5, out string skippedIds), Is.False);
+            Assert.That(flow.TryOpen(Barracks, new[] { "bowman", "knight" }, out string skippedIds), Is.False);
 
             Assert.That(skippedIds, Is.EqualTo("bowman, knight"));
             Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Idle));
@@ -150,9 +163,9 @@ namespace Hackathon.Tests.EditMode
         public void Open_WhenNothingIsKnown_ClosesThePreviousRecruit()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
 
-            Assert.That(flow.TryOpen(OtherBarracks, new[] { "bowman" }, 5, out _), Is.False);
+            Assert.That(flow.TryOpen(OtherBarracks, new[] { "bowman" }, out _), Is.False);
 
             Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Idle));
             Assert.That(flow.SourceName, Is.Empty);
@@ -162,17 +175,15 @@ namespace Hackathon.Tests.EditMode
         public void Open_WhileOpen_ReplacesTheOrder()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, out _), Is.True);
             flow.TrySelect(1);
-            flow.ChangeCount(4);
 
-            Assert.That(flow.TryOpen(OtherBarracks, new[] { "archer" }, 2, out _), Is.True);
+            Assert.That(flow.TryOpen(OtherBarracks, new[] { "archer" }, out _), Is.True);
 
             Assert.That(flow.SourceName, Is.EqualTo(OtherBarracks));
             Assert.That(flow.Options, Has.Count.EqualTo(1));
             Assert.That(flow.SelectedIndex, Is.EqualTo(0));
-            Assert.That(flow.Count, Is.EqualTo(1), "A new order starts with one unit.");
-            Assert.That(flow.MaxCount, Is.EqualTo(2));
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.ArcherSquadSize), "A new order takes the squad size of its own unit.");
         }
 
         [Test]
@@ -180,9 +191,8 @@ namespace Hackathon.Tests.EditMode
         {
             RecruitFlow flow = CreateFlow();
 
-            Assert.Throws<ArgumentException>(() => flow.TryOpen(" ", new[] { "melee" }, 5, out _));
-            Assert.Throws<ArgumentNullException>(() => flow.TryOpen(Barracks, null, 5, out _));
-            Assert.Throws<ArgumentOutOfRangeException>(() => flow.TryOpen(Barracks, new[] { "melee" }, 0, out _));
+            Assert.Throws<ArgumentException>(() => flow.TryOpen(" ", new[] { "melee" }, out _));
+            Assert.Throws<ArgumentNullException>(() => flow.TryOpen(Barracks, null, out _));
             Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Idle), "A rejected open changes nothing.");
         }
 
@@ -193,51 +203,17 @@ namespace Hackathon.Tests.EditMode
             Assert.Throws<ArgumentNullException>(() => new RecruitFlow(_catalog, null));
         }
 
-        // ---------- Выбор юнита и числа ----------
+        // ---------- Выбор юнита ----------
 
         [Test]
-        public void ChangeCount_StaysInsideOneAndBatchLimit()
+        public void TrySelect_PicksAnotherUnit_AndTakesItsSquadSize()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 3, out _), Is.True);
-
-            flow.ChangeCount(10);
-            Assert.That(flow.Count, Is.EqualTo(3), "The batch cannot outgrow the barracks limit.");
-
-            flow.ChangeCount(-10);
-            Assert.That(flow.Count, Is.EqualTo(1), "A batch is never empty.");
-        }
-
-        [Test]
-        public void ChangeCount_WhenCountCannotMove_RaisesNoChanged()
-        {
-            RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
-            int changed = 0;
-            flow.Changed += delegate { changed++; };
-
-            flow.ChangeCount(-1);
-            flow.ChangeCount(1);
-            Assert.That(changed, Is.EqualTo(1), "Only the step that moved the count redraws the panel.");
-            Assert.That(flow.Count, Is.EqualTo(2));
-
-            flow.ChangeCount(99);
-            Assert.That(flow.Count, Is.EqualTo(5));
-            flow.ChangeCount(1);
-            Assert.That(changed, Is.EqualTo(2), "Pushing past the batch limit does not redraw the panel.");
-        }
-
-        [Test]
-        public void TrySelect_PicksAnotherUnit_AndKeepsTheCount()
-        {
-            RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, 5, out _), Is.True);
-            flow.ChangeCount(1);
-
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, out _), Is.True);
             Assert.That(flow.TrySelect(1), Is.True);
 
             Assert.That(flow.Selected.Value.Id, Is.EqualTo("archer"));
-            Assert.That(flow.Count, Is.EqualTo(2), "Choosing another unit keeps the chosen number.");
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.ArcherSquadSize), "Choosing the archer switches to the archer squad.");
         }
 
         [Test]
@@ -245,7 +221,7 @@ namespace Hackathon.Tests.EditMode
             [Values(-1, 2)] int optionIndex)
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee", "archer" }, out _), Is.True);
 
             Assert.That(flow.TrySelect(optionIndex), Is.False);
             Assert.That(flow.SelectedIndex, Is.EqualTo(0));
@@ -257,7 +233,7 @@ namespace Hackathon.Tests.EditMode
         public void TryPlace_BeforeConfirm_IsIgnored()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             int requested = 0;
             flow.ArmyRequested += delegate { requested++; };
 
@@ -271,10 +247,9 @@ namespace Hackathon.Tests.EditMode
         {
             RecruitFlow flow = CreateFlow();
             // выбран не первый юнит списка: мечник, а не лучник (лучнику нужна стена)
-            Assert.That(flow.TryOpen(Barracks, new[] { "archer", "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "archer", "melee" }, out _), Is.True);
             flow.TrySelect(1);
-            flow.ChangeCount(2);
-            Assert.That(flow.Count, Is.EqualTo(3));
+            Assert.That(flow.Count, Is.EqualTo(RecruitFlow.WarriorSquadSize));
             Assert.That(flow.TryConfirm(), Is.True);
 
             int requested = 0;
@@ -293,7 +268,7 @@ namespace Hackathon.Tests.EditMode
 
             Assert.That(requested, Is.EqualTo(1));
             Assert.That(requestedUnit.Id, Is.EqualTo("melee"));
-            Assert.That(requestedCount, Is.EqualTo(3));
+            Assert.That(requestedCount, Is.EqualTo(RecruitFlow.WarriorSquadSize), "The whole warrior squad is requested.");
             Assert.That(requestedCell, Is.EqualTo(ZoneCell));
             Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Idle));
             Assert.That(flow.Options, Is.Empty);
@@ -304,7 +279,7 @@ namespace Hackathon.Tests.EditMode
         public void TryPlace_InCorridor_IsAccepted()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
 
             Assert.That(flow.TryPlace(CorridorCell), Is.True, "The corridor is where the grid allows units to stand.");
@@ -316,7 +291,7 @@ namespace Hackathon.Tests.EditMode
         {
             Vector2Int cell = CellOf(where);
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
             int rejected = 0;
             int requested = 0;
@@ -336,7 +311,7 @@ namespace Hackathon.Tests.EditMode
         {
             RecruitFlow flow = CreateFlow();
             Assert.That(_deployment.TryReserveStation(AnotherArmy, CreateUnit(), ZoneCell), Is.True);
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
 
             Assert.That(flow.TryPlace(ZoneCell), Is.False, "A station cell belongs to the army standing on it.");
@@ -349,7 +324,7 @@ namespace Hackathon.Tests.EditMode
         public void TryPlace_Archer_OnWallCell_RequestsTheArcherArmy()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "archer" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "archer" }, out _), Is.True);
             flow.TryConfirm();
             string requestedId = null;
             flow.ArmyRequested += delegate(UnitCatalog.Unit unit, int count, Vector2Int cell) { requestedId = unit.Id; };
@@ -363,7 +338,7 @@ namespace Hackathon.Tests.EditMode
         public void TryPlace_Archer_OnGroundCell_IsRejected()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "archer" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "archer" }, out _), Is.True);
             flow.TryConfirm();
             int requested = 0;
             flow.ArmyRequested += delegate { requested++; };
@@ -377,7 +352,7 @@ namespace Hackathon.Tests.EditMode
         public void TryPlace_Melee_OnWallCell_IsRejected()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
 
             Assert.That(flow.TryPlace(WallCell), Is.False, "Only archers are placed on walls.");
@@ -389,7 +364,7 @@ namespace Hackathon.Tests.EditMode
         {
             Assert.That(_deployment.TryReserveStation(AnotherArmy, CreateUnit(), WallCell, onWall: true), Is.True);
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "archer" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "archer" }, out _), Is.True);
             flow.TryConfirm();
 
             Assert.That(flow.TryPlace(WallCell), Is.False, "One wall cell hosts one army.");
@@ -401,7 +376,7 @@ namespace Hackathon.Tests.EditMode
         {
             Assert.That(_grid.TryOccupy(ZoneCell, CellOccupantType.Building), Is.True);
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
             Assert.That(flow.TryPlace(ZoneCell), Is.False, "A building stands in the way.");
 
@@ -414,12 +389,12 @@ namespace Hackathon.Tests.EditMode
         public void TryPlace_ArmyHandlerSeesClosedRecruit_AndMayReopenIt()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
             flow.ArmyRequested += delegate
             {
                 Assert.That(flow.CurrentPhase, Is.EqualTo(RecruitFlow.Phase.Idle), "The recruit closes before the army appears.");
-                flow.TryOpen(OtherBarracks, new[] { "archer" }, 2, out _);
+                flow.TryOpen(OtherBarracks, new[] { "archer" }, out _);
             };
 
             Assert.That(flow.TryPlace(ZoneCell), Is.True);
@@ -435,7 +410,7 @@ namespace Hackathon.Tests.EditMode
             [Values(RecruitFlow.Phase.Choosing, RecruitFlow.Phase.Placing)] RecruitFlow.Phase phase)
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             if (phase == RecruitFlow.Phase.Placing)
             {
                 flow.TryConfirm();
@@ -471,7 +446,7 @@ namespace Hackathon.Tests.EditMode
         public void CancelPlacement_WhilePlacing_ClosesTheRecruit()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             flow.TryConfirm();
 
             int changed = 0;
@@ -489,7 +464,7 @@ namespace Hackathon.Tests.EditMode
         public void CancelPlacement_WhileChoosing_KeepsTheRecruitOpen()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
 
             int changed = 0;
             flow.Changed += delegate { changed++; };
@@ -507,7 +482,7 @@ namespace Hackathon.Tests.EditMode
         public void TryConfirm_Unaffordable_RaisesPurchaseRejectedAndStaysChoosing()
         {
             RecruitFlow flow = CreateFlow(canAfford: delegate { return false; });
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             string rejection = null;
             flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
 
@@ -521,7 +496,7 @@ namespace Hackathon.Tests.EditMode
         public void TryConfirm_NoPopulation_RaisesPurchaseRejectedAndStaysChoosing()
         {
             RecruitFlow flow = CreateFlow(canAddPopulation: delegate { return false; });
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             string rejection = null;
             flow.PurchaseRejected += delegate(string reason) { rejection = reason; };
 
@@ -537,7 +512,7 @@ namespace Hackathon.Tests.EditMode
             RecruitFlow flow = CreateFlow(
                 canAfford: delegate { return true; },
                 canAddPopulation: delegate { return true; });
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             int rejected = 0;
             flow.PurchaseRejected += delegate { rejected++; };
 
@@ -551,7 +526,7 @@ namespace Hackathon.Tests.EditMode
         public void TryConfirm_WithoutPredicates_AlwaysPasses()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
 
             Assert.That(flow.TryConfirm(), Is.True);
 
@@ -563,7 +538,7 @@ namespace Hackathon.Tests.EditMode
         {
             bool affordable = true;
             RecruitFlow flow = CreateFlow(canAfford: delegate { return affordable; });
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             Assert.That(flow.TryConfirm(), Is.True);
             affordable = false;
             string rejection = null;
@@ -583,7 +558,7 @@ namespace Hackathon.Tests.EditMode
         {
             bool hasPopulation = true;
             RecruitFlow flow = CreateFlow(canAddPopulation: delegate { return hasPopulation; });
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
             Assert.That(flow.TryConfirm(), Is.True);
             hasPopulation = false;
             string rejection = null;
@@ -602,7 +577,7 @@ namespace Hackathon.Tests.EditMode
         public void CanAffordSelected_NullPredicate_IsTrue()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
 
             Assert.That(flow.CanAffordSelected, Is.True);
         }
@@ -619,7 +594,7 @@ namespace Hackathon.Tests.EditMode
         public void CanAddPopulation_NullPredicate_IsTrue()
         {
             RecruitFlow flow = CreateFlow();
-            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, 5, out _), Is.True);
+            Assert.That(flow.TryOpen(Barracks, new[] { "melee" }, out _), Is.True);
 
             Assert.That(flow.CanAddPopulation, Is.True);
         }

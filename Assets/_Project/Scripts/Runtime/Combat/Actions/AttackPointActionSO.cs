@@ -19,9 +19,11 @@ namespace Hackathon.Combat
             // лучник не подходит вплотную: бьёт издалека, как только постройка в радиусе выстрела и видна
             if (unit.IsRanged && unit.CanReach(point.Footprint))
             {
+                unit.StopMarch(); // дошёл на дистанцию выстрела — дальше стоит и стреляет
                 if (unit.TryAttack(deltaTime))
                 {
                     point.TakeDamage(unit.Damage);
+                    unit.ReportShot(point.Footprint.NearestPointTo(unit.Position)); // ближайшая к стрелку точка постройки
                 }
 
                 return;
@@ -47,6 +49,7 @@ namespace Hackathon.Combat
             // маршрут пройден — точка в зоне удара, бьём по таймеру
             if (unit.Path.Count == 0 && unit.TryAttack(deltaTime))
             {
+                unit.StopMarch(); // дошёл вплотную — марш окончен, дальше стоит и бьёт
                 point.TakeDamage(unit.Damage);
             }
         }
@@ -70,6 +73,7 @@ namespace Hackathon.Combat
                 if (unit.TryAttack(deltaTime))
                 {
                     gate.TakeDamage(unit.Damage);
+                    unit.ReportShot(gate.Center);
                 }
 
                 return;

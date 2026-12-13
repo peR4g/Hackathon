@@ -132,19 +132,18 @@ namespace Hackathon.Tests.EditMode
 
             refs.View.Bind(flow);
 
-            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Food 5, Wood 5, Iron 2"));
+            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Food 25, Wood 25, Iron 10"));
         }
 
         [Test]
-        public void CostText_MultipliesByCount()
+        public void CostText_UsesArcherSquadSize()
         {
             ViewRefs refs = CreateView();
-            RecruitFlow flow = CreateOpenFlow(CreateCatalog(UnitCost()));
-            flow.ChangeCount(1);
+            RecruitFlow flow = CreateOpenFlow(CreateCatalog(ArcherCost(), ranged: true));
 
             refs.View.Bind(flow);
 
-            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Food 10, Wood 10, Iron 4"));
+            Assert.That(refs.CostText.text, Is.EqualTo("Цена: Food 12, Wood 32, Iron 12"));
         }
 
         [Test]
@@ -277,7 +276,7 @@ namespace Hackathon.Tests.EditMode
             string countBefore = refs.Count.text;
 
             refs.View.Dispose();
-            Assert.DoesNotThrow(() => flow.ChangeCount(1));
+            Assert.DoesNotThrow(() => flow.Cancel());
 
             Assert.That(refs.Count.text, Is.EqualTo(countBefore));
         }
@@ -294,6 +293,16 @@ namespace Hackathon.Tests.EditMode
             };
         }
 
+        private static ResourceAmount[] ArcherCost()
+        {
+            return new[]
+            {
+                new ResourceAmount(ResourceType.Food, 3),
+                new ResourceAmount(ResourceType.Wood, 8),
+                new ResourceAmount(ResourceType.Iron, 3)
+            };
+        }
+
         private static bool CanPlaceAnywhere(UnitCatalog.Unit unit, Vector2Int cell)
         {
             return true;
@@ -305,17 +314,18 @@ namespace Hackathon.Tests.EditMode
             Func<int, bool> canAddPopulation = null)
         {
             var flow = new RecruitFlow(catalog, CanPlaceAnywhere, canAfford, canAddPopulation);
-            Assert.That(flow.TryOpen(Barracks, new[] { UnitId }, 5, out string skippedIds), Is.True, skippedIds);
+            Assert.That(flow.TryOpen(Barracks, new[] { UnitId }, out string skippedIds), Is.True, skippedIds);
             return flow;
         }
 
         // Каталог заполняется через SerializedObject — как в инспекторе; cost == null — юнит бесплатный.
-        private UnitCatalog CreateCatalog(ResourceAmount[] cost)
+        private UnitCatalog CreateCatalog(ResourceAmount[] cost, bool ranged = false)
         {
             CombatUnitConfig config = _world.Track(ScriptableObject.CreateInstance<CombatUnitConfig>());
             SerializedObject configSerialized = new SerializedObject(config);
             configSerialized.FindProperty("_unitTag").stringValue = "Ally";
             configSerialized.FindProperty("_wallOnly").boolValue = false;
+            configSerialized.FindProperty("_isRanged").boolValue = ranged;
             configSerialized.ApplyModifiedPropertiesWithoutUndo();
 
             UnitCatalog catalog = _world.Track(ScriptableObject.CreateInstance<UnitCatalog>());
@@ -405,8 +415,6 @@ namespace Hackathon.Tests.EditMode
             refs.OptionBackground = CreateImage("OptionBackground", refs.OptionButton.transform);
             refs.OptionLabel = CreateText("OptionLabel", refs.OptionButton.transform);
             refs.Count = CreateText("Count", refs.Panel.transform);
-            refs.Decrease = CreateButton("Decrease", refs.Panel.transform);
-            refs.Increase = CreateButton("Increase", refs.Panel.transform);
             refs.Confirm = CreateButton("Confirm", refs.Panel.transform);
             refs.Cancel = CreateButton("Cancel", refs.Panel.transform);
             refs.Hint = CreateText("Hint", refs.Panel.transform);
@@ -424,8 +432,6 @@ namespace Hackathon.Tests.EditMode
             slot.FindPropertyRelative("_background").objectReferenceValue = refs.OptionBackground;
             slot.FindPropertyRelative("_label").objectReferenceValue = refs.OptionLabel;
             serialized.FindProperty("_count").objectReferenceValue = refs.Count;
-            serialized.FindProperty("_decrease").objectReferenceValue = refs.Decrease;
-            serialized.FindProperty("_increase").objectReferenceValue = refs.Increase;
             serialized.FindProperty("_confirm").objectReferenceValue = refs.Confirm;
             serialized.FindProperty("_cancel").objectReferenceValue = refs.Cancel;
             serialized.FindProperty("_hint").objectReferenceValue = refs.Hint;
@@ -477,8 +483,6 @@ namespace Hackathon.Tests.EditMode
             public Image OptionBackground;
             public TMP_Text OptionLabel;
             public TMP_Text Count;
-            public Button Decrease;
-            public Button Increase;
             public Button Confirm;
             public Button Cancel;
             public TMP_Text Hint;

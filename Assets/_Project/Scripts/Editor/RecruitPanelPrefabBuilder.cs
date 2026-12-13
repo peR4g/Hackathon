@@ -81,13 +81,12 @@ namespace Hackathon.Editor
             countLayout.childForceExpandHeight = false;
             countLayout.childAlignment = TextAnchor.MiddleLeft;
 
-            Button decrease = CreateButton(countRow, "−", font, 36f);
+            // размер отряда не выбирается: число только показывается, кнопок нет
             TMP_Text count = CreateText(countRow, "CountText", font, 16f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
             LayoutElement countElement = count.gameObject.AddComponent<LayoutElement>();
             countElement.flexibleWidth = 1f;
             countElement.minHeight = 32f;
             countElement.preferredHeight = 32f;
-            Button increase = CreateButton(countRow, "+", font, 36f);
 
             TMP_Text cost = CreateText(panel, "Cost", font, 15f, FontStyles.Normal, TextAlignmentOptions.TopLeft);
             cost.text = "Цена: —";
@@ -97,7 +96,7 @@ namespace Hackathon.Editor
             Button confirm = CreateButton(panel, "Поставить точку армии", font, -1f);
             Button cancel = CreateButton(panel, "Отмена", font, -1f);
             TMP_Text hint = CreateText(panel, "Hint", font, 14f, FontStyles.Normal, TextAlignmentOptions.TopLeft);
-            hint.text = "Выберите юнита и число юнитов в отряде.";
+            hint.text = "Выберите юнита: отряд выйдет полного состава.";
 
             RecruitPanelView view = root.AddComponent<RecruitPanelView>();
             SerializedObject serialized = new SerializedObject(view);
@@ -115,8 +114,6 @@ namespace Hackathon.Editor
             }
 
             serialized.FindProperty("_count").objectReferenceValue = count;
-            serialized.FindProperty("_decrease").objectReferenceValue = decrease;
-            serialized.FindProperty("_increase").objectReferenceValue = increase;
             serialized.FindProperty("_confirm").objectReferenceValue = confirm;
             serialized.FindProperty("_cancel").objectReferenceValue = cancel;
             serialized.FindProperty("_hint").objectReferenceValue = hint;

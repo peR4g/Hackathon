@@ -140,10 +140,21 @@ namespace Hackathon.Combat
             if (TryAttack(deltaTime))
             {
                 FightTarget.TakeDamage(_config.Damage);
+                ReportShot(FightTarget.Position);
                 if (FightTarget.IsDead)
                 {
                     EndFight(); // победа: действие продолжается
                 }
+            }
+        }
+
+        // Сообщает системе, что лучник выстрелил: та отдаёт выстрел виду снаряда. Урон уже нанесён —
+        // для боя и тестов выстрел ничего не меняет. Мечник снаряда не пускает.
+        internal void ReportShot(Vector3 target)
+        {
+            if (_config.IsRanged)
+            {
+                _system.NotifyShot(this, target);
             }
         }
 
@@ -184,6 +195,18 @@ namespace Hackathon.Combat
         public void StartMarch()
         {
             IsMarching = true;
+        }
+
+        // Юнит больше не идёт: вышел из казармы и дошёл до станции или враг дошёл до цели.
+        // Маршрут сбрасывается — дальше поведение задаёт действие.
+        public void StopMarch()
+        {
+            if (!IsMarching)
+            {
+                return;
+            }
+
+            FinishMarch();
         }
 
         // Шаг марша на станцию: по маршруту, а на стену — с соседней клетки напрямую. true — ещё идёт.

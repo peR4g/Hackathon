@@ -82,6 +82,7 @@ namespace Hackathon.Grid
 
             _selection.HoveredCellChanged += OnHoveredCellChanged;
             _selection.SelectedCellChanged += OnSelectedCellChanged;
+            _selection.AvailabilityChanged += RefreshVisuals;
             _grid.CellChanged += OnCellChanged;
 
             _initialized = true;
@@ -149,6 +150,7 @@ namespace Hackathon.Grid
             {
                 _selection.HoveredCellChanged -= OnHoveredCellChanged;
                 _selection.SelectedCellChanged -= OnSelectedCellChanged;
+                _selection.AvailabilityChanged -= RefreshVisuals;
                 _selection = null;
             }
 
