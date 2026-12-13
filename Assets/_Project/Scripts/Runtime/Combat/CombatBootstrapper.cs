@@ -15,6 +15,10 @@ namespace Hackathon.Combat
     // делает главной целью врагов ратушу, строит юнитов, затем каждый кадр тикает систему боёв. Он же проводит
     // найм из казарм: клик по казарме открывает панель; выбранный отряд выходит из казармы и идёт к поставленной
     // точке армии.
+    //
+    // Раньше GridBootstrapper: клик по казарме должен открыть найм и снять режим стройки/сноса до того,
+    // как BuildingPlacementView обработает тот же клик (иначе он успеет снести казарму).
+    [DefaultExecutionOrder(-100)]
     public sealed class CombatBootstrapper : MonoBehaviour
     {
         // толщина таблички-плейсхолдера станции
@@ -833,6 +837,10 @@ namespace Hackathon.Combat
         // клик нельзя — игрок не понимает, почему найм не работает.
         private void OpenRecruit(RecruitBuilding barracks)
         {
+            // Клик по казарме — это выбор найма, а не стройка: режим стройки/сноса снимаем до открытия
+            // панели, иначе он остаётся висеть и следующий клик по карте строит или сносит.
+            _gridBootstrapper.Placement?.ExitMode();
+
             Vector2Int cell = barracks.OriginCell;
             Vector3 center = _grid.CellToWorldCenter(cell);
             string source = "Казарма (" + center.x.ToString("0") + ", " + center.z.ToString("0") + ")";

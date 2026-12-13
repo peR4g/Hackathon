@@ -63,6 +63,9 @@ namespace Hackathon.Grid
         /// <summary>Hover/selection service of the grid view; null before <c>Awake</c>. Other modules set placement rules on it.</summary>
         public GridSelectionService Selection => _selection;
 
+        /// <summary>Build/demolish mode input view; null before <c>Awake</c>. Other modules cancel the mode through it.</summary>
+        public BuildingPlacementView Placement => _buildingPlacementView;
+
         private void Awake()
         {
             if (_config == null)
