@@ -31,7 +31,7 @@ namespace Hackathon.Buildings
 
         public bool IsAlive => CurrentHp > 0f;
 
-        public float AdjacencyBonusMultiplier { get; private set; } = 1f;
+        public float AdjacencyBonusMultiplier { get; internal set; } = 1f;
 
         public virtual bool CanDemolish => true;
 

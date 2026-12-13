@@ -1,0 +1,274 @@
+using System;
+using Hackathon.Core;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Events;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+namespace Hackathon.Combat
+{
+    // Панель найма (UGUI): показывает состояние RecruitFlow и вызывает его методы с кнопок.
+    // Весь UI авторингован в Assets/_Project/UI/Prefabs/RecruitPanel.prefab; скрипт только
+    // заполняет готовые элементы и не создаёт ни одного объекта в рантайме (правило UI).
+    public sealed class RecruitPanelView : MonoBehaviour
+    {
+        // сколько секунд панель объясняет, почему клетка не подошла
+        private const float RejectionSeconds = 2.5f;
+
+        private const string ChoosingHint = "Выберите юнита и число юнитов в отряде.";
+        private const string PlacingHint = "Кликните по свободной клетке внутри базы.\nEsc или правый клик — отмена.";
+        private const string WallPlacingHint = "Лучники встают только на стену: кликните по свободной клетке стены (не по воротам).\nEsc или правый клик — отмена.";
+        private const string RejectionHint = "Здесь точке армии стоять нельзя: клетка занята или не для юнитов.\nВыберите другую клетку.";
+        private const string WallRejectionHint = "Здесь лучникам стоять нельзя: нужна свободная клетка стены, не ворота.\nВыберите другую клетку.";
+
+        // строка-кнопка одного типа юнитов; все ссылки живут в префабе
+        [Serializable]
+        public struct OptionSlot
+        {
+            [SerializeField] private Button _button;
+            [SerializeField] private Image _background;
+            [SerializeField] private TMP_Text _label;
+
+            public OptionSlot(Button button, Image background, TMP_Text label)
+            {
+                _button = button;
+                _background = background;
+                _label = label;
+            }
+
+            public Button Button => _button;
+
+            public Image Background => _background;
+
+            public TMP_Text Label => _label;
+        }
+
+        [Header("Авторинг префаба")]
+        [SerializeField] private GameObject _panel;
+        [SerializeField] private TMP_Text _title;
+        [SerializeField] private GameObject _choosing;
+        [SerializeField] private OptionSlot[] _optionSlots;
+        [SerializeField] private TMP_Text _count;
+        [SerializeField] private Button _decrease;
+        [SerializeField] private Button _increase;
+        [SerializeField] private Button _confirm;
+        [SerializeField] private Button _cancel;
+        [SerializeField] private TMP_Text _hint;
+        [SerializeField] private Color _normalColor = new Color(0.24f, 0.27f, 0.34f);
+        [SerializeField] private Color _selectedColor = new Color(0.18f, 0.52f, 0.3f);
+        [SerializeField] private Color _warningColor = new Color(1f, 0.72f, 0.3f);
+
+        private RecruitFlow _flow;
+        private UnityAction[] _optionActions;
+        private UnityAction _decreaseAction;
+        private UnityAction _increaseAction;
+        private UnityAction _confirmAction;
+        private UnityAction _cancelAction;
+        private float _hintWarningUntil; // до какого Time.time держать причину отказа
+        private bool _bound;
+
+        // Курсор над панелью: клик по ней — не команда сетке. false, пока панель закрыта.
+        public bool IsPointerOverPanel
+        {
+            get
+            {
+                return _bound
+                    && _panel != null
+                    && _panel.activeInHierarchy
+                    && Mouse.current != null
+                    && RectTransformUtility.RectangleContainsScreenPoint(
+                        (RectTransform)_panel.transform, Mouse.current.position.ReadValue(), null);
+            }
+        }
+
+        public void Bind(RecruitFlow flow)
+        {
+            if (_bound)
+            {
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(RecruitPanelView)} is already bound.");
+                return;
+            }
+
+            if (flow == null)
+            {
+                GameLog.Error(LogCategory.Gameplay, $"{nameof(RecruitPanelView)}: recruit flow is null.");
+                return;
+            }
+
+            if (!ValidateWiring())
+            {
+                return;
+            }
+
+            _flow = flow;
+            _optionActions = new UnityAction[_optionSlots.Length];
+            for (int i = 0; i < _optionSlots.Length; i++)
+            {
+                int optionIndex = i; // строка всегда означает один и тот же порядковый номер варианта
+                _optionActions[i] = delegate { _flow.TrySelect(optionIndex); };
+                _optionSlots[i].Button.onClick.AddListener(_optionActions[i]);
+            }
+
+            _decreaseAction = delegate { _flow.ChangeCount(-1); };
+            _increaseAction = delegate { _flow.ChangeCount(1); };
+            _confirmAction = delegate { _flow.TryConfirm(); };
+            _cancelAction = delegate { _flow.Cancel(); };
+            _decrease.onClick.AddListener(_decreaseAction);
+            _increase.onClick.AddListener(_increaseAction);
+            _confirm.onClick.AddListener(_confirmAction);
+            _cancel.onClick.AddListener(_cancelAction);
+
+            _flow.Changed += HandleChanged;
+            _flow.PlacementRejected += HandlePlacementRejected;
+            _bound = true;
+            Refresh();
+        }
+
+        // false — в консоль ушла причина: префаб не проведён до конца.
+        private bool ValidateWiring()
+        {
+            if (_panel == null || _title == null || _choosing == null || _count == null
+                || _decrease == null || _increase == null || _confirm == null || _cancel == null
+                || _hint == null || _optionSlots == null || _optionSlots.Length == 0)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    $"{nameof(RecruitPanelView)}: prefab wiring is incomplete (panel, texts, buttons or option slots).");
+                return false;
+            }
+
+            for (int i = 0; i < _optionSlots.Length; i++)
+            {
+                if (_optionSlots[i].Button == null || _optionSlots[i].Background == null || _optionSlots[i].Label == null)
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"{nameof(RecruitPanelView)}: option slot {i} is missing UI references.");
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Вызывается бустраппером каждый кадр.
+        public void Tick()
+        {
+            if (!_bound)
+            {
+                return;
+            }
+
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                _flow.CancelPlacement(); // Esc закрывает только постановку точки — открытый выбор юнита остаётся
+            }
+
+            if (_hintWarningUntil > 0f && Time.time >= _hintWarningUntil)
+            {
+                _hintWarningUntil = 0f;
+                Refresh();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (!_bound)
+            {
+                return;
+            }
+
+            _flow.Changed -= HandleChanged;
+            _flow.PlacementRejected -= HandlePlacementRejected;
+
+            if (_optionActions != null && _optionSlots != null)
+            {
+                int count = Mathf.Min(_optionSlots.Length, _optionActions.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    if (_optionSlots[i].Button != null && _optionActions[i] != null)
+                    {
+                        _optionSlots[i].Button.onClick.RemoveListener(_optionActions[i]);
+                    }
+                }
+            }
+
+            _decrease.onClick.RemoveListener(_decreaseAction);
+            _increase.onClick.RemoveListener(_increaseAction);
+            _confirm.onClick.RemoveListener(_confirmAction);
+            _cancel.onClick.RemoveListener(_cancelAction);
+
+            _flow = null;
+            _optionActions = null;
+            _decreaseAction = null;
+            _increaseAction = null;
+            _confirmAction = null;
+            _cancelAction = null;
+            _hintWarningUntil = 0f;
+            _bound = false;
+            _panel.SetActive(false);
+        }
+
+        private void OnDestroy()
+        {
+            Dispose();
+        }
+
+        private void HandleChanged()
+        {
+            _hintWarningUntil = 0f;
+            Refresh();
+        }
+
+        private void HandlePlacementRejected()
+        {
+            _hintWarningUntil = Time.time + RejectionSeconds;
+            _hint.text = IsWallOnly(_flow.Selected) ? WallRejectionHint : RejectionHint;
+            _hint.color = _warningColor;
+        }
+
+        private void Refresh()
+        {
+            bool idle = _flow.CurrentPhase == RecruitFlow.Phase.Idle;
+            _panel.SetActive(!idle);
+            if (idle)
+            {
+                return;
+            }
+
+            bool choosing = _flow.CurrentPhase == RecruitFlow.Phase.Choosing;
+            _title.text = _flow.SourceName + " — найм";
+            _choosing.SetActive(choosing);
+            _confirm.gameObject.SetActive(choosing);
+
+            int optionCount = _flow.Options.Count;
+            for (int i = 0; i < _optionSlots.Length; i++)
+            {
+                bool visible = i < optionCount;
+                _optionSlots[i].Button.gameObject.SetActive(visible);
+                if (!visible)
+                {
+                    continue;
+                }
+
+                _optionSlots[i].Label.text = _flow.Options[i].DisplayName;
+                _optionSlots[i].Background.color = i == _flow.SelectedIndex ? _selectedColor : _normalColor;
+            }
+
+            _count.text = "Юнитов в отряде: " + _flow.Count + "  (до " + _flow.MaxCount + ")";
+            _hint.color = Color.white;
+            _hint.text = choosing ? ChoosingHint : (IsWallOnly(_flow.Selected) ? WallPlacingHint : PlacingHint);
+
+            // панель включается в этом же кадре: ContentSizeFitter пересчитывает высоту только при
+            // принудительном ребилде, иначе она остаётся нулевой до следующей раскладки
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_panel.transform);
+        }
+
+        // Подсказки постановки зависят от выбранного юнита: лучника можно поставить только на стену.
+        private static bool IsWallOnly(UnitCatalog.Unit? unit)
+        {
+            return unit.HasValue && unit.Value.Config != null && unit.Value.Config.WallOnly;
+        }
+    }
+}

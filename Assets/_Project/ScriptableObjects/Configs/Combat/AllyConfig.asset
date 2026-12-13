@@ -12,9 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1acaddaf13689d24aa03b5ff200e47dc, type: 3}
   m_Name: AllyConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatUnitConfig
+  _unitTag: Ally
+  _viewScale: 0.38
   _maxHealth: 50
   _damage: 5
   _attackInterval: 1
   _moveSpeed: 2
-  _contactDistance: 1.25
-  _detectionRadius: 6
+  _attackRadius: 2
+  _detectionRadius: 15
+  _isRanged: 0
+  _wallOnly: 0

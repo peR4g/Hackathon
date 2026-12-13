@@ -17,6 +17,7 @@ namespace Hackathon.Walls
         private readonly WallConfig _outerConfig;
         private readonly Dictionary<Vector2Int, WallSegment> _segments =
             new Dictionary<Vector2Int, WallSegment>();
+        private readonly List<IGate> _gates = new List<IGate>();
         private bool _disposed;
 
         public WallSystem(GridSystem grid, WallConfig innerConfig, WallConfig outerConfig)
@@ -58,6 +59,8 @@ namespace Hackathon.Walls
 
         public IReadOnlyCollection<WallSegment> Segments => _segments.Values;
 
+        public IReadOnlyList<IGate> Gates => _gates;
+
         public bool TryGetWall(Vector2Int cell, out WallSegment segment)
         {
             return _segments.TryGetValue(cell, out segment);
@@ -96,9 +99,7 @@ namespace Hackathon.Walls
             if (segment == null)
             {
                 WallConfig config = layer == WallLayer.Inner ? _innerConfig : _outerConfig;
-                segment = new WallSegment(cell, layer, config);
-                segment.Breached += OnSegmentBreached;
-                _segments.Add(cell, segment);
+                segment = AddSegment(cell, layer, config);
             }
             else
             {
@@ -130,6 +131,7 @@ namespace Hackathon.Walls
             }
 
             _segments.Clear();
+            _gates.Clear();
             WallBreached = null;
             WallRestored = null;
         }
@@ -156,11 +158,30 @@ namespace Hackathon.Walls
                         continue;
                     }
 
-                    var segment = new WallSegment(cell, layer, config);
-                    segment.Breached += OnSegmentBreached;
-                    _segments.Add(cell, segment);
+                    AddSegment(cell, layer, config);
                 }
             }
+        }
+
+        /// <summary>Creates the segment of a ring cell — a gate on an enabled side midpoint — and registers it.</summary>
+        private WallSegment AddSegment(Vector2Int cell, WallLayer layer, WallConfig config)
+        {
+            WallSegment segment;
+            RectInt ringRect = layer == WallLayer.Inner ? _grid.Layout.InnerWallRect : _grid.Layout.OuterWallRect;
+            if (WallRingGeometry.IsGateCell(ringRect, cell, config.GateSides))
+            {
+                var gate = new WallGate(cell, layer, config, _grid);
+                _gates.Add(gate);
+                segment = gate;
+            }
+            else
+            {
+                segment = new WallSegment(cell, layer, config);
+            }
+
+            segment.Breached += OnSegmentBreached;
+            _segments.Add(cell, segment);
+            return segment;
         }
 
         private void OnSegmentBreached(WallSegment segment)

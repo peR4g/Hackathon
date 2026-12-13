@@ -2,8 +2,9 @@ using UnityEngine;
 
 namespace Hackathon.Combat
 {
-    // Действие союзного юнита: ищет ближайшего врага в радиусе и идёт его атаковать.
-    // Сам бой начинается, когда юниты сближаются (это проверяет CombatSystem).
+    // Действие союзного юнита без поста: ищет врагов в радиусе обнаружения вокруг себя
+    // и идёт атаковать — сначала того, кого никто не занял. Сам бой начинает CombatSystem,
+    // как только юнит оказывается в радиусе удара. Врагов нет — юнит стоит на месте.
     [CreateAssetMenu(menuName = "Hackathon/Combat/Actions/Attack Nearest Enemy", fileName = "AttackNearestEnemyAction")]
     public sealed class AttackNearestEnemyActionSO : UnitActionSO
     {
@@ -12,26 +13,15 @@ namespace Hackathon.Combat
             if (unit.HuntTarget == null || unit.HuntTarget.IsDead)
             {
                 unit.InvalidatePath();
-                unit.HuntTarget = unit.System.FindNearestEnemy(unit, unit.DetectionRadius);
+                unit.HuntTarget = unit.System.FindHuntTarget(unit, unit.Position, unit.DetectionRadius);
                 if (unit.HuntTarget == null)
                 {
                     return; // врагов в радиусе нет — юнит стоит на месте
                 }
             }
 
-            if (!unit.PathRequested && !unit.RequestPath(unit.HuntTarget.Position))
-            {
-                return; // пути нет — юнит ждёт
-            }
-
-            unit.MoveAlongPath(deltaTime);
-
-            // враг ушёл с прежнего места — пересчитываем маршрут на следующем тике
-            if (unit.Path.Count == 0
-                && Vector3.Distance(unit.Position, unit.HuntTarget.Position) > unit.ContactDistance)
-            {
-                unit.InvalidatePath();
-            }
+            unit.PreferUnclaimedHuntTarget(unit.Position, unit.DetectionRadius);
+            unit.PursueHuntTarget(deltaTime);
         }
     }
 }
