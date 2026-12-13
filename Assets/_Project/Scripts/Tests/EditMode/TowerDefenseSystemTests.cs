@@ -212,6 +212,68 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Tick_Shot_RaisedOnceAfterDamage()
+        {
+            AttackBuilding tower = PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            CombatUnit enemy = SpawnEnemy(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+            int shots = 0;
+            AttackBuilding shotTower = null;
+            CombatUnit shotTarget = null;
+            float healthInHandler = -1f;
+            system.Shot += delegate(AttackBuilding building, CombatUnit target)
+            {
+                shots++;
+                shotTower = building;
+                shotTarget = target;
+                healthInHandler = target.Health;
+            };
+
+            system.Tick(1f);
+
+            Assert.That(shots, Is.EqualTo(1));
+            Assert.That(shotTower, Is.SameAs(tower));
+            Assert.That(shotTarget, Is.SameAs(enemy));
+            Assert.That(healthInHandler, Is.EqualTo(90f), "The shot event is raised after the damage lands.");
+        }
+
+        [Test]
+        public void Tick_NoTarget_ShotNotRaised()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));
+            TowerDefenseSystem system = CreateTowerDefense();
+            int shots = 0;
+            system.Shot += delegate { shots++; };
+
+            system.Tick(1f);
+            system.Tick(1f);
+
+            Assert.That(shots, Is.Zero, "A tower without a target does not report a shot.");
+        }
+
+        [Test]
+        public void Tick_Aoe_ShotRaisedOnceForThePrimaryTarget()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, aoeRadius: 1.5f));
+            SpawnEnemy(FromTower(0.5f, 0f));
+            CombatUnit nearby = SpawnEnemy(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+            int shots = 0;
+            CombatUnit shotTarget = null;
+            system.Shot += delegate(AttackBuilding building, CombatUnit target)
+            {
+                shots++;
+                shotTarget = target;
+            };
+
+            system.Tick(1f);
+
+            Assert.That(shots, Is.EqualTo(1), "AoE still reports one shot.");
+            Assert.That(shotTarget, Is.Not.Null);
+            Assert.That(nearby.Health, Is.EqualTo(90f), "The splash itself is already applied.");
+        }
+
+        [Test]
         public void Tick_InvalidDeltaTime_ThrowsArgumentOutOfRangeException()
         {
             TowerDefenseSystem system = CreateTowerDefense();

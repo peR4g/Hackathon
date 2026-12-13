@@ -18,6 +18,9 @@ namespace Hackathon.Combat
         private readonly List<TowerState> _states = new List<TowerState>();
         private bool _disposed;
 
+        /// <summary>Raised after a tower's shot lands, for the projectile view only; damage is already applied.</summary>
+        public event Action<AttackBuilding, CombatUnit> Shot;
+
         public TowerDefenseSystem(GridSystem grid, BuildingSystem buildings, CombatSystem combat)
         {
             _grid = grid ?? throw new ArgumentNullException(nameof(grid));
@@ -71,6 +74,7 @@ namespace Hackathon.Combat
                     ApplyAoe(target, tower);
                 }
 
+                Shot?.Invoke(tower, target);
                 state.Cooldown = tower.AttackInterval;
             }
         }

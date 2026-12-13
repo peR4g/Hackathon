@@ -1854,6 +1854,7 @@ MonoBehaviour:
   _unitCatalog: {fileID: 11400000, guid: 03209d13b4410b64abcc82ac9eb2a050, type: 2}
   _recruitPanel: {fileID: 547189453}
   _projectilePrefab: {fileID: 0}
+  _towerProjectilePrefab: {fileID: 6033440066557652407, guid: 034e8f7b1143b824fa43e466967273bc, type: 3}
   _gridBootstrapper: {fileID: 1079848664}
   _forbiddenZones: []
   _waveConfig: {fileID: 11400000, guid: 8fc490aef6032ca40a5a84ac2a49ae1c, type: 2}

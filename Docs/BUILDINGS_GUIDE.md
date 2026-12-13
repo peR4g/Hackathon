@@ -80,6 +80,7 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
 
 - `CanBoost(target)` сравнивает **ассет** (ссылку на конфиг), а не класс: бустер с целью `FarmConfig` не действует на другой `ResourceBuildingConfig`.
+- Стрельбу Attack-зданий ведёт `TowerDefenseSystem` (Combat): раз в `AttackInterval` оно бьёт ближайшего врага в `Range`, при `IsAoe` — ещё и врагов в `AoeRadius`. Снаряд башни рисуется префабом `Assets/_Project/Prefabs/Combat/TrebuchetProjectile.prefab` (базовый шар); урон при этом наносится мгновенно.
 - Единицы измерения те же, что в контракте урона и Combat: `Damage` — `float` за удар, `Range`/`AoeRadius` — мировые единицы, `AttackInterval` — секунды.
 - Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости; отряд всегда полного состава — воинов 5, лучников 4, число не выбирается (`_maxQueueSize` сейчас ни на что не влияет). В каталоге две записи: `melee` → `AllyConfig` и `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
 

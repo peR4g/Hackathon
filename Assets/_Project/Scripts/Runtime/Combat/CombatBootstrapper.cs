@@ -52,6 +52,8 @@ namespace Hackathon.Combat
         [SerializeField] private RecruitPanelView _recruitPanel;
         [Tooltip("Префаб снаряда лучника (модель стрелы). Пусто — снаряд рисуется тонким кубиком-трассером")]
         [SerializeField] private GameObject _projectilePrefab;
+        [Tooltip("Префаб снаряда башен (шар требушета). Пусто — снаряд башни рисуется кубиком-трассером")]
+        [SerializeField] private GameObject _towerProjectilePrefab;
 
         [Header("Сетка карты")]
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
@@ -196,6 +198,7 @@ namespace Hackathon.Combat
             _system.Shot += HandleShot;
             _unitDiedEvent.Raised += HandleUnitDied;
             _towerDefense = new TowerDefenseSystem(_gridBootstrapper.Grid, _gridBootstrapper.Buildings, _system);
+            _towerDefense.Shot += HandleTowerShot;
             _trophySystem = new TrophySystem(_gridBootstrapper.Economy, _unitDiedEvent);
 
             if (_waveConfig != null)
@@ -818,6 +821,15 @@ namespace Hackathon.Combat
                 return;
             }
 
+            // В режиме сноса клик — команда сноса, а не выбор казармы. CombatBootstrapper обновляется
+            // раньше BuildingPlacementView, поэтому без этой проверки найм перехватывал бы клик и
+            // казарму нельзя было бы снести.
+            if (_gridBootstrapper.Placement != null && _gridBootstrapper.Placement.IsDemolishMode)
+            {
+                _recruitFlow.Cancel();
+                return;
+            }
+
             if (_recruitFlow.CurrentPhase == RecruitFlow.Phase.Placing)
             {
                 _recruitFlow.TryPlace(cell.Value);
@@ -1215,29 +1227,47 @@ namespace Hackathon.Combat
         // Выстрел лучника: снаряд летит от стрелка (чуть выше центра) к цели. Урон к этому моменту уже нанесён.
         private void HandleShot(CombatUnit shooter, Vector3 target)
         {
-            Vector3 from = shooter.Position + Vector3.up * ProjectileHeight;
-            GameObject arrow = _projectilePrefab != null
-                ? Instantiate(_projectilePrefab)
+            SpawnProjectile(
+                _projectilePrefab,
+                shooter.Position + Vector3.up * ProjectileHeight,
+                target,
+                "Снаряд");
+        }
+
+        // Выстрел башни: снаряд летит из центра её клетки к цели. Урон к этому моменту уже нанесён.
+        private void HandleTowerShot(AttackBuilding tower, CombatUnit target)
+        {
+            SpawnProjectile(
+                _towerProjectilePrefab,
+                _grid.CellToWorldCenter(tower.OriginCell) + Vector3.up * ProjectileHeight,
+                target.Position + Vector3.up * ProjectileHeight,
+                "Снаряд башни");
+        }
+
+        private void SpawnProjectile(GameObject prefab, Vector3 from, Vector3 to, string projectileName)
+        {
+            GameObject projectile = prefab != null
+                ? Instantiate(prefab)
                 : GameObject.CreatePrimitive(PrimitiveType.Cube);
 
             // у кубика-плейсхолдера убираем коллайдер: он не должен ловить клики по сетке
-            if (_projectilePrefab == null)
+            if (prefab == null)
             {
-                Collider body = arrow.GetComponent<Collider>();
+                Collider body = projectile.GetComponent<Collider>();
                 if (body != null)
                 {
                     Destroy(body);
                 }
             }
 
-            arrow.name = "Снаряд";
-            ProjectileView view = arrow.GetComponent<ProjectileView>();
+            projectile.name = projectileName;
+            ProjectileView view = projectile.GetComponent<ProjectileView>();
             if (view == null)
             {
-                view = arrow.AddComponent<ProjectileView>();
+                view = projectile.AddComponent<ProjectileView>();
             }
 
-            view.Bind(from, target);
+            view.Bind(from, to, prefab != null);
             _projectiles.Add(view);
         }
 
@@ -1413,7 +1443,12 @@ namespace Hackathon.Combat
 
             _gates.Clear();
             _gateMarkersOfGates.Clear();
-            _towerDefense?.Dispose();
+            if (_towerDefense != null)
+            {
+                _towerDefense.Shot -= HandleTowerShot;
+                _towerDefense.Dispose();
+            }
+
             _towerDefense = null;
             _trophySystem?.Dispose();
             _trophySystem = null;

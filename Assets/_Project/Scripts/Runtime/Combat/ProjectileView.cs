@@ -21,7 +21,9 @@ namespace Hackathon.Combat
         private float _flown;
 
         // Кладёт снаряд и разворачивает его по направлению полёта. from и to — в клетках мира (Y — высота полёта).
-        public void Bind(Vector3 from, Vector3 to)
+        // preserveScale — для готового префаба (шар требушета, модель стрелы): его масштаб не перетирается
+        // размерами кубика-трассера.
+        public void Bind(Vector3 from, Vector3 to, bool preserveScale = false)
         {
             _from = from;
             _to = to;
@@ -35,7 +37,10 @@ namespace Hackathon.Combat
                 transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
             }
 
-            transform.localScale = new Vector3(TrailThickness, TrailThickness, TrailLength);
+            if (!preserveScale)
+            {
+                transform.localScale = new Vector3(TrailThickness, TrailThickness, TrailLength);
+            }
         }
 
         // Шаг полёта. true — снаряд ещё летит; на последнем шаге объект удаляется.

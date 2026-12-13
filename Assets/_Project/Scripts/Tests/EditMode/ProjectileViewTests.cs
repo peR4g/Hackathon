@@ -41,6 +41,19 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Bind_PreserveScale_KeepsThePrefabScale()
+        {
+            ProjectileView view = _root.AddComponent<ProjectileView>();
+            Vector3 prefabScale = new Vector3(0.3f, 0.3f, 0.3f);
+            _root.transform.localScale = prefabScale;
+
+            view.Bind(new Vector3(0f, 0f, 0f), new Vector3(1f, 0f, 0f), preserveScale: true);
+
+            Assert.That(_root.transform.localScale, Is.EqualTo(prefabScale),
+                "A prefab projectile keeps its authored scale instead of the tracer proportions.");
+        }
+
+        [Test]
         public void Tick_FliesTowardsTheTarget_AndStaysBetweenShooterAndTarget()
         {
             ProjectileView view = _root.AddComponent<ProjectileView>();
