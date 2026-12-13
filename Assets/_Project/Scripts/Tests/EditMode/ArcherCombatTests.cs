@@ -48,7 +48,55 @@ namespace Hackathon.Tests.EditMode
             Assert.That(grid.SightBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 0.5f), UnitTeam.Ally), Is.True);
         }
 
+        // барикада (внешнее кольцо) низкая: сквозь неё видно и стреляют, хотя ходить нельзя
+        [Test]
+        public void Sight_ThroughABarricade_IsOpen()
+        {
+            var cells = new FakeWalkabilityGrid(8, 8);
+            var blocked = new Vector2Int(2, 0);
+            cells.SetWalkable(blocked, false);
+            var grid = new PathfindingGrid(cells, PathfindingGrid.DefaultIntactGatePathCost,
+                cell => cell == blocked);
+
+            Assert.That(grid.SightBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 0.5f), UnitTeam.Ally), Is.False,
+                "A barricade does not block the line of sight.");
+            Assert.That(grid.SegmentBlocked(new Vector3(0.5f, 0f, 0.5f), new Vector3(4.5f, 0f, 0.5f), UnitTeam.Ally), Is.True,
+                "But walking through it is still blocked.");
+        }
+
         // иначе лучник, стоящий на стене, не был бы целью: его собственная клетка закрывала бы обзор
+        // враг-лучник за барикадой и цель внутри: барикада не мешает ни ему, ни обзору до постройки
+        [Test]
+        public void SightFromOutside_ThroughABarricade_ReachesInsideUnitsAndBuildings()
+        {
+            var cells = new FakeWalkabilityGrid(10, 10);
+            var barricade = new Vector2Int(4, 0);
+            cells.SetWalkable(barricade, false);
+            var grid = new PathfindingGrid(cells, PathfindingGrid.DefaultIntactGatePathCost, cell => cell == barricade);
+            Vector3 outside = new Vector3(1.5f, 0f, 0.5f);
+            Vector3 inside = new Vector3(7.5f, 0f, 0.5f);
+
+            Assert.That(grid.SightBlocked(outside, inside, UnitTeam.Enemy), Is.False, "The barricade does not hide units behind it.");
+            Assert.That(grid.SightBlocked(outside, inside, UnitTeam.Enemy, new RectInt(7, 0, 2, 1)), Is.False,
+                "Nor does it hide a building behind it.");
+        }
+
+        // кольцевые ворота стоят в самом внешнем кольце: для врага целые ворота блокируют выстрел,
+        // но барикада-ворота — нет, иначе снаружи не простреливалась бы вся база по середине стороны
+        [Test]
+        public void SightFromOutside_ThroughAnIntactRingGate_ReachesInside()
+        {
+            var cells = new FakeWalkabilityGrid(10, 10);
+            var barricadeGate = new Vector2Int(4, 0);
+            cells.SetWalkable(barricadeGate, false);
+            var grid = new PathfindingGrid(cells, PathfindingGrid.DefaultIntactGatePathCost, cell => cell == barricadeGate);
+            Gate gate = new Gate(cells, new RectInt(4, 0, 1, 1), 200f);
+            grid.RegisterGate(gate);
+
+            Assert.That(grid.SightBlocked(new Vector3(1.5f, 0f, 0.5f), new Vector3(7.5f, 0f, 0.5f), UnitTeam.Enemy), Is.False,
+                "An intact ring gate inside the barricade does not stop the shot.");
+        }
+
         [Test]
         public void Sight_ToTargetStandingOnTheWall_IsOpen()
         {

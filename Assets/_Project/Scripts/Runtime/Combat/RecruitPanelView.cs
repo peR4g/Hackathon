@@ -178,8 +178,15 @@ namespace Hackathon.Combat
                 return;
             }
 
-            _flow.Changed -= HandleChanged;
-            _flow.PlacementRejected -= HandlePlacementRejected;
+            _bound = false; // сразу: если сорвётся дальше, повторный вызов из OnDestroy уже не зайдёт
+
+            // выход из Play разбирает объекты сцены в произвольном порядке: поток найма и кнопки префаба
+            // могут быть уже освобождены, поэтому каждая отписка под своей проверкой
+            if (_flow != null)
+            {
+                _flow.Changed -= HandleChanged;
+                _flow.PlacementRejected -= HandlePlacementRejected;
+            }
 
             if (_optionActions != null && _optionSlots != null)
             {
@@ -193,10 +200,10 @@ namespace Hackathon.Combat
                 }
             }
 
-            _decrease.onClick.RemoveListener(_decreaseAction);
-            _increase.onClick.RemoveListener(_increaseAction);
-            _confirm.onClick.RemoveListener(_confirmAction);
-            _cancel.onClick.RemoveListener(_cancelAction);
+            RemoveClickListener(_decrease, _decreaseAction);
+            RemoveClickListener(_increase, _increaseAction);
+            RemoveClickListener(_confirm, _confirmAction);
+            RemoveClickListener(_cancel, _cancelAction);
 
             _flow = null;
             _optionActions = null;
@@ -205,8 +212,19 @@ namespace Hackathon.Combat
             _confirmAction = null;
             _cancelAction = null;
             _hintWarningUntil = 0f;
-            _bound = false;
-            _panel.SetActive(false);
+
+            if (_panel != null)
+            {
+                _panel.SetActive(false);
+            }
+        }
+
+        private static void RemoveClickListener(Button button, UnityAction action)
+        {
+            if (button != null && action != null)
+            {
+                button.onClick.RemoveListener(action);
+            }
         }
 
         private void OnDestroy()

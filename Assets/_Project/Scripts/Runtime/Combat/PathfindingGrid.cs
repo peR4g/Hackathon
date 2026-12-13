@@ -30,11 +30,15 @@ namespace Hackathon.Combat
         private readonly int _width;
         private readonly int _height;
         private readonly int _intactGatePathCost;
+        private readonly Func<Vector2Int, bool> _barricade;
         private readonly Dictionary<Vector2Int, IGate> _gatesByCell = new Dictionary<Vector2Int, IGate>();
 
         // intactGatePathCost — во сколько клеток условно обходится врагу ломка целых ворот:
         // враг идёт в обход, пока обход не длиннее этой цены.
-        public PathfindingGrid(IWalkabilityGrid grid, int intactGatePathCost = DefaultIntactGatePathCost)
+        // barricade (необязательно) — низкая преграда (внешнее кольцо): ходить сквозь неё нельзя, но стрелок
+        // видит и бьёт сквозь неё, поэтому обзор её пропускает.
+        public PathfindingGrid(IWalkabilityGrid grid, int intactGatePathCost = DefaultIntactGatePathCost,
+            Func<Vector2Int, bool> barricade = null)
         {
             _grid = grid ?? throw new ArgumentNullException(nameof(grid));
             if (intactGatePathCost < 1)
@@ -45,6 +49,7 @@ namespace Hackathon.Combat
             _width = grid.Width;
             _height = grid.Height;
             _intactGatePathCost = intactGatePathCost;
+            _barricade = barricade;
         }
 
         public bool IsWalkable(Vector2Int cell)
@@ -116,33 +121,35 @@ namespace Hackathon.Combat
         // intactGate — целые ворота на отрезке, если отрезок упирается именно в них.
         public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate)
         {
-            return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false);
+            return Blocked(from, to, team, out intactGate, new RectInt(), alongWalls: false, sightPassesBarricade: false);
         }
 
         public bool SegmentBlocked(Vector3 from, Vector3 to, UnitTeam team = UnitTeam.Ally)
         {
-            return Blocked(from, to, team, out _, new RectInt(), alongWalls: false);
+            return Blocked(from, to, team, out _, new RectInt(), alongWalls: false, sightPassesBarricade: false);
         }
 
         // Обзор стрелка до юнита: чужая стена или (для врага) целые ворота на прямой. Не считаются клетка самой
         // цели и стена, на которой стоит стрелок или цель, — иначе лучник на стене не мог бы ни стрелять с неё
-        // (в том числе вдоль своей стены), ни быть целью.
+        // (в том числе вдоль своей стены), ни быть целью. Барикада (внешнее кольцо) обзору не мешает.
         public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team)
         {
             Vector2Int targetCell = WorldToCell(to);
-            return Blocked(from, to, team, out _, new RectInt(targetCell.x, targetCell.y, 1, 1), alongWalls: true);
+            return Blocked(from, to, team, out _, new RectInt(targetCell.x, targetCell.y, 1, 1), alongWalls: true, sightPassesBarricade: true);
         }
 
         // Обзор стрелка до постройки (ратуша, ворота): её собственные клетки не считаются.
         public bool SightBlocked(Vector3 from, Vector3 to, UnitTeam team, RectInt targetCells)
         {
-            return Blocked(from, to, team, out _, targetCells, alongWalls: false);
+            return Blocked(from, to, team, out _, targetCells, alongWalls: false, sightPassesBarricade: true);
         }
 
         // Общая проверка прямой: отрезок from → to, клетки targetCells пропускаются. alongWalls — проверка
         // обзора: непроходимые клетки, идущие по прямой от клетки стрелка и к клетке цели, не мешают (стена,
-        // на которой кто-то из них стоит); мешает только стена между ними.
-        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate, RectInt targetCells, bool alongWalls)
+        // на которой кто-то из них стоит); мешает только стена между ними. sightPassesBarricade — барикада
+        // на прямой обзору не мешает (только обзору: ходьбе она мешает всегда).
+        private bool Blocked(Vector3 from, Vector3 to, UnitTeam team, out IGate intactGate, RectInt targetCells,
+            bool alongWalls, bool sightPassesBarricade)
         {
             Vector2Int currentCell = WorldToCell(from);
             float cellSize = _grid.CellSize;
@@ -190,6 +197,13 @@ namespace Hackathon.Combat
                     onShootersWall = false; // прямая сошла со стены — дальше стены чужие
                 }
 
+                // барикада (внешнее кольцо) мешает ходьбе, но не обзору — клетка пропускается целиком,
+                // даже если это кольцевые ворота: на середине стороны внешнего кольца стоят именно они.
+                if (sightPassesBarricade && IsSeeThrough(cell))
+                {
+                    continue;
+                }
+
                 if (team == UnitTeam.Enemy && _gatesByCell.TryGetValue(cell, out IGate gate) && !gate.IsBreached)
                 {
                     intactGate = gate;
@@ -197,7 +211,12 @@ namespace Hackathon.Combat
                 }
 
                 intactGate = null;
-                if (!InBounds(cell) || !IsPassable(cell))
+                if (!InBounds(cell))
+                {
+                    return true;
+                }
+
+                if (!IsPassable(cell))
                 {
                     return true;
                 }
@@ -205,6 +224,12 @@ namespace Hackathon.Combat
 
             intactGate = null;
             return false;
+        }
+
+        // Клетка не мешает обзору: проходимая или низкая преграда (барикада) — сквозь неё стреляют.
+        private bool IsSeeThrough(Vector2Int cell)
+        {
+            return _barricade != null && _barricade(cell);
         }
 
         // Кратчайший путь по свободным клеткам; для врага — самый дешёвый с учётом ворот.

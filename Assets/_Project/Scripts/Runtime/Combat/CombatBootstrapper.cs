@@ -151,7 +151,7 @@ namespace Hackathon.Combat
                 return;
             }
 
-            _pathfinding = new PathfindingGrid(_grid, _intactGatePathCost);
+            _pathfinding = new PathfindingGrid(_grid, _intactGatePathCost, IsBarricadeCell);
             for (int i = 0; i < _gates.Count; i++)
             {
                 _pathfinding.RegisterGate(_gates[i]);
@@ -687,9 +687,38 @@ namespace Hackathon.Combat
         {
             _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint);
             _recruitFlow.ArmyRequested += HandleArmyRequested;
+            _recruitFlow.Changed += ApplyPlacementHighlight; // подсветка клеток следует за режимом и выбранным юнитом
 
             // панель — префаб в сцене; рантайм-UI не создаём (правило UI)
             _recruitPanel.Bind(_recruitFlow);
+            ApplyPlacementHighlight();
+        }
+
+        // Пока выбирается, куда поставить отряд, красим клетки по правилу этого отряда: лучнику — только
+        // свободные клетки стен, остальным — обычные клетки для юнитов. Вне постановки правило снимается
+        // и подсветка снова общая.
+        private void ApplyPlacementHighlight()
+        {
+            GridSelectionService selection = _gridBootstrapper.Selection;
+            if (selection == null)
+            {
+                return;
+            }
+
+            if (_recruitFlow.CurrentPhase != RecruitFlow.Phase.Placing)
+            {
+                selection.SetPlacementRule(null);
+                return;
+            }
+
+            UnitCatalog.Unit? unit = _recruitFlow.Selected;
+            if (unit.HasValue && unit.Value.Config.WallOnly)
+            {
+                selection.SetPlacementRule(_deployment.CanHostOnWall);
+                return;
+            }
+
+            selection.SetPlacementRule(_deployment.CanPlaceStation);
         }
 
         // Где можно поставить точку армии: лучник — только на свободную клетку стены, остальные юниты —
@@ -1083,6 +1112,13 @@ namespace Hackathon.Combat
             return _deployment.IsWalkable(cell);
         }
 
+        // Внешнее кольцо стен — низкая барикада: сквозь неё стреляют, поэтому она не блокирует обзор
+        // (ходить сквозь неё по-прежнему нельзя — MeshCollider не нужен, решает занятость клетки).
+        private bool IsBarricadeCell(Vector2Int cell)
+        {
+            return _grid.TryGetCell(cell, out GridCell value) && value.Occupant == CellOccupantType.OuterWall;
+        }
+
         // Выстрел лучника: снаряд летит от стрелка (чуть выше центра) к цели. Урон к этому моменту уже нанесён.
         private void HandleShot(CombatUnit shooter, Vector3 target)
         {
@@ -1198,7 +1234,14 @@ namespace Hackathon.Combat
             if (_recruitFlow != null)
             {
                 _recruitFlow.ArmyRequested -= HandleArmyRequested;
+                _recruitFlow.Changed -= ApplyPlacementHighlight;
                 _recruitFlow = null;
+            }
+
+            // подсветка снова общая: правила постановки отряда больше нет
+            if (_gridBootstrapper != null && _gridBootstrapper.Selection != null)
+            {
+                _gridBootstrapper.Selection.SetPlacementRule(null);
             }
 
             // панель найма — отдельный объект сцены; отписываемся от потока найма, сам объект не удаляем

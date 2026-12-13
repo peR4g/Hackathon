@@ -677,13 +677,22 @@ namespace Hackathon.Tests.EditMode
             Assert.That(deployment.IsWallCell(InnerZoneCell), Is.True);
         }
 
-        [TestCase(4, 5)] // внутреннее кольцо
-        [TestCase(2, 5)] // внешнее кольцо
-        public void IsWallCell_OnWallRings_IsTrue(int x, int y)
+        [Test]
+        public void IsWallCell_OnInnerRing_IsTrue()
         {
             CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
 
-            Assert.That(deployment.IsWallCell(new Vector2Int(x, y)), Is.True);
+            Assert.That(deployment.IsWallCell(InnerWallCell), Is.True);
+        }
+
+        // внешнее кольцо — барикада: лучники за ней стоят на земле и стреляют сквозь неё
+        [Test]
+        public void IsWallCell_OnOuterRing_IsFalse()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.IsWallCell(OuterWallCell), Is.False, "The outer ring is a barricade, not an archer post.");
+            Assert.That(deployment.CanHostOnWall(OuterWallCell), Is.False);
         }
 
         [TestCase(5, 5)] // земля внутри базы

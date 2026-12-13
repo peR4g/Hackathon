@@ -50,6 +50,9 @@ namespace Hackathon.Grid
         /// <summary>Placed buildings lookup (<c>TryGetBuilding</c>); null before <c>Awake</c>. Read-only access for other scene-local bootstrappers.</summary>
         public BuildingSystem Buildings => _buildingSystem;
 
+        /// <summary>Hover/selection service of the grid view; null before <c>Awake</c>. Other modules set placement rules on it.</summary>
+        public GridSelectionService Selection => _selection;
+
         private void Awake()
         {
             if (_config == null)
