@@ -26,6 +26,9 @@ namespace Hackathon.Combat
         // правый клик считается коротким (отменяет найм), если кнопка отпущена не дальше этого от нажатия
         private const float CancelClickMaxPixels = 5f;
 
+        // насколько выше центра юнита начинается снаряд: виден вылет из-за головы, а не из пола
+        private const float ProjectileHeight = 0.35f;
+
         // цвет ворот: деревянный куб в Play и рамка того же цвета в Scene
         private static readonly Color GateTint = new Color(0.55f, 0.36f, 0.2f);
         private static readonly Color GateGizmoColor = new Color(0.85f, 0.5f, 0.15f, 0.9f);
@@ -43,6 +46,8 @@ namespace Hackathon.Combat
         [SerializeField] private UnitCatalog _unitCatalog;
         [Tooltip("Панель найма в сцене (префаб RecruitPanel): весь UI авторингован, скрипт только заполняет его")]
         [SerializeField] private RecruitPanelView _recruitPanel;
+        [Tooltip("Префаб снаряда лучника (модель стрелы). Пусто — снаряд рисуется тонким кубиком-трассером")]
+        [SerializeField] private GameObject _projectilePrefab;
 
         [Header("Сетка карты")]
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
@@ -79,6 +84,7 @@ namespace Hackathon.Combat
         private readonly List<Gate> _gates = new List<Gate>();
         private readonly List<Transform> _gateMarkersOfGates = new List<Transform>(); // маркёр i — ворота из _gates[i]
         private readonly List<StructureView> _gateViews = new List<StructureView>();
+        private readonly List<ProjectileView> _projectiles = new List<ProjectileView>(); // летящие снаряды лучников
 
         // найм из казарм
         private RecruitFlow _recruitFlow;
@@ -160,6 +166,7 @@ namespace Hackathon.Combat
 
             _pointTarget.Destroyed += HandlePointDestroyed;
             _system = new CombatSystem(_unitDiedEvent);
+            _system.Shot += HandleShot;
             _unitDiedEvent.Raised += HandleUnitDied;
 
             int enemyCount = SpawnEnemies();
@@ -945,8 +952,45 @@ namespace Hackathon.Combat
                 _gateViews[i].Sync();
             }
 
+            for (int i = _projectiles.Count - 1; i >= 0; i--)
+            {
+                if (!_projectiles[i].Tick(Time.deltaTime))
+                {
+                    _projectiles.RemoveAt(i); // прилетевший снаряд удалил себя сам
+                }
+            }
+
             _recruitPanel.Tick();
             HandleRecruitInput();
+        }
+
+        // Выстрел лучника: снаряд летит от стрелка (чуть выше центра) к цели. Урон к этому моменту уже нанесён.
+        private void HandleShot(CombatUnit shooter, Vector3 target)
+        {
+            Vector3 from = shooter.Position + Vector3.up * ProjectileHeight;
+            GameObject arrow = _projectilePrefab != null
+                ? Instantiate(_projectilePrefab)
+                : GameObject.CreatePrimitive(PrimitiveType.Cube);
+
+            // у кубика-плейсхолдера убираем коллайдер: он не должен ловить клики по сетке
+            if (_projectilePrefab == null)
+            {
+                Collider body = arrow.GetComponent<Collider>();
+                if (body != null)
+                {
+                    Destroy(body);
+                }
+            }
+
+            arrow.name = "Снаряд";
+            ProjectileView view = arrow.GetComponent<ProjectileView>();
+            if (view == null)
+            {
+                view = arrow.AddComponent<ProjectileView>();
+            }
+
+            view.Bind(from, target);
+            _projectiles.Add(view);
         }
 
         private void HandleUnitDied(CombatUnit unit)
@@ -1016,6 +1060,11 @@ namespace Hackathon.Combat
                 _unitDiedEvent.Raised -= HandleUnitDied;
             }
 
+            if (_system != null)
+            {
+                _system.Shot -= HandleShot;
+            }
+
             if (_pointTarget != null)
             {
                 _pointTarget.Destroyed -= HandlePointDestroyed;
@@ -1077,6 +1126,16 @@ namespace Hackathon.Combat
             }
 
             _gateViews.Clear();
+
+            for (int i = 0; i < _projectiles.Count; i++)
+            {
+                if (_projectiles[i] != null)
+                {
+                    Destroy(_projectiles[i].gameObject);
+                }
+            }
+
+            _projectiles.Clear();
             _gates.Clear();
             _gateMarkersOfGates.Clear();
             _deployment?.Dispose();

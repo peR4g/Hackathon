@@ -73,7 +73,11 @@ namespace Hackathon.Economy
             _buildings.BuildingPlaced += OnBuildingPlaced;
             _buildings.BuildingRemoved += OnBuildingRemoved;
             _buildings.BuildingBonusChanged += OnBuildingBonusChanged;
-            RecalculateIncome();
+
+            if (RecalculateIncome())
+            {
+                RaiseChanged();
+            }
         }
 
         public void Tick(float deltaTime)
@@ -188,20 +192,56 @@ namespace Hackathon.Economy
 
         private void OnBuildingPlaced(BuildingBase building)
         {
-            RecalculateIncome();
+            if (RecalculateIncome())
+            {
+                RaiseChanged();
+            }
         }
 
+        // Снос здания возвращает половину стоимости строительства (вниз, до целого) — за то, что игрок
+        // разбирает свою же постройку. Разрушенное врагами здание возвращает только доход: за него уже
+        // не отплатили сносом. Один снос даёт не больше одного Changed: возврат и пересчёт дохода
+        // сообщаются вместе.
         private void OnBuildingRemoved(BuildingRemovedInfo info)
         {
-            RecalculateIncome();
+            bool refunded = info.Reason == BuildingRemovalReason.Demolished && RefundHalfBuildCost(info.Building.Config.BuildCost);
+            if (RecalculateIncome() || refunded)
+            {
+                RaiseChanged();
+            }
         }
 
         private void OnBuildingBonusChanged(BuildingBase building)
         {
-            RecalculateIncome();
+            if (RecalculateIncome())
+            {
+                RaiseChanged();
+            }
         }
 
-        private void RecalculateIncome()
+        // Возвращает половину каждой статьи стоимости строительства (нечётное — вниз, нулевые статьи
+        // пропускаются). true — в баланс что-то вернулось.
+        private bool RefundHalfBuildCost(IReadOnlyList<ResourceAmount> buildCost)
+        {
+            bool refunded = false;
+            for (int i = 0; i < buildCost.Count; i++)
+            {
+                ResourceAmount entry = buildCost[i];
+                int half = entry.Amount / 2;
+                if (half <= 0)
+                {
+                    continue; // половина единицы и меньше — возвращать нечего
+                }
+
+                _amounts[(int)entry.Type] += half;
+                refunded = true;
+            }
+
+            return refunded;
+        }
+
+        // Пересчитывает доход от построек. true — суммарный доход изменился.
+        private bool RecalculateIncome()
         {
             Array.Clear(_incomeSums, 0, _incomeSums.Length);
 
@@ -232,10 +272,7 @@ namespace Hackathon.Economy
             _incomePerCycle = _incomeSums;
             _incomeSums = previous;
 
-            if (changed)
-            {
-                RaiseChanged();
-            }
+            return changed;
         }
 
         private bool TryAggregateCosts(IReadOnlyList<ResourceAmount> costs, out bool hasEntries)

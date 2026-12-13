@@ -22,6 +22,7 @@ namespace Hackathon.Combat
                 if (unit.TryAttack(deltaTime))
                 {
                     point.TakeDamage(unit.Damage);
+                    unit.ReportShot(point.Footprint.NearestPointTo(unit.Position)); // ближайшая к стрелку точка постройки
                 }
 
                 return;
@@ -70,6 +71,7 @@ namespace Hackathon.Combat
                 if (unit.TryAttack(deltaTime))
                 {
                     gate.TakeDamage(unit.Damage);
+                    unit.ReportShot(gate.Center);
                 }
 
                 return;

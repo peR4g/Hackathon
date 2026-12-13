@@ -469,6 +469,102 @@ namespace Hackathon.Tests.EditMode
             Assert.That(economy.GetIncomePerCycle(ResourceType.Food), Is.EqualTo(0f).Within(Tolerance));
         }
 
+        // ---------- Возврат половины стоимости при сносе ----------
+
+        [Test]
+        public void Demolish_ReturnsHalfOfTheBuildCost()
+        {
+            ResourceAmount[] cost =
+            {
+                new ResourceAmount(ResourceType.Wood, 30),
+                new ResourceAmount(ResourceType.Iron, 15),
+                new ResourceAmount(ResourceType.People, 5)
+            };
+            EconomySystem economy = CreateEconomy(
+                5f,
+                new ResourceAmount(ResourceType.Wood, 100),
+                new ResourceAmount(ResourceType.Iron, 100),
+                new ResourceAmount(ResourceType.People, 20));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            BasicBuildingConfig barracks = _world.CreateBasicConfig("barracks", "Barracks", cost);
+            Assert.That(buildings.TryPlace(barracks, BuildingTestWorld.BuildableCell, out _), Is.True);
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(70));
+            Assert.That(economy.GetAmount(ResourceType.Iron), Is.EqualTo(85));
+            Assert.That(economy.GetAmount(ResourceType.People), Is.EqualTo(15));
+
+            Assert.That(buildings.TryDemolish(BuildingTestWorld.BuildableCell), Is.True);
+
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(85), "Half of the wood comes back.");
+            Assert.That(economy.GetAmount(ResourceType.Iron), Is.EqualTo(92), "Half of the iron comes back.");
+            Assert.That(economy.GetAmount(ResourceType.People), Is.EqualTo(17), "Half of the people comes back.");
+        }
+
+        [Test]
+        public void Demolish_OddCost_RoundsTheRefundDown()
+        {
+            ResourceAmount[] cost = { new ResourceAmount(ResourceType.Wood, 7) };
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Wood, 20));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            BasicBuildingConfig basic = _world.CreateBasicConfig("basic", "Basic", cost);
+            Assert.That(buildings.TryPlace(basic, BuildingTestWorld.BuildableCell, out _), Is.True);
+
+            Assert.That(buildings.TryDemolish(BuildingTestWorld.BuildableCell), Is.True);
+
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(16), "7 to spend, 3 back (7 / 2 rounded down).");
+        }
+
+        [Test]
+        public void Demolish_BuildingWithoutBuildCost_ReturnsNothingAndKeepsRefundQuiet()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Wood, 20));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            BasicBuildingConfig basic = _world.CreateBasicConfig();
+            Assert.That(buildings.TryPlace(basic, BuildingTestWorld.BuildableCell, out _), Is.True);
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            Assert.That(buildings.TryDemolish(BuildingTestWorld.BuildableCell), Is.True);
+
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(20));
+            Assert.That(changedCount, Is.EqualTo(0), "A building with an empty cost is not a refund.");
+        }
+
+        [Test]
+        public void DestroyedByDamage_ReturnsNoCost()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Wood, 100));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            BasicBuildingConfig basic = _world.CreateBasicConfig("basic", "Basic", new[] { new ResourceAmount(ResourceType.Wood, 20) });
+            Assert.That(buildings.TryPlace(basic, BuildingTestWorld.BuildableCell, out BuildingBase building), Is.True);
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(80));
+
+            Assert.That(building.TakeDamage(building.MaxHp), Is.True);
+
+            Assert.That(economy.GetAmount(ResourceType.Wood), Is.EqualTo(80), "Only a manual demolition refunds.");
+        }
+
+        [Test]
+        public void Demolish_RaisesChangedOncePerDemolition()
+        {
+            EconomySystem economy = CreateEconomy(5f, new ResourceAmount(ResourceType.Wood, 100));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            ResourceBuildingConfig farm = _world.CreateResourceConfig("farm", "Farm", ResourceType.Food, 8,
+                new[] { new ResourceAmount(ResourceType.Wood, 20) });
+            Assert.That(buildings.TryPlace(farm, BuildingTestWorld.BuildableCell, out _), Is.True);
+            int changedCount = 0;
+            economy.Changed += () => changedCount++;
+
+            Assert.That(buildings.TryDemolish(BuildingTestWorld.BuildableCell), Is.True);
+
+            Assert.That(economy.GetIncomePerCycle(ResourceType.Food), Is.EqualTo(0f).Within(Tolerance), "The income left with the building.");
+            Assert.That(changedCount, Is.EqualTo(1), "The refund and the income drop are reported together, once.");
+        }
+
         [Test]
         public void BindBuildings_PlacedNonProducerWithoutBonusChange_RaisesNoChanged()
         {

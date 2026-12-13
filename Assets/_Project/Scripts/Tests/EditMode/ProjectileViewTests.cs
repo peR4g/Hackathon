@@ -1,0 +1,85 @@
+using Hackathon.Combat;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Hackathon.Tests.EditMode
+{
+    // Вид снаряда: летит к цели и сам себя убирает. Живёт на объекте, как в Play, но шаги
+    // делаем руками — без кадров.
+    public sealed class ProjectileViewTests
+    {
+        private GameObject _root;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _root = new GameObject("Projectile");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (_root != null)
+            {
+                Object.DestroyImmediate(_root);
+            }
+        }
+
+        [Test]
+        public void Bind_PutsTheProjectileAtTheShooter_AndPointsItAtTheTarget()
+        {
+            ProjectileView view = _root.AddComponent<ProjectileView>();
+            Vector3 from = new Vector3(1f, 0.35f, 1f);
+            Vector3 to = new Vector3(9f, 0f, 1f);
+
+            view.Bind(from, to);
+
+            Assert.That(_root.transform.position, Is.EqualTo(from));
+            Assert.That(Vector3.Dot(_root.transform.forward, Vector3.right), Is.EqualTo(1f).Within(0.001f),
+                "The tracer is turned along the flight.");
+            Assert.That(_root.transform.localScale.x, Is.LessThan(_root.transform.localScale.z), "It is longer along the flight than across.");
+        }
+
+        [Test]
+        public void Tick_FliesTowardsTheTarget_AndStaysBetweenShooterAndTarget()
+        {
+            ProjectileView view = _root.AddComponent<ProjectileView>();
+            Vector3 from = new Vector3(0f, 0f, 0f);
+            Vector3 to = new Vector3(10f, 0f, 0f);
+            view.Bind(from, to);
+
+            Assert.That(view.Tick(0.1f), Is.True);
+
+            Vector3 position = _root.transform.position;
+            Assert.That(position.x, Is.GreaterThan(0f));
+            Assert.That(position.x, Is.LessThan(10f));
+            Assert.That(position.z, Is.EqualTo(0f).Within(0.001f));
+
+            Assert.That(view.Tick(0.1f), Is.True);
+            Assert.That(_root.transform.position.x, Is.GreaterThan(position.x), "Every step moves it further.");
+        }
+
+        [Test]
+        public void Tick_OnArrival_ReturnsFalseAndRemovesTheObject()
+        {
+            ProjectileView view = _root.AddComponent<ProjectileView>();
+            view.Bind(new Vector3(0f, 0f, 0f), new Vector3(1f, 0f, 0f));
+
+            Assert.That(view.Tick(1f), Is.False);
+
+            Assert.That(_root == null, Is.True, "The arrived projectile destroys its own object.");
+        }
+
+        [Test]
+        public void Tick_ZeroDistance_ArrivesOnTheFirstStep()
+        {
+            ProjectileView view = _root.AddComponent<ProjectileView>();
+            Vector3 point = new Vector3(2f, 1f, 3f);
+            view.Bind(point, point);
+
+            Assert.That(view.Tick(0.016f), Is.False);
+
+            Assert.That(_root == null, Is.True);
+        }
+    }
+}

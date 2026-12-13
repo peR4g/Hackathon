@@ -612,6 +612,103 @@ namespace Hackathon.Tests.EditMode
             Assert.Throws<ArgumentNullException>(() => new PointTarget(townHall, null));
         }
 
+        // ---------- Снаряд: событие выстрела --------------
+
+        // бой лучника: бьёт цель на дистанции и сообщает выстрел с её позицией
+        [Test]
+        public void Tick_RangedShot_RaisesShotAtTheTarget_AfterDamage()
+        {
+            CreateBattle(8, out _, out PathfindingGrid grid, out CombatSystem system);
+            PointTarget farPoint = new PointTarget(new Vector3(7.5f, 0f, 7.5f), 1000f); // врагу нужна точка атаки
+            CombatUnit shooter = SpawnArcher(system, grid, MakeConfig(attackInterval: 0.5f, attackRadius: 4f, ranged: true),
+                new Vector3(0.5f, 0f, 0.5f));
+            CombatUnit target = system.Spawn(MakeConfig(maxHealth: 100f, moveSpeed: 0.01f), UnitTeam.Enemy,
+                new Vector3(3.5f, 0f, 0.5f), grid, MakeAsset<AttackPointActionSO>(), farPoint);
+            Vector3 targetPosition = target.Position;
+
+            Vector3 shotAt = Vector3.zero;
+            int shots = 0;
+            system.Shot += delegate(CombatUnit from, Vector3 to)
+            {
+                shots++;
+                Assert.That(from, Is.SameAs(shooter));
+                Assert.That(target.Health, Is.LessThan(100f), "The shot is reported after the damage is applied.");
+                shotAt = to;
+            };
+
+            system.Tick(0.6f);
+
+            Assert.That(shots, Is.EqualTo(1));
+            Assert.That(shotAt, Is.EqualTo(targetPosition));
+        }
+
+        [Test]
+        public void Tick_MeleeHit_RaisesNoShot()
+        {
+            CreateBattle(8, out _, out PathfindingGrid grid, out CombatSystem system);
+            PointTarget farPoint = new PointTarget(new Vector3(7.5f, 0f, 7.5f), 1000f);
+            SpawnMelee(system, grid, MakeConfig(attackInterval: 0.5f, attackRadius: 2f), new Vector3(0.5f, 0f, 0.5f));
+            CombatUnit target = system.Spawn(MakeConfig(maxHealth: 100f, moveSpeed: 0.01f), UnitTeam.Enemy,
+                new Vector3(1.5f, 0f, 0.5f), grid, MakeAsset<AttackPointActionSO>(), farPoint);
+
+            int shots = 0;
+            system.Shot += delegate { shots++; };
+
+            system.Tick(0.6f);
+
+            Assert.That(target.Health, Is.LessThan(100f), "Precondition: the melee fighter hit its target.");
+            Assert.That(shots, Is.Zero, "A melee unit flies no projectile.");
+        }
+
+        // враг-лучник стреляет по ратуше: снаряд летит к ближайшей к стрелку точке её футпринта
+        [Test]
+        public void AttackPoint_RangedShot_ReportsTheNearestPointOfTheBuilding()
+        {
+            CombatUnitConfig archer = MakeConfig(attackInterval: 0.5f, attackRadius: 6f, ranged: true);
+            CreateBattle(10, out FakeWalkabilityGrid cells, out PathfindingGrid grid, out CombatSystem system);
+            TownHallBuilding townHall = CreateTownHall(1000, originCell: new Vector2Int(5, 3));
+            PointTarget point = new PointTarget(townHall, cells);
+            CombatUnit shooter = system.Spawn(archer, UnitTeam.Enemy, new Vector3(0.5f, 0f, 3.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+            Vector3 shotAt = Vector3.zero;
+            int shots = 0;
+            system.Shot += delegate(CombatUnit from, Vector3 to)
+            {
+                shots++;
+                Assert.That(from, Is.SameAs(shooter));
+                shotAt = to;
+            };
+
+            system.Tick(0.6f);
+
+            Assert.That(shots, Is.EqualTo(1));
+            Assert.That(shotAt, Is.EqualTo(new Vector3(4f, 0f, 3.5f)), "The arrow ends on the edge of the town hall nearest the archer.");
+            Assert.That(townHall.CurrentHp, Is.EqualTo(995f));
+        }
+
+        // враг-лучник бьёт целые ворота издалека: снаряд летит в их центр
+        [Test]
+        public void AttackPoint_GateShot_ReportsTheGateCenter()
+        {
+            CombatUnitConfig archer = MakeConfig(attackInterval: 0.5f, attackRadius: 4f, ranged: true);
+            CreateBattle(10, out FakeWalkabilityGrid cells, out PathfindingGrid grid, out CombatSystem system);
+            BlockRow(cells, 0, 0, 9); // коридор в один ряд: обойти ворота нельзя (x — шириной 10)
+            BlockRow(cells, 2, 0, 9);
+            Gate gate = new Gate(cells, new RectInt(4, 1, 1, 1), 200f);
+            grid.RegisterGate(gate);
+            PointTarget point = new PointTarget(new Vector3(9.5f, 0f, 1.5f), 1000f);
+            CombatUnit shooter = system.Spawn(archer, UnitTeam.Enemy, new Vector3(0.5f, 0f, 1.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+            Vector3 shotAt = Vector3.zero;
+            system.Shot += delegate(CombatUnit from, Vector3 to) { shotAt = to; };
+
+            system.Tick(0.6f);
+
+            Assert.That(shooter.GateTarget, Is.SameAs(gate), "Precondition: the gate is the only way to the point.");
+            Assert.That(gate.Health, Is.LessThan(200f), "Precondition: the gate took the hit.");
+            Assert.That(shotAt, Is.EqualTo(gate.Center));
+        }
+
         // ---------- Helpers ----------
 
         private static PathfindingGrid CreateGrid(int size, out FakeWalkabilityGrid cells)
@@ -635,6 +732,14 @@ namespace Hackathon.Tests.EditMode
         private static void BlockColumn(FakeWalkabilityGrid cells, int x, int zFrom, int zTo)
         {
             for (int z = zFrom; z <= zTo; z++)
+            {
+                cells.SetWalkable(new Vector2Int(x, z), false);
+            }
+        }
+
+        private static void BlockRow(FakeWalkabilityGrid cells, int z, int xFrom, int xTo)
+        {
+            for (int x = xFrom; x <= xTo; x++)
             {
                 cells.SetWalkable(new Vector2Int(x, z), false);
             }
