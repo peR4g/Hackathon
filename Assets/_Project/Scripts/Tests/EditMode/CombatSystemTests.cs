@@ -483,6 +483,58 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void UnitView_Bind_GivesTheUnitASphereBodyMatchingItsRadius()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig allyConfig = MakeConfig(50f, 5f, 1f, 3f);
+            CombatUnit ally = system.Spawn(allyConfig, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = new GameObject("AllyView");
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(ally, allyConfig.ViewScale);
+
+                SphereCollider body = viewGo.GetComponent<SphereCollider>();
+                Assert.That(body, Is.Not.Null, "The unit gets a body.");
+                Assert.That(body.isTrigger, Is.True, "Logic moves the unit: physics must not shove it around.");
+                Assert.That(body.radius * viewGo.transform.localScale.x, Is.EqualTo(ally.Radius).Within(0.0001f),
+                    "The body is exactly as big as the unit's pushing radius.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+            }
+        }
+
+        [Test]
+        public void UnitView_Bind_ReplacesThePlaceholderBoxWithASphere()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            // так юнит и появляется в бою: на кубе-плейсхолдере с BoxCollider
+            GameObject viewGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                viewGo.AddComponent<UnitView>().Bind(unit, config.ViewScale);
+
+                Assert.That(viewGo.GetComponents<SphereCollider>(), Has.Length.EqualTo(1));
+                Assert.That(viewGo.GetComponents<BoxCollider>(), Is.Empty,
+                    "Angular corners would catch neighbours before the round bodies touch.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+            }
+        }
+
+        [Test]
         public void MoveAlongPath_StopsWhenSegmentHitsWall()
         {
             FakeWalkabilityGrid cells = new FakeWalkabilityGrid(8, 8);
@@ -1291,6 +1343,194 @@ namespace Hackathon.Tests.EditMode
         {
             return new CombatSystem(MakeAsset<UnitDiedEvent>());
         }
+
+        // ---------- Расталкивание юнитов ----------
+
+        [Test]
+        public void Tick_SeparatesTwoUnitsStandingInTheSameSpot()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 0.1f);
+            Vector3 spot = new Vector3(2.5f, 0f, 2.5f);
+            CombatUnit first = SpawnGuard(system, grid, spot, config);
+            CombatUnit second = SpawnGuard(system, grid, spot, config);
+            second.StationPoint = spot;
+
+            system.Tick(0.016f);
+
+            float gap = Vector3.Distance(first.Position, second.Position);
+            Assert.That(gap, Is.GreaterThan(0f), "Two units cannot stay in one point.");
+            Assert.That(gap, Is.GreaterThanOrEqualTo(first.Radius + second.Radius),
+                "They are pushed at least to a touching distance, personal space apart.");
+            Assert.That(gap, Is.LessThan(first.Radius + second.Radius + 0.2f), "But not flung far apart.");
+            Assert.That(first.Position.y, Is.EqualTo(spot.y), "Pushing keeps the height.");
+        }
+
+        [Test]
+        public void Tick_LeavesUnitsThatAreFarEnoughApartAlone()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 0.1f);
+            CombatUnit first = SpawnGuard(system, grid, new Vector3(1.5f, 0f, 0.5f), config);
+            SpawnGuard(system, grid, new Vector3(2.5f, 0f, 0.5f), config);
+            Vector3 before = first.Position;
+
+            system.Tick(0.016f);
+
+            Assert.That(first.Position, Is.EqualTo(before),
+                "A whole cell apart: nothing to push, the standing guard is not moved.");
+        }
+
+        [Test]
+        public void Tick_WalkingUnitGivesWayToAStandingOne()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig walkerConfig = MakeConfig(50f, 5f, 1f, moveSpeed: 3f);
+            CombatUnitConfig standingConfig = MakeConfig(50f, 5f, 1f, moveSpeed: 0.1f);
+            Vector3 standingSpot = new Vector3(3.5f, 0f, 3.5f);
+            CombatUnit standing = SpawnGuard(system, grid, standingSpot, standingConfig);
+            standing.StationPoint = standingSpot; // уже на станции: стоит
+            CombatUnit walker = system.Spawn(walkerConfig, UnitTeam.Ally, new Vector3(1.5f, 0f, 3.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            walker.StationPoint = new Vector3(6.5f, 0f, 3.5f); // идёт сквозь стоящего
+
+            for (int tick = 0; tick < 200 && walker.Position.x < standing.Position.x; tick++)
+            {
+                system.Tick(0.02f);
+            }
+
+            for (int tick = 0; tick < 100; tick++)
+            {
+                system.Tick(0.02f);
+            }
+
+            Assert.That(standing.Position.x, Is.GreaterThan(standingSpot.x - 0.02f),
+                "The standing guard barely moves.");
+            Assert.That(walker.Position.x, Is.GreaterThan(standing.Position.x),
+                "The walker slipped past instead of standing inside the guard.");
+            Assert.That(Vector3.Distance(walker.Position, standing.Position),
+                Is.GreaterThanOrEqualTo(walker.Radius + standing.Radius - 0.001f));
+        }
+
+        // Станция на стене стоит выше пола, а соседи по отряду — тоже на стене. Проверки прихода
+        // по одной горизонтали видели их «далеко» и бросали юнита на полпути вниз, под стену.
+        [Test]
+        public void Tick_SquadOnWallStation_ReachesTheWallTopNotHalfway()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(16, 16));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(999f, 1f, 99f, moveSpeed: 2f, attackRadius: 1, detectionRadius: 0.5f);
+            const float wallTop = 1.5f;
+            Vector3 station = new Vector3(8f, wallTop, 8f);
+            FakeWalkabilityGrid cells = (FakeWalkabilityGrid)grid.Source;
+            cells.SetWalkable(new Vector2Int(8, 8), false); // клетка стены под станцией непроходима, как настоящая
+
+            for (int i = 0; i < 3; i++)
+            {
+                CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(12.5f + i, 0f, 12.5f), grid,
+                    MakeAsset<ShootFromStationActionSO>());
+                unit.StationPoint = station; // один слот на всех: до своей точки не встать
+                unit.StartMarch();
+            }
+
+            for (int tick = 0; tick < 2000; tick++)
+            {
+                system.Tick(0.016f);
+            }
+
+            Assert.That(system.Units, Has.All.Matches<CombatUnit>(unit => !unit.IsMarching), "The squad stops.");
+            foreach (CombatUnit unit in system.Units)
+            {
+                Assert.That(unit.Position.y, Is.EqualTo(wallTop).Within(0.001f),
+                    "Everyone ends up on the wall top, not stuck halfway above the floor.");
+            }
+        }
+
+        // После прихода никто не должен ёрзать — это главный случай дрожания в игре.
+        [Test]
+        public void Tick_SquadSharingOneStation_SettlesAndStopsMoving()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(24, 24));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(999f, 1f, 99f, moveSpeed: 2f, attackRadius: 1f, detectionRadius: 0.5f);
+            Vector3 station = new Vector3(4.5f, 0f, 4.5f);
+            for (int i = 0; i < ArmyFormation.MaxUnits; i++)
+            {
+                CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(18.5f, 0f, 18.5f), grid,
+                    MakeAsset<ShootFromStationActionSO>());
+                unit.StationPoint = station;
+                unit.StartMarch();
+            }
+
+            for (int tick = 0; tick < 2500; tick++)
+            {
+                system.Tick(0.016f);
+            }
+
+            Assert.That(system.Units, Has.All.Matches<CombatUnit>(unit => !unit.IsMarching), "The whole squad arrives.");
+            Assert.That(system.Units, Has.All.Matches<CombatUnit>(
+                    unit => Vector3.Distance(unit.Position, station) < 0.5f),
+                "They stop around their station instead of standing inside their neighbours.");
+
+            Vector3[] before = new Vector3[system.Units.Count];
+            for (int i = 0; i < before.Length; i++)
+            {
+                before[i] = system.Units[i].Position;
+            }
+
+            for (int tick = 0; tick < 200; tick++)
+            {
+                system.Tick(0.016f);
+            }
+
+            for (int i = 0; i < before.Length; i++)
+            {
+                Assert.That(Vector3.Distance(system.Units[i].Position, before[i]), Is.LessThan(0.01f),
+                    $"Unit {i} settled for good: the squad does not shake.");
+            }
+        }
+
+        // на месте пары качаются из стороны в сторону каждый кадр.
+        [Test]
+        public void Tick_UnitPressedAgainstANeighbour_StopsShaking()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 2f);
+            Vector3 obstacleSpot = new Vector3(3.5f, 0f, 3.5f);
+            CombatUnit obstacle = SpawnGuard(system, grid, obstacleSpot, config);
+            obstacle.StationPoint = obstacleSpot;
+            CombatUnit walker = system.Spawn(config, UnitTeam.Ally, new Vector3(1.5f, 0f, 3.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            walker.StationPoint = new Vector3(6.5f, 0f, 3.5f);
+
+            // даём упереться и стоять вплотную оставшееся время
+            for (int tick = 0; tick < 400; tick++)
+            {
+                system.Tick(0.02f);
+            }
+
+            float settled = Vector3.Distance(walker.Position, obstacle.Position);
+            Vector3 walkerSpot = walker.Position;
+            Vector3 obstacleStays = obstacle.Position;
+
+            for (int tick = 0; tick < 50; tick++)
+            {
+                system.Tick(0.02f);
+            }
+
+            Assert.That(Vector3.Distance(walker.Position, walkerSpot), Is.LessThan(0.01f),
+                "A unit pressed against a neighbour stops shaking: its position barely moves.");
+            Assert.That(Vector3.Distance(obstacle.Position, obstacleStays), Is.LessThan(0.01f),
+                "The standing neighbour is not shoved frame after frame either.");
+            Assert.That(Vector3.Distance(walker.Position, obstacle.Position),
+                Is.EqualTo(settled).Within(0.01f), "The gap is stable.");
+        }
+
+
 
         // юнит для проверки построения маршрута: стоит в клетке (0,0) фейковой сетки
         private CombatUnit SpawnPathfinderUnit(out PathfindingGrid grid, FakeWalkabilityGrid cells = null)

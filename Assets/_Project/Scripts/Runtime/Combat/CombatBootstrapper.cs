@@ -947,6 +947,7 @@ namespace Hackathon.Combat
                 _unitBarracks[spawnedUnits[i]] = _recruitSource;
             }
 
+            _gridBootstrapper.ReactToArmySent(); // король в углу: отряд ушёл из казармы
             if (onWall)
             {
                 GameLog.Info(LogCategory.Gameplay,
