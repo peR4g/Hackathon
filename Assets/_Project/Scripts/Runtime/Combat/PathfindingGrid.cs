@@ -57,6 +57,8 @@ namespace Hackathon.Combat
             return _grid.IsWalkable(cell);
         }
 
+        public float CellSize => _grid.CellSize;
+
         public Vector2Int WorldToCell(Vector3 world)
         {
             return _grid.WorldToCell(world);

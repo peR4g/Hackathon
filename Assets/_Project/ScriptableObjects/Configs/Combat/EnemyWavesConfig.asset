@@ -12,15 +12,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 96417a8b72b7e4541aaa7505ea430b2b, type: 3}
   m_Name: EnemyWavesConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.CombatWaveConfig
-  _timeToFirstWave: 20
+  _timeToFirstWave: 5
   _intervalBetweenWaves: 45
   _waves:
   - _enemies:
     - _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
       _count: 8
+    - _unitConfig: {fileID: 11400000, guid: 667b64cf1d7818d4ebd93c3f32cb44c4, type: 2}
+      _count: 30
   - _enemies:
     - _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
       _count: 14
   - _enemies:
     - _unitConfig: {fileID: 11400000, guid: de15ecb537cc1d149841e3d42875a1d4, type: 2}
+      _count: 20
+    - _unitConfig: {fileID: 11400000, guid: 667b64cf1d7818d4ebd93c3f32cb44c4, type: 2}
       _count: 20
