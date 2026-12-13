@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: StableConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.RecruitBuildingConfig
   _id: stable
-  _displayName: Stable
+  _displayName: "\u041A\u043E\u043D\u044E\u0448\u043D\u044F"
   _prefab: {fileID: 6249452953789922964, guid: 1da92ecd663961a4b94845c211f823c3, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}

@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: LumberCampConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.ResourceBuildingConfig
   _id: lumberCamp
-  _displayName: Lumber Camp
+  _displayName: "\u041B\u0435\u0441\u043E\u043F\u0438\u043B\u043A\u0430"
   _prefab: {fileID: 5725719407468263926, guid: 5ee7af795adcef14896f00fcca054098, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}

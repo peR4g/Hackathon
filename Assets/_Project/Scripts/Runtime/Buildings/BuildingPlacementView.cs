@@ -14,7 +14,6 @@ namespace Hackathon.Buildings
         public const float ClearClickMaxPixels = 5f;
 
         private const int CategoryValueCount = 3;
-        private const int DigitKeyCount = 8;
 
         private GridSystem _grid;
         private GridSelectionService _selection;
@@ -121,19 +120,6 @@ namespace Hackathon.Buildings
                 if (keyboard.escapeKey.wasPressedThisFrame)
                 {
                     ExitMode();
-                }
-
-                for (int i = 0; i < DigitKeyCount; i++)
-                {
-                    if (IsDigitPressed(keyboard, i))
-                    {
-                        SelectCategoryEntry(i);
-                    }
-                }
-
-                if (keyboard.tabKey.wasPressedThisFrame)
-                {
-                    StepCategory(keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? -1 : 1);
                 }
 
                 if (keyboard.xKey.wasPressedThisFrame)
@@ -466,32 +452,6 @@ namespace Hackathon.Buildings
             }
 
             return false;
-        }
-
-        /// <summary>Digits 1..8 map to the first eight category-local entries; Digit9 and Digit0 are unused.</summary>
-        private static bool IsDigitPressed(Keyboard keyboard, int localIndex)
-        {
-            switch (localIndex)
-            {
-                case 0:
-                    return keyboard.digit1Key.wasPressedThisFrame;
-                case 1:
-                    return keyboard.digit2Key.wasPressedThisFrame;
-                case 2:
-                    return keyboard.digit3Key.wasPressedThisFrame;
-                case 3:
-                    return keyboard.digit4Key.wasPressedThisFrame;
-                case 4:
-                    return keyboard.digit5Key.wasPressedThisFrame;
-                case 5:
-                    return keyboard.digit6Key.wasPressedThisFrame;
-                case 6:
-                    return keyboard.digit7Key.wasPressedThisFrame;
-                case 7:
-                    return keyboard.digit8Key.wasPressedThisFrame;
-                default:
-                    return false;
-            }
         }
 
         private static void FailInitialize(string message)

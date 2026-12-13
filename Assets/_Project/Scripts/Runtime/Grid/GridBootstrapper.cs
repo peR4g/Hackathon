@@ -326,6 +326,11 @@ namespace Hackathon.Grid
                 _selectionView.Tick();
             }
 
+            if (_buildPaletteHudView != null)
+            {
+                _buildPaletteHudView.Tick();
+            }
+
             if (_buildingPlacementView != null)
             {
                 _buildingPlacementView.Tick();

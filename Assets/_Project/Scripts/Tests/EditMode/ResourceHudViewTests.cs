@@ -73,11 +73,11 @@ namespace Hackathon.Tests.EditMode
 
             view.Initialize(economy);
 
-            Assert.That(texts[0].text, Is.EqualTo("Food: 50"));
-            Assert.That(texts[1].text, Is.EqualTo("Wood: 200"));
-            Assert.That(texts[2].text, Is.EqualTo("Iron: 100"));
-            Assert.That(texts[3].text, Is.EqualTo("People: 20"));
-            Assert.That(texts[4].text, Is.EqualTo("Trophies: 0"));
+            Assert.That(texts[0].text, Is.EqualTo("Еда: 50"));
+            Assert.That(texts[1].text, Is.EqualTo("Дерево: 200"));
+            Assert.That(texts[2].text, Is.EqualTo("Железо: 100"));
+            Assert.That(texts[3].text, Is.EqualTo("Люди: 20"));
+            Assert.That(texts[4].text, Is.EqualTo("Трофеи: 0"));
         }
 
         [Test]
@@ -91,10 +91,10 @@ namespace Hackathon.Tests.EditMode
 
             ResourceBuildingConfig farm = _world.CreateResourceConfig("farm", "Farm", ResourceType.Food, 8);
             Assert.That(buildings.TryPlace(farm, BuildingTestWorld.BuildableCell, out _), Is.True);
-            Assert.That(foodText.text, Is.EqualTo("Food: 50 (+8)"));
+            Assert.That(foodText.text, Is.EqualTo("Еда: 50 (+8)"));
 
             economy.Tick(5f);
-            Assert.That(foodText.text, Is.EqualTo("Food: 58 (+8)"));
+            Assert.That(foodText.text, Is.EqualTo("Еда: 58 (+8)"));
         }
 
         [Test]
@@ -121,7 +121,7 @@ namespace Hackathon.Tests.EditMode
                 ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
                 view.Initialize(economy);
 
-                Assert.That(peopleText.text, Is.EqualTo("People: 20 (+6.25)"));
+                Assert.That(peopleText.text, Is.EqualTo("Люди: 20 (+6.25)"));
             }
             finally
             {
@@ -210,7 +210,7 @@ namespace Hackathon.Tests.EditMode
             view.Dispose();
             Assert.That(economy.TrySpend(new[] { new ResourceAmount(ResourceType.Food, 10) }), Is.True);
 
-            Assert.That(foodText.text, Is.EqualTo("Food: 50"));
+            Assert.That(foodText.text, Is.EqualTo("Еда: 50"));
         }
 
         [Test]
@@ -224,7 +224,7 @@ namespace Hackathon.Tests.EditMode
             view.Initialize(economy);
             Assert.That(economy.TrySpend(new[] { new ResourceAmount(ResourceType.Food, 15) }), Is.True);
 
-            Assert.That(foodText.text, Is.EqualTo("Food: 35"));
+            Assert.That(foodText.text, Is.EqualTo("Еда: 35"));
         }
 
         [Test]
@@ -242,7 +242,7 @@ namespace Hackathon.Tests.EditMode
 
             view.Initialize(economy, population);
 
-            Assert.That(peopleText.text, Is.EqualTo("People: 2/10 (food 6)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 2/10 (еда 6)"));
         }
 
         [Test]
@@ -253,7 +253,7 @@ namespace Hackathon.Tests.EditMode
 
             view.Initialize(economy);
 
-            Assert.That(peopleText.text, Is.EqualTo("People: 20"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 20"));
         }
 
         [Test]
@@ -265,7 +265,7 @@ namespace Hackathon.Tests.EditMode
 
             view.Initialize(economy);
 
-            Assert.That(foodText.text, Is.EqualTo("Food: 100 (-5)"));
+            Assert.That(foodText.text, Is.EqualTo("Еда: 100 (-5)"));
         }
 
         [Test]
@@ -281,7 +281,7 @@ namespace Hackathon.Tests.EditMode
 
             view.Initialize(economy);
 
-            Assert.That(foodText.text, Is.EqualTo("Food: 100 (+3)"));
+            Assert.That(foodText.text, Is.EqualTo("Еда: 100 (+3)"));
         }
 
         [Test]
@@ -296,11 +296,11 @@ namespace Hackathon.Tests.EditMode
             PopulationSystem population = CreatePopulation(economy, buildings);
             ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
             view.Initialize(economy, population);
-            Assert.That(peopleText.text, Is.EqualTo("People: 0/10 (food 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 (еда 10)"));
 
             Assert.That(population.TryAdd(1), Is.True);
 
-            Assert.That(peopleText.text, Is.EqualTo("People: 1/10 (food 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 1/10 (еда 10)"));
         }
 
         [Test]
@@ -315,12 +315,12 @@ namespace Hackathon.Tests.EditMode
             PopulationSystem population = CreatePopulation(economy, buildings);
             ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
             view.Initialize(economy, population);
-            Assert.That(peopleText.text, Is.EqualTo("People: 0/10 (food 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 (еда 10)"));
 
             view.Dispose();
             population.ForceAdd(1);
 
-            Assert.That(peopleText.text, Is.EqualTo("People: 0/10 (food 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 (еда 10)"));
         }
 
         // ---------- Helpers ----------

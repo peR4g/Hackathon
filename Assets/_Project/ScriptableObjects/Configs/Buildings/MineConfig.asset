@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MineConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.ResourceBuildingConfig
   _id: mine
-  _displayName: Mine
+  _displayName: "\u0428\u0430\u0445\u0442\u0430"
   _prefab: {fileID: 1860925410586647619, guid: a9f14f8d1211640408c99954171855c6, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}

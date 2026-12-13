@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: ChurchConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.BoosterBuildingConfig
   _id: church
-  _displayName: Church
+  _displayName: "\u0426\u0435\u0440\u043A\u043E\u0432\u044C"
   _prefab: {fileID: 1888318544747084887, guid: 70096915423896742b382fb31dc25194, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}
@@ -23,6 +23,7 @@ MonoBehaviour:
   - _type: 2
     _amount: 10
   _demolishCost: []
+  _category: 0
   _housingCapacity: 0
   _radius: 1
   _bonusPercent: 20

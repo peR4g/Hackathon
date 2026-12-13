@@ -8,15 +8,22 @@ using Hackathon.Economy;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace Hackathon.UI
 {
-    /// <summary>Thin HUD view driving the pre-authored build palette buttons and demolish toggle.</summary>
+    /// <summary>
+    /// Thin HUD view driving the pre-authored build palette: a category menu (Economy / Military /
+    /// Defense / Demolish) and the building list of the selected category with a Back button.
+    /// </summary>
     public sealed class BuildPaletteHudView : MonoBehaviour
     {
         private const int CategoryCount = 3;
         private const int MinBuildSlots = 8;
+        private const int DigitKeyCount = 8;
+
+        private static readonly string[] CategoryLabels = { "1  Экономика", "2  Военные", "3  Оборона" };
 
         [SerializeField] private BuildButtonSlot[] _buildSlots;
         [SerializeField] private Button _demolishButton;
@@ -24,6 +31,7 @@ namespace Hackathon.UI
         [SerializeField] private Button[] _categoryTabs;
         [SerializeField] private Image[] _categoryTabBackgrounds;
         [SerializeField] private TMP_Text[] _categoryTabLabels;
+        [SerializeField] private Button _backButton;
         [SerializeField] private Color _activeTabColor = new Color(0.25f, 0.55f, 0.30f, 1f);
         [SerializeField] private Color _inactiveTabColor = new Color(0.22f, 0.25f, 0.30f, 0.95f);
         [SerializeField] private Color _normalColor = new Color(0.22f, 0.25f, 0.30f, 0.95f);
@@ -37,7 +45,10 @@ namespace Hackathon.UI
         private List<int>[] _categoryPaletteIndices;
         private UnityAction[] _slotClickActions;
         private UnityAction[] _tabClickActions;
+        private UnityAction _backClickAction;
         private UnityAction _demolishClickAction;
+        private bool _isCategoryMenu = true;
+        private int _boundSlotCount;
         private bool _initialized;
 
         public Color NormalColor => _normalColor;
@@ -49,6 +60,8 @@ namespace Hackathon.UI
         public Color ActiveTabColor => _activeTabColor;
 
         public Color InactiveTabColor => _inactiveTabColor;
+
+        public bool IsCategoryMenu => _isCategoryMenu;
 
         public void Initialize(BuildingConfigBase[] palette, EconomySystem economy, BuildingPlacementView placement)
         {
@@ -67,6 +80,12 @@ namespace Hackathon.UI
             if (_demolishButton == null || _demolishBackground == null)
             {
                 GameLog.Error(LogCategory.UI, $"{nameof(BuildPaletteHudView)}: missing demolish button or background.");
+                return;
+            }
+
+            if (_backButton == null)
+            {
+                GameLog.Error(LogCategory.UI, $"{nameof(BuildPaletteHudView)}: missing back button.");
                 return;
             }
 
@@ -140,8 +159,12 @@ namespace Hackathon.UI
             _slotClickActions = new UnityAction[_buildSlots.Length];
             _tabClickActions = new UnityAction[CategoryCount];
             _activeCategory = initialCategory;
+            _isCategoryMenu = true;
+            _boundSlotCount = 0;
 
+            SetCategoryLabels();
             BindVisibleSlots();
+            ApplyMenuVisibility();
             UpdateTabVisuals();
             _placement.SetActiveCategory(initialCategory);
 
@@ -153,6 +176,9 @@ namespace Hackathon.UI
                 _categoryTabs[i].onClick.AddListener(_tabClickActions[i]);
             }
 
+            _backClickAction = ShowCategoryMenu;
+            _backButton.onClick.AddListener(_backClickAction);
+
             _demolishClickAction = _placement.ToggleDemolishMode;
             _demolishButton.onClick.AddListener(_demolishClickAction);
 
@@ -162,7 +188,7 @@ namespace Hackathon.UI
             RefreshState();
         }
 
-        /// <summary>Switches the visible palette category; no-op when it is already active.</summary>
+        /// <summary>Opens the building list of <paramref name="category"/>; the category menu stays one Back click away.</summary>
         public void SelectCategory(BuildingCategory category)
         {
             if (!_initialized)
@@ -180,16 +206,92 @@ namespace Hackathon.UI
                 return;
             }
 
-            if (_activeCategory == category)
+            if (_activeCategory != category)
+            {
+                _activeCategory = category;
+                _placement.SetActiveCategory(category);
+            }
+            else
+            {
+                _placement.ExitMode();
+            }
+
+            _isCategoryMenu = false;
+            BindVisibleSlots();
+            ApplyMenuVisibility();
+            RefreshState();
+        }
+
+        /// <summary>Returns from the building list to the category menu and clears the placement mode.</summary>
+        public void ShowCategoryMenu()
+        {
+            if (!_initialized)
             {
                 return;
             }
 
-            _activeCategory = category;
-            _placement.SetActiveCategory(category);
-            BindVisibleSlots();
-            UpdateTabVisuals();
+            _placement.ExitMode();
+            _isCategoryMenu = true;
+            ApplyMenuVisibility();
             RefreshState();
+        }
+
+        /// <summary>Reads the palette hotkeys: 1..3 open a category in the menu, 1..8 pick a building, B toggles demolish.</summary>
+        public void Tick()
+        {
+            if (!_initialized)
+            {
+                return;
+            }
+
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null)
+            {
+                return;
+            }
+
+            if (keyboard.bKey.wasPressedThisFrame)
+            {
+                _placement.ToggleDemolishMode();
+            }
+
+            if (_isCategoryMenu)
+            {
+                for (int i = 0; i < CategoryCount; i++)
+                {
+                    if (IsCategoryDigitPressed(keyboard, i) && _categoryPaletteIndices[i].Count > 0)
+                    {
+                        SelectCategory((BuildingCategory)i);
+                        break;
+                    }
+                }
+
+                if (keyboard.tabKey.wasPressedThisFrame)
+                {
+                    bool shift = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+                    _placement.StepCategory(shift ? -1 : 1);
+                    _activeCategory = _placement.ActiveCategory;
+                    BindVisibleSlots();
+                    RefreshState();
+                }
+
+                return;
+            }
+
+            for (int i = 0; i < DigitKeyCount; i++)
+            {
+                if (IsDigitPressed(keyboard, i))
+                {
+                    _placement.SelectCategoryEntry(i);
+                    break;
+                }
+            }
+
+            if (keyboard.tabKey.wasPressedThisFrame)
+            {
+                bool shift = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+                _placement.StepPalette(shift ? -1 : 1);
+            }
         }
 
         public void Dispose()
@@ -218,6 +320,11 @@ namespace Hackathon.UI
                 }
             }
 
+            if (_backButton != null && _backClickAction != null)
+            {
+                _backButton.onClick.RemoveListener(_backClickAction);
+            }
+
             if (_demolishButton != null && _demolishClickAction != null)
             {
                 _demolishButton.onClick.RemoveListener(_demolishClickAction);
@@ -239,7 +346,10 @@ namespace Hackathon.UI
             _slotClickActions = null;
             _tabClickActions = null;
             _activeCategory = BuildingCategory.Economy;
+            _isCategoryMenu = true;
+            _boundSlotCount = 0;
             ClearCategoryPaletteIndices();
+            _backClickAction = null;
             _demolishClickAction = null;
             _initialized = false;
         }
@@ -255,6 +365,8 @@ namespace Hackathon.UI
             {
                 return;
             }
+
+            UpdateTabVisuals();
 
             List<int> visibleIndices = _categoryPaletteIndices[(int)_activeCategory];
             int boundCount = Mathf.Min(visibleIndices.Count, _buildSlots.Length);
@@ -293,14 +405,13 @@ namespace Hackathon.UI
             }
 
             List<int> visibleIndices = _categoryPaletteIndices[(int)_activeCategory];
-            int bindCount = Mathf.Min(visibleIndices.Count, _buildSlots.Length);
-            for (int i = 0; i < bindCount; i++)
+            _boundSlotCount = Mathf.Min(visibleIndices.Count, _buildSlots.Length);
+            for (int i = 0; i < _boundSlotCount; i++)
             {
                 int globalIndex = visibleIndices[i];
                 BuildButtonSlot slot = _buildSlots[i];
                 BuildingConfigBase config = _palette[globalIndex];
 
-                slot.Button.gameObject.SetActive(true);
                 slot.NameText.text = $"[{GetKeyLabel(i)}] {config.DisplayName}";
                 slot.CostText.text = FormatCost(config.BuildCost);
 
@@ -309,10 +420,32 @@ namespace Hackathon.UI
                 _slotClickActions[i] = action;
                 slot.Button.onClick.AddListener(action);
             }
+        }
 
-            for (int i = bindCount; i < _buildSlots.Length; i++)
+        /// <summary>Shows the category menu or the building list; Demolish stays visible on both.</summary>
+        private void ApplyMenuVisibility()
+        {
+            for (int i = 0; i < CategoryCount; i++)
             {
-                _buildSlots[i].Button.gameObject.SetActive(false);
+                if (_categoryTabs != null && i < _categoryTabs.Length && _categoryTabs[i] != null)
+                {
+                    _categoryTabs[i].gameObject.SetActive(_isCategoryMenu);
+                }
+            }
+
+            if (_backButton != null)
+            {
+                _backButton.gameObject.SetActive(!_isCategoryMenu);
+            }
+
+            if (_buildSlots == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _buildSlots.Length; i++)
+            {
+                _buildSlots[i].Button.gameObject.SetActive(!_isCategoryMenu && i < _boundSlotCount);
             }
         }
 
@@ -329,6 +462,22 @@ namespace Hackathon.UI
                 _categoryTabBackgrounds[i].color = (BuildingCategory)i == _activeCategory
                     ? _activeTabColor
                     : _inactiveTabColor;
+            }
+        }
+
+        private void SetCategoryLabels()
+        {
+            if (_categoryTabLabels == null || _categoryTabLabels.Length != CategoryCount)
+            {
+                return;
+            }
+
+            for (int i = 0; i < CategoryCount; i++)
+            {
+                if (_categoryTabLabels[i] != null)
+                {
+                    _categoryTabLabels[i].text = CategoryLabels[i];
+                }
             }
         }
 
@@ -403,6 +552,46 @@ namespace Hackathon.UI
             return true;
         }
 
+        private static bool IsCategoryDigitPressed(Keyboard keyboard, int index)
+        {
+            switch (index)
+            {
+                case 0:
+                    return keyboard.digit1Key.wasPressedThisFrame;
+                case 1:
+                    return keyboard.digit2Key.wasPressedThisFrame;
+                case 2:
+                    return keyboard.digit3Key.wasPressedThisFrame;
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsDigitPressed(Keyboard keyboard, int localIndex)
+        {
+            switch (localIndex)
+            {
+                case 0:
+                    return keyboard.digit1Key.wasPressedThisFrame;
+                case 1:
+                    return keyboard.digit2Key.wasPressedThisFrame;
+                case 2:
+                    return keyboard.digit3Key.wasPressedThisFrame;
+                case 3:
+                    return keyboard.digit4Key.wasPressedThisFrame;
+                case 4:
+                    return keyboard.digit5Key.wasPressedThisFrame;
+                case 5:
+                    return keyboard.digit6Key.wasPressedThisFrame;
+                case 6:
+                    return keyboard.digit7Key.wasPressedThisFrame;
+                case 7:
+                    return keyboard.digit8Key.wasPressedThisFrame;
+                default:
+                    return false;
+            }
+        }
+
         private static string GetKeyLabel(int index)
         {
             return index == 9 ? "0" : (index + 1).ToString(CultureInfo.InvariantCulture);
@@ -412,7 +601,7 @@ namespace Hackathon.UI
         {
             if (costs == null || costs.Count == 0)
             {
-                return "Free";
+                return "Бесплатно";
             }
 
             var builder = new StringBuilder();
@@ -423,7 +612,7 @@ namespace Hackathon.UI
                     builder.Append(", ");
                 }
 
-                builder.Append(costs[i].Type);
+                builder.Append(ResourceDisplayNames.Get(costs[i].Type));
                 builder.Append(' ');
                 builder.Append(costs[i].Amount.ToString(CultureInfo.InvariantCulture));
             }

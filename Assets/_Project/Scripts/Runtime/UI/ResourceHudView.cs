@@ -114,7 +114,7 @@ namespace Hackathon.UI
                 {
                     slot.ValueText.text = string.Format(
                         CultureInfo.InvariantCulture,
-                        "People: {0}/{1} (food {2})",
+                        "Люди: {0}/{1} (еда {2})",
                         _population.Current,
                         _population.HousingCapacity,
                         _population.FeedableCapacity);
@@ -126,18 +126,19 @@ namespace Hackathon.UI
                     float net = _economy.GetNetIncomePerCycle(ResourceType.Food);
                     string amountText = amount.ToString(CultureInfo.InvariantCulture);
                     slot.ValueText.text = net > 0f
-                        ? $"Food: {amountText} (+{net.ToString("0.##", CultureInfo.InvariantCulture)})"
+                        ? $"Еда: {amountText} (+{net.ToString("0.##", CultureInfo.InvariantCulture)})"
                         : net < 0f
-                            ? $"Food: {amountText} ({net.ToString("0.##", CultureInfo.InvariantCulture)})"
-                            : $"Food: {amountText}";
+                            ? $"Еда: {amountText} ({net.ToString("0.##", CultureInfo.InvariantCulture)})"
+                            : $"Еда: {amountText}";
                     continue;
                 }
 
                 float income = _economy.GetIncomePerCycle(slot.ResourceType);
+                string resourceName = ResourceDisplayNames.Get(slot.ResourceType);
                 string resourceAmountText = amount.ToString(CultureInfo.InvariantCulture);
                 slot.ValueText.text = income > 0f
-                    ? $"{slot.ResourceType}: {resourceAmountText} (+{income.ToString("0.##", CultureInfo.InvariantCulture)})"
-                    : $"{slot.ResourceType}: {resourceAmountText}";
+                    ? $"{resourceName}: {resourceAmountText} (+{income.ToString("0.##", CultureInfo.InvariantCulture)})"
+                    : $"{resourceName}: {resourceAmountText}";
             }
         }
     }

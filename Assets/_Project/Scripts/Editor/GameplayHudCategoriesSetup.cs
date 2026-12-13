@@ -6,21 +6,27 @@ using UnityEngine.UI;
 
 namespace Hackathon.Editor
 {
-    // Plan B: добавляет в GameplayHud.prefab ряд из трёх вкладок категорий и два недостающих слота
-    // (всего 8), проводит ссылки в BuildPaletteHudView. Повторный запуск идемпотентен.
+    // Собирает нижнюю панель GameplayHud как двухуровневое меню: категории (Экономика / Военные /
+    // Оборона) + Снос, а внутри категории — кнопка «Назад», слоты зданий и тот же Снос.
+    // Повторный запуск идемпотентен: существующие вкладки переиспользуются.
     public static class GameplayHudCategoriesSetup
     {
         private const string LogPrefix = "[GameplayHudCategoriesSetup] ";
         private const string PrefabPath = "Assets/_Project/UI/Prefabs/GameplayHud.prefab";
-        private const string FontPath = "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset";
         private const int RequiredSlots = 8;
 
-        private static readonly string[] CategoryNames = { "Economy", "Military", "Defense" };
+        private const float CategoryWidth = 185f;
+        private const float BackWidth = 120f;
+        private const float ButtonHeight = 72f;
+        private const float BarSpacing = 8f;
+
+        private static readonly string[] CategoryNames = { "EconomyTab", "MilitaryTab", "DefenseTab" };
+        private static readonly string[] CategoryLabels = { "1  Экономика", "2  Военные", "3  Оборона" };
 
         private static readonly Color ActiveTabColor = new Color(0.25f, 0.55f, 0.3f, 1f);
         private static readonly Color InactiveTabColor = new Color(0.22f, 0.25f, 0.3f, 0.95f);
 
-        [MenuItem("Hackathon/UI - Add Build Categories To HUD")]
+        [MenuItem("Hackathon/UI - Rebuild Build Menu (Categories)")]
         public static void Setup()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -47,12 +53,38 @@ namespace Hackathon.Editor
 
                 SerializedObject serialized = new SerializedObject(view);
                 SerializedProperty slots = serialized.FindProperty("_buildSlots");
-                EnsureSlots(slots, RequiredSlots);
-                EnsureTabs(serialized, view);
-                serialized.ApplyModifiedPropertiesWithoutUndo();
+                if (slots == null || slots.arraySize < RequiredSlots)
+                {
+                    Debug.LogError(LogPrefix + "Expected at least " + RequiredSlots + " build slots.");
+                    return;
+                }
 
+                Button firstSlot = slots.GetArrayElementAtIndex(0).FindPropertyRelative("_button").objectReferenceValue as Button;
+                if (firstSlot == null)
+                {
+                    Debug.LogError(LogPrefix + "The first build slot has no button.");
+                    return;
+                }
+
+                Transform bar = firstSlot.transform.parent;
+                Button[] tabs = EnsureTabs(serialized, root, bar);
+                Button back = EnsureBackButton(serialized, bar, firstSlot);
+                if (tabs == null || back == null)
+                {
+                    return;
+                }
+
+                HorizontalLayoutGroup layout = bar.GetComponent<HorizontalLayoutGroup>();
+                if (layout != null)
+                {
+                    layout.spacing = BarSpacing;
+                }
+
+                LabelDemolish(serialized);
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                OrderChildren(bar, tabs, back, slots);
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
-                Debug.Log(LogPrefix + "GameplayHud.prefab now has " + slots.arraySize + " build slots and 3 category tabs.");
+                Debug.Log(LogPrefix + "GameplayHud.prefab: category menu + back button + " + slots.arraySize + " slots.");
             }
             finally
             {
@@ -60,151 +92,157 @@ namespace Hackathon.Editor
             }
         }
 
-        private static void EnsureSlots(SerializedProperty slots, int required)
+        private static Button[] EnsureTabs(SerializedObject serialized, GameObject root, Transform bar)
         {
-            if (slots.arraySize >= required)
+            SerializedProperty tabsProperty = serialized.FindProperty("_categoryTabs");
+            if (tabsProperty.arraySize != CategoryNames.Length)
             {
-                return;
+                Debug.LogError(LogPrefix + "Expected exactly " + CategoryNames.Length + " category tabs.");
+                return null;
             }
 
-            SerializedProperty template = slots.GetArrayElementAtIndex(slots.arraySize - 1);
-            Button templateButton = template.FindPropertyRelative("_button").objectReferenceValue as Button;
-            if (templateButton == null)
-            {
-                Debug.LogError(LogPrefix + "The last build slot has no button to copy.");
-                return;
-            }
-
-            Transform parent = templateButton.transform.parent;
-            while (slots.arraySize < required)
-            {
-                int index = slots.arraySize;
-                GameObject copy = Object.Instantiate(templateButton.gameObject, parent);
-                copy.name = "BuildSlot_" + index;
-                slots.arraySize++;
-                SerializedProperty entry = slots.GetArrayElementAtIndex(index);
-                entry.FindPropertyRelative("_button").objectReferenceValue = copy.GetComponent<Button>();
-                entry.FindPropertyRelative("_background").objectReferenceValue = copy.GetComponent<Image>();
-                entry.FindPropertyRelative("_nameText").objectReferenceValue = FindText(copy, "NameText");
-                entry.FindPropertyRelative("_costText").objectReferenceValue = FindText(copy, "CostText");
-            }
-        }
-
-        private static void EnsureTabs(SerializedObject serialized, BuildPaletteHudView view)
-        {
-            SerializedProperty tabs = serialized.FindProperty("_categoryTabs");
-            if (tabs.arraySize == CategoryNames.Length
-                && tabs.GetArrayElementAtIndex(0).objectReferenceValue != null
-                && tabs.GetArrayElementAtIndex(1).objectReferenceValue != null
-                && tabs.GetArrayElementAtIndex(2).objectReferenceValue != null)
-            {
-                return; // уже собрано
-            }
-
-            SerializedProperty slots = serialized.FindProperty("_buildSlots");
-            Button firstSlot = slots.GetArrayElementAtIndex(0).FindPropertyRelative("_button").objectReferenceValue as Button;
-            if (firstSlot == null)
-            {
-                Debug.LogError(LogPrefix + "No first build slot to anchor the tab row.");
-                return;
-            }
-
-            Transform hudRoot = firstSlot.transform.parent.parent;
-            var rowObject = new GameObject("CategoryTabs", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
-            rowObject.transform.SetParent(hudRoot, false);
-            RectTransform row = (RectTransform)rowObject.transform;
-            row.anchorMin = new Vector2(0.5f, 0f);
-            row.anchorMax = new Vector2(0.5f, 0f);
-            row.pivot = new Vector2(0.5f, 0f);
-            row.anchoredPosition = new Vector2(0f, 88f);
-
-            HorizontalLayoutGroup layout = rowObject.GetComponent<HorizontalLayoutGroup>();
-            layout.spacing = 6f;
-            layout.childControlWidth = false;
-            layout.childControlHeight = false;
-            layout.childForceExpandWidth = false;
-            layout.childForceExpandHeight = false;
-            layout.childAlignment = TextAnchor.MiddleCenter;
-
-            ContentSizeFitter fitter = rowObject.GetComponent<ContentSizeFitter>();
-            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
-            if (font == null)
-            {
-                Debug.LogError(LogPrefix + "Missing font " + FontPath);
-                return;
-            }
-
-            tabs.arraySize = CategoryNames.Length;
-            SerializedProperty backgrounds = serialized.FindProperty("_categoryTabBackgrounds");
-            backgrounds.arraySize = CategoryNames.Length;
-            SerializedProperty labels = serialized.FindProperty("_categoryTabLabels");
-            labels.arraySize = CategoryNames.Length;
-
+            Transform row = root.transform.Find("CategoryTabs");
+            var tabs = new Button[CategoryNames.Length];
             for (int i = 0; i < CategoryNames.Length; i++)
             {
-                var tabObject = new GameObject(CategoryNames[i] + "Tab", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
-                tabObject.transform.SetParent(row, false);
+                Button button = tabsProperty.GetArrayElementAtIndex(i).objectReferenceValue as Button;
+                if (button == null && row != null)
+                {
+                    Transform tabTransform = row.Find(CategoryNames[i]);
+                    if (tabTransform != null)
+                    {
+                        button = tabTransform.GetComponent<Button>();
+                    }
+                }
 
-                Image background = tabObject.GetComponent<Image>();
-                background.color = InactiveTabColor;
-                background.raycastTarget = true;
+                if (button == null)
+                {
+                    Debug.LogError(LogPrefix + "Missing category tab " + CategoryNames[i] + ".");
+                    return null;
+                }
 
-                Button button = tabObject.GetComponent<Button>();
-                button.targetGraphic = background;
-                button.navigation = new Navigation { mode = Navigation.Mode.None };
-                button.transition = Selectable.Transition.None;
+                if (button.transform.parent != bar)
+                {
+                    button.transform.SetParent(bar, false);
+                }
 
-                LayoutElement element = tabObject.GetComponent<LayoutElement>();
-                element.minWidth = 100f;
-                element.preferredWidth = 100f;
-                element.minHeight = 30f;
-                element.preferredHeight = 30f;
+                var rect = (RectTransform)button.transform;
+                rect.sizeDelta = new Vector2(CategoryWidth, ButtonHeight);
+                LayoutElement element = button.GetComponent<LayoutElement>();
+                if (element != null)
+                {
+                    Object.DestroyImmediate(element);
+                }
 
-                TMP_Text label = CreateLabel(tabObject.transform, CategoryNames[i], font);
-                tabs.GetArrayElementAtIndex(i).objectReferenceValue = button;
-                backgrounds.GetArrayElementAtIndex(i).objectReferenceValue = background;
-                labels.GetArrayElementAtIndex(i).objectReferenceValue = label;
+                TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);
+                if (label == null)
+                {
+                    Debug.LogError(LogPrefix + "Category tab " + CategoryNames[i] + " has no label.");
+                    return null;
+                }
+
+                label.text = CategoryLabels[i];
+                label.fontSize = 20f;
+                label.alignment = TextAlignmentOptions.Center;
+                tabs[i] = button;
             }
 
-            serialized.FindProperty("_activeTabColor").colorValue = ActiveTabColor;
-            serialized.FindProperty("_inactiveTabColor").colorValue = InactiveTabColor;
+            if (row != null)
+            {
+                Object.DestroyImmediate(row.gameObject);
+            }
+
+            return tabs;
         }
 
-        private static TMP_Text CreateLabel(Transform parent, string text, TMP_FontAsset font)
+        private static Button EnsureBackButton(SerializedObject serialized, Transform bar, Button firstSlot)
         {
-            var labelObject = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-            labelObject.transform.SetParent(parent, false);
-            TextMeshProUGUI label = labelObject.GetComponent<TextMeshProUGUI>();
-            label.font = font;
-            label.fontSize = 15f;
-            label.alignment = TextAlignmentOptions.Center;
-            label.color = Color.white;
-            label.raycastTarget = false;
-            label.text = text;
+            Transform existing = bar.Find("BackButton");
+            Button back;
+            if (existing != null)
+            {
+                back = existing.GetComponent<Button>();
+            }
+            else
+            {
+                GameObject copy = Object.Instantiate(firstSlot.gameObject, bar);
+                copy.name = "BackButton";
+                back = copy.GetComponent<Button>();
+            }
 
-            RectTransform rect = (RectTransform)labelObject.transform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            return label;
-        }
+            if (back == null)
+            {
+                Debug.LogError(LogPrefix + "Back button is missing a Button component.");
+                return null;
+            }
 
-        private static TMP_Text FindText(GameObject root, string name)
-        {
-            TMP_Text[] texts = root.GetComponentsInChildren<TMP_Text>(true);
+            var rect = (RectTransform)back.transform;
+            rect.sizeDelta = new Vector2(BackWidth, ButtonHeight);
+
+            TMP_Text[] texts = back.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)
             {
-                if (texts[i].name == name)
+                if (texts[i].name == "NameText")
                 {
-                    return texts[i];
+                    texts[i].text = "← Назад";
+                    texts[i].fontSize = 20f;
+                }
+                else if (texts[i].name == "CostText")
+                {
+                    texts[i].text = string.Empty;
                 }
             }
 
-            return null;
+            serialized.FindProperty("_backButton").objectReferenceValue = back;
+            return back;
+        }
+
+        private static void LabelDemolish(SerializedObject serialized)
+        {
+            Button demolish = serialized.FindProperty("_demolishButton").objectReferenceValue as Button;
+            if (demolish == null)
+            {
+                Debug.LogError(LogPrefix + "No demolish button wired.");
+                return;
+            }
+
+            TMP_Text label = demolish.GetComponentInChildren<TMP_Text>(true);
+            if (label == null)
+            {
+                Debug.LogError(LogPrefix + "Demolish button has no label.");
+                return;
+            }
+
+            label.text = "Снос  [B]";
+            label.fontSize = 20f;
+        }
+
+        private static void OrderChildren(Transform bar, Button[] tabs, Button back, SerializedProperty slots)
+        {
+            int index = 0;
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].transform.SetSiblingIndex(index++);
+            }
+
+            back.transform.SetSiblingIndex(index++);
+
+            for (int i = 0; i < slots.arraySize; i++)
+            {
+                Button slot = slots.GetArrayElementAtIndex(i).FindPropertyRelative("_button").objectReferenceValue as Button;
+                if (slot != null)
+                {
+                    slot.transform.SetSiblingIndex(index++);
+                }
+            }
+
+            Button demolish = bar.Find("DemolishButton") != null
+                ? bar.Find("DemolishButton").GetComponent<Button>()
+                : null;
+            if (demolish != null)
+            {
+                demolish.transform.SetSiblingIndex(index);
+            }
         }
     }
 }

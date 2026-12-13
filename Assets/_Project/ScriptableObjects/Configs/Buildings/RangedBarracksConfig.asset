@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: RangedBarracksConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.RecruitBuildingConfig
   _id: rangedBarracks
-  _displayName: Ranged Barracks
+  _displayName: "\u041A\u0430\u0437\u0430\u0440\u043C\u0430 \u043B\u0443\u0447\u043D\u0438\u043A\u043E\u0432"
   _prefab: {fileID: 410969465911370119, guid: d4f366528d07bce42afe3509f533d46c, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}

@@ -23,6 +23,7 @@ namespace Hackathon.Tests.EditMode
         private BuildingTestWorld _world;
         private readonly List<EconomySystem> _economies = new List<EconomySystem>();
         private BuildingPlacementView _placement;
+        private TabRefs _backRefs;
 
         [SetUp]
         public void SetUp()
@@ -82,13 +83,14 @@ namespace Hackathon.Tests.EditMode
             BuildPaletteHudView view = CreateHudView(8, out SlotRefs[] slots, out _, out _);
 
             view.Initialize(palette, economy, placement);
+            view.SelectCategory(BuildingCategory.Economy);
 
             Assert.That(slots[0].NameText.text, Is.EqualTo("[1] Farm"));
-            Assert.That(slots[0].CostText.text, Is.EqualTo("Wood 10"));
+            Assert.That(slots[0].CostText.text, Is.EqualTo("Дерево 10"));
             Assert.That(slots[1].NameText.text, Is.EqualTo("[2] House"));
-            Assert.That(slots[1].CostText.text, Is.EqualTo("Wood 15, Food 5"));
+            Assert.That(slots[1].CostText.text, Is.EqualTo("Дерево 15, Еда 5"));
             Assert.That(slots[2].NameText.text, Is.EqualTo("[3] Basic"));
-            Assert.That(slots[2].CostText.text, Is.EqualTo("Free"));
+            Assert.That(slots[2].CostText.text, Is.EqualTo("Бесплатно"));
         }
 
         [Test]
@@ -103,6 +105,7 @@ namespace Hackathon.Tests.EditMode
             BuildPaletteHudView view = CreateHudView(8, out SlotRefs[] slots, out _, out _);
 
             view.Initialize(palette, economy, placement);
+            view.SelectCategory(BuildingCategory.Economy);
 
             Assert.That(slots[0].Root.activeSelf, Is.True);
             Assert.That(slots[1].Root.activeSelf, Is.True);
@@ -381,6 +384,82 @@ namespace Hackathon.Tests.EditMode
         // ---------- Categories ----------
 
         [Test]
+        public void Initialize_ShowsCategoryMenu()
+        {
+            BuildingConfigBase[] palette = CreateFullCategoryPalette();
+            CreateServices(palette, out EconomySystem economy, out BuildingPlacementView placement);
+            BuildPaletteHudView view = CreateHudView(8, out SlotRefs[] slots, out SlotRefs demolishSlot, out TabRefs[] tabs);
+
+            view.Initialize(palette, economy, placement);
+
+            Assert.That(view.IsCategoryMenu, Is.True);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                Assert.That(tabs[i].Root.activeSelf, Is.True, $"tab {i} should be visible");
+            }
+
+            Assert.That(_backRefs.Root.activeSelf, Is.False);
+            Assert.That(demolishSlot.Root.activeSelf, Is.True);
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Assert.That(slots[i].Root.activeSelf, Is.False, $"slot {i} should be hidden in the menu");
+            }
+        }
+
+        [Test]
+        public void SelectCategory_HidesTabsAndShowsBack()
+        {
+            BuildingConfigBase[] palette = CreateFullCategoryPalette();
+            CreateServices(palette, out EconomySystem economy, out BuildingPlacementView placement);
+            BuildPaletteHudView view = CreateHudView(8, out _, out SlotRefs demolishSlot, out TabRefs[] tabs);
+            view.Initialize(palette, economy, placement);
+
+            view.SelectCategory(BuildingCategory.Military);
+
+            Assert.That(view.IsCategoryMenu, Is.False);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                Assert.That(tabs[i].Root.activeSelf, Is.False, $"tab {i} should be hidden");
+            }
+
+            Assert.That(_backRefs.Root.activeSelf, Is.True);
+            Assert.That(demolishSlot.Root.activeSelf, Is.True);
+        }
+
+        [Test]
+        public void BackClick_ReturnsToMenuAndExitsMode()
+        {
+            BuildingConfigBase[] palette = CreateFullCategoryPalette();
+            CreateServices(palette, out EconomySystem economy, out BuildingPlacementView placement);
+            BuildPaletteHudView view = CreateHudView(8, out SlotRefs[] slots, out _, out TabRefs[] tabs);
+            view.Initialize(palette, economy, placement);
+            view.SelectCategory(BuildingCategory.Military);
+            slots[0].Button.onClick.Invoke();
+            Assert.That(placement.SelectedIndex, Is.EqualTo(8));
+
+            _backRefs.Button.onClick.Invoke();
+
+            Assert.That(view.IsCategoryMenu, Is.True);
+            Assert.That(placement.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(tabs[0].Root.activeSelf, Is.True);
+            Assert.That(slots[0].Root.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void Initialize_MissingBackButton_LogsError()
+        {
+            BuildingConfigBase[] palette = CreateFullCategoryPalette();
+            CreateServices(palette, out EconomySystem economy, out BuildingPlacementView placement);
+            BuildPaletteHudView view = CreateHudView(8, out SlotRefs[] slots, out _, out _, omitBackButton: true);
+            slots[0].NameText.text = "unset";
+
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            view.Initialize(palette, economy, placement);
+
+            Assert.That(slots[0].NameText.text, Is.EqualTo("unset"));
+        }
+
+        [Test]
         public void Initialize_ShowsEconomySlotsOnly()
         {
             BuildingConfigBase[] palette = CreateFullCategoryPalette();
@@ -388,6 +467,7 @@ namespace Hackathon.Tests.EditMode
             BuildPaletteHudView view = CreateHudView(8, out SlotRefs[] slots, out _, out _);
 
             view.Initialize(palette, economy, placement);
+            view.SelectCategory(BuildingCategory.Economy);
 
             string[] expectedNames =
             {
@@ -462,7 +542,7 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void SelectCategory_SameCategory_IsNoOp()
+        public void SelectCategory_SameCategory_OpensListWithoutModeChange()
         {
             BuildingConfigBase[] palette = CreateFullCategoryPalette();
             CreateServices(palette, out EconomySystem economy, out BuildingPlacementView placement);
@@ -473,6 +553,7 @@ namespace Hackathon.Tests.EditMode
 
             view.SelectCategory(BuildingCategory.Economy);
 
+            Assert.That(view.IsCategoryMenu, Is.False);
             Assert.That(placement.ActiveCategory, Is.EqualTo(BuildingCategory.Economy));
             Assert.That(slots[0].NameText.text, Is.EqualTo("[1] Farm"));
             Assert.That(modeChangedCount, Is.EqualTo(0));
@@ -614,7 +695,8 @@ namespace Hackathon.Tests.EditMode
             bool omitDemolishButton = false,
             int omitSlotButtonAt = -1,
             int omitSlotCostTextAt = -1,
-            bool omitTabs = false)
+            bool omitTabs = false,
+            bool omitBackButton = false)
         {
             GameObject canvasRoot = _world.Track(new GameObject("CanvasRoot", typeof(RectTransform), typeof(Canvas)));
             BuildPaletteHudView view = canvasRoot.AddComponent<BuildPaletteHudView>();
@@ -626,6 +708,7 @@ namespace Hackathon.Tests.EditMode
             }
 
             demolishSlot = CreateSlot("DemolishButton", canvasRoot.transform);
+            _backRefs = CreateTab("BackButton", canvasRoot.transform);
 
             int tabCount = omitTabs ? 0 : 3;
             tabs = new TabRefs[tabCount];
@@ -663,6 +746,7 @@ namespace Hackathon.Tests.EditMode
             serialized.FindProperty("_inactiveTabColor").colorValue = InactiveTabTestColor;
             serialized.FindProperty("_demolishButton").objectReferenceValue = omitDemolishButton ? null : demolishSlot.Button;
             serialized.FindProperty("_demolishBackground").objectReferenceValue = demolishSlot.Background;
+            serialized.FindProperty("_backButton").objectReferenceValue = omitBackButton ? null : _backRefs.Button;
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
             return view;

@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: SawmillConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.BoosterBuildingConfig
   _id: sawmill
-  _displayName: Sawmill
+  _displayName: "\u041F\u0438\u043B\u043E\u0440\u0430\u043C\u0430"
   _prefab: {fileID: 6900055954690022922, guid: b1f2d67c7a1933e489c7a0f0d89de51c, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}

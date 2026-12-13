@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: BarricadeConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.BarrierBuildingConfig
   _id: barricade
-  _displayName: Barricade
+  _displayName: "\u0411\u0430\u0440\u0440\u0438\u043A\u0430\u0434\u0430"
   _prefab: {fileID: 5118803338936554617, guid: 4a9cd42364354ce458bd554b82ce3421, type: 3}
   _maxHp: 300
   _footprint: {x: 1, y: 1}
