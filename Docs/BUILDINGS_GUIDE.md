@@ -1,6 +1,6 @@
 # Buildings Guide — Краткий гид по постройкам и стенам
 
-> **Статус:** Stage 1–3, ворота, экономика и HUD реализованы и проверены (компиляция 0/0, 521/521 EditMode-тестов зелёные; в сцене 224 wall-сегмента на 3D FBX-моделях, 8 ворот на кольцах, автоспавн ратуши). Play-смоук нового этапа не входил в приёмку (решение Алексея, 2026-12-13). Контракты (`IDamageable`, `IGate`, `IWalkabilityGrid`) — `Docs/CONTRACTS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-025).
+> **Статус:** Stage 1–3, ворота, экономика и HUD реализованы и проверены (компиляция 0/0, 793/793 EditMode-тестов зелёные после влития ветки Максима; в сцене 224 wall-сегмента на 3D FBX-моделях, 8 ворот на кольцах, автоспавн ратуши). Play-смоук нового этапа не входил в приёмку (решение Алексея, 2026-12-13). Контракты (`IDamageable`, `IGate`, `IWalkabilityGrid`) — `Docs/CONTRACTS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-026).
 
 Краткая памятка для команды и агентов о том, как устроены постройки (`Hackathon.Buildings`) и как с ними работать из других модулей.
 
@@ -178,8 +178,8 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ResourceHudViewTests` | 10 |
 | `BuildPaletteHudViewTests` | 17 |
 
-- Весь набор `Hackathon.Tests.EditMode` — 521/521 (базовая линия до Stage 3 — 218). После влития ветки Максима добавлены боевые наборы; их количество фиксируется отдельным прогоном.
-- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); очередь найма — время и стоимость (сам найм делает `Hackathon.Combat`); победа/поражение по `TownHallDestroyed`; хостинг юнитов в `WallSystem` (лучников на стенах ставит Combat), wall pushing, repair cost; интеграция `Combat/Gate` с `IGate` (класс влит, контракт ещё не объявлен).
+- Весь набор `Hackathon.Tests.EditMode` — 793/793 (базовая линия до Stage 3 — 218; после влития ветки Максима добавлены боевые наборы — армия, лучники, ворота, найм).
+- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); очередь найма — время и стоимость (сам найм делает `Hackathon.Combat`); победа/поражение по `TownHallDestroyed`; хостинг юнитов в `WallSystem` (лучников на стенах ставит Combat), wall pushing, repair cost.
 
 ## 9. Ратуша и adjacency (Stage 3)
 - **Автоспавн.** Если `BuildingSystem` получил `townHallConfig`, он создаёт ровно одну ратушу в конструкторе: валидирует конфиг, требует `Footprint == размер Layout.TownHallRect` (источник истины — сетка) и проверяет, что все клетки всё ещё держат `CellOccupantType.TownHall`. Иначе конструктор бросает `ArgumentException` с `ParamName == "townHallConfig"` (невалидный конфиг, не тот футпринт, `null` от фабрики) или `InvalidOperationException` (грид не в стартовом состоянии). Клетки уже заняты сеткой, поэтому нет `TryOccupy`, cost, `BuildingPlaced` и adjacency-прохода.

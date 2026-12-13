@@ -1,6 +1,6 @@
 # Grid Guide — Краткий гид по сетке
 
-> **Статус:** Реализовано и проверено (компиляция 0/0, 521/521 EditMode-тестов зелёные; добавлены модули камеры, экономики, HUD и ворот). Камера — `Docs/CAMERA_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`, общие контракты — `Docs/CONTRACTS_GUIDE.md`. Play-смоук нового этапа не входил в приёмку (решение Алексея, 2026-12-13). План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 793/793 EditMode-тестов зелёные после влития ветки Максима; добавлены модули камеры, экономики, HUD и ворот). Камера — `Docs/CAMERA_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`, общие контракты — `Docs/CONTRACTS_GUIDE.md`. Play-смоук нового этапа не входил в приёмку (решение Алексея, 2026-12-13). План внедрения: `Docs/local/grid-system-plan.md`; постройки — `Docs/local/buildings-system-plan.md`.
 
 Краткая памятка для команды и агентов о том, как устроена сетка (`Hackathon.Grid`) и как с ней работать из других модулей.
 

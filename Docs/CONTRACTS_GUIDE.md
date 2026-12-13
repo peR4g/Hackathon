@@ -1,6 +1,6 @@
 # Contracts Guide — Краткий гид по общим контрактам
 
-> **Статус:** Влита ветка Максима (армия, лучники, ворота, логика врагов); прогон тестов на объединённом дереве и перевод `Combat/Gate` на `IGate` — следующий шаг. `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit` и `PointTarget`; `IWalkabilityGrid` реализован `GridSystem`; `IGate` реализован `WallGate`. Решения: `Docs/local/decisions.md` (D-019, D-020, D-023..D-025). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`, камера — `Docs/CAMERA_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
+> **Статус:** Реализовано и проверено (компиляция 0/0, 793/793 EditMode-тестов зелёные после влития ветки Максима; `IDamageable` переведён на `float` и реализован зданиями, стенами, `CombatUnit`, `PointTarget` и воротами `Gate`; `IWalkabilityGrid` реализован `GridSystem`; `IGate` реализован `WallGate` и `Combat/Gate`). Решения: `Docs/local/decisions.md` (D-019, D-020, D-023..D-026). Постройки и стены — `Docs/BUILDINGS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`, камера — `Docs/CAMERA_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
 
 Краткая памятка для команды и агентов о том, как устроены общие контракты (`Hackathon.Core`, папка `Core/Contracts/`) и как подключать к ним новые классы.
 
@@ -197,26 +197,27 @@ public interface IWalkabilityGrid
 
 | Реализатор | Статус |
 | :--- | :--- |
-| `WallGate` (`Hackathon.Walls`) | Единственный production-реализатор: `WallGate : WallSegment, IGate`. |
-| `Combat/Gate` (`Hackathon.Combat`) | Влит из ветки Максима: все члены контракта есть, но класс пока не объявляет `IGate` — перевод на контракт в работе. |
+| `WallGate` (`Hackathon.Walls`) | Ворота на кольцах стен: `WallGate : WallSegment, IGate`. |
+| `Gate` (`Hackathon.Combat`) | Ворота боевых маркеров: `Gate : IGate`; клетки занимает `CombatDeployment`, ломает `AttackPointActionSO`. |
 
 `GateContract.AssertCoreContract(create, cells, min, max)` — общий набор проверок контракта. Он проверяет футпринт, центр, состояние целых и проломленных ворот, а также расстояние внутри, на границе и снаружи футпринта, включая игнорирование высоты.
 
-В `GateContractTests` нет тестовой заглушки-реализатора. В наборе четыре теста:
+В `GateContractTests` нет тестовой заглушки-реализатора. В наборе пять тестов:
 
 | Тест | Проверка |
 | :--- | :--- |
 | `WallGate_FulfillsGateContract` | Запускает `GateContract.AssertCoreContract` на настоящем `WallGate`. |
+| `Gate_FulfillsGateContract` | Запускает `GateContract.AssertCoreContract` на настоящем `Gate` (футпринт 2×1). |
 | `WallGate_Constructor_RejectsMissingConfig` | Конструктор отклоняет отсутствующий конфиг. |
 | `WallGate_Constructor_RejectsMissingGrid` | Конструктор отклоняет отсутствующую сетку. |
 | `WallGate_Constructor_RejectsNonPositiveGateMaxHp` | Конструктор отклоняет неположительный `GateMaxHp`. |
 
-**Перевод `Combat/Gate` на `IGate` (после влития ветки Максима):**
-- В `Combat/Gate.cs` объявить `public sealed class Gate : IGate`. Имеющиеся `Cells`, `Center`, `IsBreached`, `DistanceTo` уже совпадают с контрактом; явные члены `IDamageable` оставить.
-- В `PathfindingGrid.cs` заменить `Dictionary<Vector2Int, Gate>` на `Dictionary<Vector2Int, IGate>`; изменить `RegisterGate(IGate)`, возвращаемый тип `FindIntactGateOnPath` и параметр `out IGate intactGate` у `SegmentBlocked`.
-- Изменить `CombatUnit.GateTarget` и `AttackPointActionSO.BreakGate`, чтобы они принимали `IGate`.
-- В `CombatBootstrapper` после собственного цикла `RegisterGate` регистрировать также `_gridBootstrapper.Walls?.Gates`. Отрисовку кольцевых ворот оставить `WallViewManager`, сообщение о проломе — `WallSystem.WallBreached`.
-- Добавить `Gate_FulfillsGateContract` в `GateContractTests`; `Gate_FulfillsDamageableContract` оставить в `DamageableContractTests`.
+**Как контракт живёт в бою:**
+- `Gate : IGate`; `Cells`, `Center`, `IsBreached`, `DistanceTo` совпадают с контрактом, явные члены `IDamageable` оставлены.
+- `PathfindingGrid` хранит `Dictionary<Vector2Int, IGate>`, принимает `RegisterGate(IGate)`, возвращает `IGate` из `FindIntactGateOnPath` и отдаёт его через `SegmentBlocked(..., out IGate intactGate)`.
+- `CombatUnit.GateTarget` и `AttackPointActionSO.BreakGate` работают с `IGate`; дальность выстрела лучника по воротам проверяет `CombatUnit.CanReach(IGate)` — расстояние до футпринта плюс прямая видимость до `Center` (клетки самих ворот не считаются).
+- `CombatBootstrapper` регистрирует и свои маркеры, и кольцевые ворота `_gridBootstrapper.Walls?.Gates`. Отрисовка кольцевых ворот — `WallViewManager`, сообщение о проломе — `WallSystem.WallBreached`.
+- `Gate_FulfillsGateContract` добавлен в `GateContractTests`; `Gate_FulfillsDamageableContract` остаётся в `DamageableContractTests`.
 
 ## 12. `IResourceCostHandler`: кто списывает ресурсы
 `IResourceCostHandler` — контракт «кто проверяет и списывает стоимость». Благодаря ему `BuildingSystem` работает с обработчиком стоимости, не завися от конкретной системы экономики.
