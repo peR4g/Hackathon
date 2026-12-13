@@ -14,8 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Walls.WallConfig
   _layer: 1
   _maxHp: 100
-  _prefab: {fileID: 5168459623183828546, guid: 2999c65a81979fb4e90a078b2926a6bd, type: 3}
-  _cornerPrefab: {fileID: 1183081792642214482, guid: 819dfec479370bc409a5892521d70e23, type: 3}
-  _gatePrefab: {fileID: 6831515199043083962, guid: c1207ea5954477540a7a14901693b3da, type: 3}
+  _prefab: {fileID: 6812557159289424358, guid: 48bccd8a22b3b884ead30543ea20f0b0, type: 3}
+  _cornerPrefab: {fileID: 980643878811142668, guid: 1ff306624cddc874d9d40520784299f5, type: 3}
+  _gatePrefab: {fileID: 1404927255901264265, guid: 97a891fcc4050ce4eb53e41f564a3d7f, type: 3}
   _gateMaxHp: 200
   _gateSides: 15
