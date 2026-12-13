@@ -37,3 +37,4 @@ Docs/local/*
 
 # Local agent tooling (subagent definitions, per-machine model config)
 .zcode/
+.vsconfig
