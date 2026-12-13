@@ -63,10 +63,11 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `BarracksConfig` | `Wood`: 30, `Iron`: 15 | пусто |
 | `RangedBarracksConfig` | `Wood`: 35, `Iron`: 20 | пусто |
 | `StableConfig` | `Wood`: 40, `Iron`: 25, `Food`: 10 | пусто |
-| `WatchtowerConfig` | `Wood`: 20, `Iron`: 20 | пусто |
-| `TrebuchetConfig` | `Wood`: 30, `Iron`: 30 | пусто |
-| `BarricadeConfig` | `Wood`: 10 | пусто |
+| `WatchtowerConfig` | `Wood`: 20, `Iron`: 20, `Trophies`: 5 | пусто |
+| `TrebuchetConfig` | `Wood`: 30, `Iron`: 30, `Trophies`: 15 | пусто |
+| `BarricadeConfig` | `Wood`: 10, `Trophies`: 2 | пусто |
 | `TownHallConfig` | пусто | пусто |
+- Трофеи для Defense-зданий начисляет `TrophySystem` (`Runtime/Combat/`): +1 за каждого убитого врага; союзники трофеев не дают, а убийца не важен (меч, башня или AoE).
 - `CreateBuilding(Vector2Int originCell)` — единственная фабрика: каждый конфиг создаёт свой подкласс здания.
 - `TryPlace` разрешает только `Footprint == 1×1`; единственное многоклеточное здание (ратуша 3×3) создаётся автоспавном на инициализации, а не игроком.
 

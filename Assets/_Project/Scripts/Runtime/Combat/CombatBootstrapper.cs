@@ -88,6 +88,7 @@ namespace Hackathon.Combat
         private PathfindingGrid _pathfinding;
         private CombatSystem _system;
         private TowerDefenseSystem _towerDefense;
+        private TrophySystem _trophySystem;
         private PointTarget _pointTarget;
         private TownHallBuilding _townHall;
         private StructureView _townHallView;
@@ -195,6 +196,7 @@ namespace Hackathon.Combat
             _system.Shot += HandleShot;
             _unitDiedEvent.Raised += HandleUnitDied;
             _towerDefense = new TowerDefenseSystem(_gridBootstrapper.Grid, _gridBootstrapper.Buildings, _system);
+            _trophySystem = new TrophySystem(_gridBootstrapper.Economy, _unitDiedEvent);
 
             if (_waveConfig != null)
             {
@@ -1413,6 +1415,8 @@ namespace Hackathon.Combat
             _gateMarkersOfGates.Clear();
             _towerDefense?.Dispose();
             _towerDefense = null;
+            _trophySystem?.Dispose();
+            _trophySystem = null;
             _deployment?.Dispose();
             _deployment = null;
             _system = null;

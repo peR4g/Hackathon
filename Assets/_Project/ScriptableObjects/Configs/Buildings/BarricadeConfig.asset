@@ -20,6 +20,8 @@ MonoBehaviour:
   _buildCost:
   - _type: 1
     _amount: 10
+  - _type: 4
+    _amount: 2
   _demolishCost: []
   _category: 2
   _housingCapacity: 0

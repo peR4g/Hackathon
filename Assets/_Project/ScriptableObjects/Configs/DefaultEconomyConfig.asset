@@ -20,3 +20,5 @@ MonoBehaviour:
     _amount: 200
   - _type: 2
     _amount: 100
+  - _type: 4
+    _amount: 10

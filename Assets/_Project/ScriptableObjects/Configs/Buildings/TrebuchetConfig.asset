@@ -22,6 +22,8 @@ MonoBehaviour:
     _amount: 30
   - _type: 2
     _amount: 30
+  - _type: 4
+    _amount: 15
   _demolishCost: []
   _category: 2
   _housingCapacity: 0
