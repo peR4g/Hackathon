@@ -41,6 +41,8 @@ namespace Hackathon.Combat
         [SerializeField] private UnitDiedEvent _unitDiedEvent;
         [Tooltip("Каталог юнитов для найма: связывает id юнита из казармы с конфигом юнита")]
         [SerializeField] private UnitCatalog _unitCatalog;
+        [Tooltip("Панель найма в сцене (префаб RecruitPanel): весь UI авторингован, скрипт только заполняет его")]
+        [SerializeField] private RecruitPanelView _recruitPanel;
 
         [Header("Сетка карты")]
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
@@ -80,7 +82,6 @@ namespace Hackathon.Combat
 
         // найм из казарм
         private RecruitFlow _recruitFlow;
-        private RecruitPanelView _recruitPanel;
         private int _recruitedArmies;
         private IReadOnlyList<Vector2Int> _recruitSourceCells = Array.Empty<Vector2Int>(); // клетки казармы, из которой идёт найм
         private Vector2 _rightPressPosition;
@@ -177,10 +178,10 @@ namespace Hackathon.Combat
             bool valid = true;
 
             if (_enemyAction == null || _allyAction == null || _unitDiedEvent == null || _unitCatalog == null
-                || _gridBootstrapper == null)
+                || _gridBootstrapper == null || _recruitPanel == null)
             {
                 GameLog.Error(LogCategory.Gameplay,
-                    "CombatBootstrapper requires both actions, a UnitDiedEvent, a UnitCatalog and a GridBootstrapper.");
+                    "CombatBootstrapper requires both actions, a UnitDiedEvent, a UnitCatalog, a GridBootstrapper and a RecruitPanelView.");
                 valid = false;
             }
 
@@ -623,7 +624,7 @@ namespace Hackathon.Combat
             _recruitFlow = new RecruitFlow(_unitCatalog, CanPlaceArmyPoint);
             _recruitFlow.ArmyRequested += HandleArmyRequested;
 
-            _recruitPanel = gameObject.AddComponent<RecruitPanelView>();
+            // панель — префаб в сцене; рантайм-UI не создаём (правило UI)
             _recruitPanel.Bind(_recruitFlow);
         }
 
@@ -1032,8 +1033,12 @@ namespace Hackathon.Combat
                 _recruitFlow = null;
             }
 
-            // панель найма висит на этом же объекте — её OnDestroy сам отпишется от потока найма
-            _recruitPanel = null;
+            // панель найма — отдельный объект сцены; отписываемся от потока найма, сам объект не удаляем
+            if (_recruitPanel != null)
+            {
+                _recruitPanel.Dispose();
+                _recruitPanel = null;
+            }
 
             foreach (KeyValuePair<Vector2Int, GameObject> plate in _armyPointPlates)
             {

@@ -1,26 +1,21 @@
-using System.Collections.Generic;
+using System;
 using Hackathon.Core;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace Hackathon.Combat
 {
     // Панель найма (UGUI): показывает состояние RecruitFlow и вызывает его методы с кнопок.
-    // Собирается в коде и ничего не решает сама: какую казарму открыть и куда поставить отряд, узнаёт
-    // CombatBootstrapper. Текст обычный Text — TMP Essentials в проект ещё не импортированы.
+    // Весь UI авторингован в Assets/_Project/UI/Prefabs/RecruitPanel.prefab; скрипт только
+    // заполняет готовые элементы и не создаёт ни одного объекта в рантайме (правило UI).
     public sealed class RecruitPanelView : MonoBehaviour
     {
         // сколько секунд панель объясняет, почему клетка не подошла
         private const float RejectionSeconds = 2.5f;
-        private const float PanelWidth = 320f;
-        private const float PanelOffset = 16f;
-        private const float RowHeight = 32f;
-        private const float StepButtonWidth = 36f;
-        private const float OptionLabelPadding = 10f;
 
         private const string ChoosingHint = "Выберите юнита и число юнитов в отряде.";
         private const string PlacingHint = "Кликните по свободной клетке внутри базы.\nEsc или правый клик — отмена.";
@@ -28,33 +23,49 @@ namespace Hackathon.Combat
         private const string RejectionHint = "Здесь точке армии стоять нельзя: клетка занята или не для юнитов.\nВыберите другую клетку.";
         private const string WallRejectionHint = "Здесь лучникам стоять нельзя: нужна свободная клетка стены, не ворота.\nВыберите другую клетку.";
 
-        private static readonly Color PanelColor = new Color(0.09f, 0.1f, 0.13f, 0.94f);
-        private static readonly Color ButtonColor = new Color(0.24f, 0.27f, 0.34f);
-        private static readonly Color SelectedColor = new Color(0.18f, 0.52f, 0.3f);
-        private static readonly Color WarningColor = new Color(1f, 0.72f, 0.3f);
-
-        // строка-кнопка одного типа юнитов
-        private sealed class OptionRow
+        // строка-кнопка одного типа юнитов; все ссылки живут в префабе
+        [Serializable]
+        public struct OptionSlot
         {
-            public Button Button;
-            public Image Image;
-            public Text Label;
+            [SerializeField] private Button _button;
+            [SerializeField] private Image _background;
+            [SerializeField] private TMP_Text _label;
+
+            public OptionSlot(Button button, Image background, TMP_Text label)
+            {
+                _button = button;
+                _background = background;
+                _label = label;
+            }
+
+            public Button Button => _button;
+
+            public Image Background => _background;
+
+            public TMP_Text Label => _label;
         }
 
-        private readonly List<OptionRow> _optionRows = new List<OptionRow>();
+        [Header("Авторинг префаба")]
+        [SerializeField] private GameObject _panel;
+        [SerializeField] private TMP_Text _title;
+        [SerializeField] private GameObject _choosing;
+        [SerializeField] private OptionSlot[] _optionSlots;
+        [SerializeField] private TMP_Text _count;
+        [SerializeField] private Button _decrease;
+        [SerializeField] private Button _increase;
+        [SerializeField] private Button _confirm;
+        [SerializeField] private Button _cancel;
+        [SerializeField] private TMP_Text _hint;
+        [SerializeField] private Color _normalColor = new Color(0.24f, 0.27f, 0.34f);
+        [SerializeField] private Color _selectedColor = new Color(0.18f, 0.52f, 0.3f);
+        [SerializeField] private Color _warningColor = new Color(1f, 0.72f, 0.3f);
 
         private RecruitFlow _flow;
-        private Canvas _canvas;
-        private EventSystem _eventSystem;
-        private bool _ownsEventSystem;
-        private Font _font;
-        private RectTransform _panel;
-        private Text _title;
-        private GameObject _choosing;
-        private RectTransform _optionsRoot;
-        private Text _count;
-        private Button _confirm;
-        private Text _hint;
+        private UnityAction[] _optionActions;
+        private UnityAction _decreaseAction;
+        private UnityAction _increaseAction;
+        private UnityAction _confirmAction;
+        private UnityAction _cancelAction;
         private float _hintWarningUntil; // до какого Time.time держать причину отказа
         private bool _bound;
 
@@ -64,9 +75,11 @@ namespace Hackathon.Combat
             get
             {
                 return _bound
-                    && _panel.gameObject.activeInHierarchy
+                    && _panel != null
+                    && _panel.activeInHierarchy
                     && Mouse.current != null
-                    && RectTransformUtility.RectangleContainsScreenPoint(_panel, Mouse.current.position.ReadValue(), null);
+                    && RectTransformUtility.RectangleContainsScreenPoint(
+                        (RectTransform)_panel.transform, Mouse.current.position.ReadValue(), null);
             }
         }
 
@@ -84,14 +97,58 @@ namespace Hackathon.Combat
                 return;
             }
 
+            if (!ValidateWiring())
+            {
+                return;
+            }
+
             _flow = flow;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            EnsureEventSystem();
-            BuildUI();
+            _optionActions = new UnityAction[_optionSlots.Length];
+            for (int i = 0; i < _optionSlots.Length; i++)
+            {
+                int optionIndex = i; // строка всегда означает один и тот же порядковый номер варианта
+                _optionActions[i] = delegate { _flow.TrySelect(optionIndex); };
+                _optionSlots[i].Button.onClick.AddListener(_optionActions[i]);
+            }
+
+            _decreaseAction = delegate { _flow.ChangeCount(-1); };
+            _increaseAction = delegate { _flow.ChangeCount(1); };
+            _confirmAction = delegate { _flow.TryConfirm(); };
+            _cancelAction = delegate { _flow.Cancel(); };
+            _decrease.onClick.AddListener(_decreaseAction);
+            _increase.onClick.AddListener(_increaseAction);
+            _confirm.onClick.AddListener(_confirmAction);
+            _cancel.onClick.AddListener(_cancelAction);
+
             _flow.Changed += HandleChanged;
             _flow.PlacementRejected += HandlePlacementRejected;
             _bound = true;
             Refresh();
+        }
+
+        // false — в консоль ушла причина: префаб не проведён до конца.
+        private bool ValidateWiring()
+        {
+            if (_panel == null || _title == null || _choosing == null || _count == null
+                || _decrease == null || _increase == null || _confirm == null || _cancel == null
+                || _hint == null || _optionSlots == null || _optionSlots.Length == 0)
+            {
+                GameLog.Error(LogCategory.Gameplay,
+                    $"{nameof(RecruitPanelView)}: prefab wiring is incomplete (panel, texts, buttons or option slots).");
+                return false;
+            }
+
+            for (int i = 0; i < _optionSlots.Length; i++)
+            {
+                if (_optionSlots[i].Button == null || _optionSlots[i].Background == null || _optionSlots[i].Label == null)
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"{nameof(RecruitPanelView)}: option slot {i} is missing UI references.");
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         // Вызывается бустраппером каждый кадр.
@@ -123,29 +180,33 @@ namespace Hackathon.Combat
 
             _flow.Changed -= HandleChanged;
             _flow.PlacementRejected -= HandlePlacementRejected;
+
+            if (_optionActions != null && _optionSlots != null)
+            {
+                int count = Mathf.Min(_optionSlots.Length, _optionActions.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    if (_optionSlots[i].Button != null && _optionActions[i] != null)
+                    {
+                        _optionSlots[i].Button.onClick.RemoveListener(_optionActions[i]);
+                    }
+                }
+            }
+
+            _decrease.onClick.RemoveListener(_decreaseAction);
+            _increase.onClick.RemoveListener(_increaseAction);
+            _confirm.onClick.RemoveListener(_confirmAction);
+            _cancel.onClick.RemoveListener(_cancelAction);
+
             _flow = null;
-            _bound = false;
+            _optionActions = null;
+            _decreaseAction = null;
+            _increaseAction = null;
+            _confirmAction = null;
+            _cancelAction = null;
             _hintWarningUntil = 0f;
-            _optionRows.Clear();
-            _optionsRoot = null;
-            _panel = null;
-
-            // При выходе из Play объекты сцены разбираются в любом порядке: панель и её EventSystem могут
-            // быть уже уничтожены к моменту OnDestroy владельца.
-            if (_canvas != null)
-            {
-                DestroyOwnedObject(_canvas.gameObject);
-            }
-
-            _canvas = null;
-
-            if (_ownsEventSystem && _eventSystem != null)
-            {
-                DestroyOwnedObject(_eventSystem.gameObject);
-            }
-
-            _ownsEventSystem = false;
-            _eventSystem = null;
+            _bound = false;
+            _panel.SetActive(false);
         }
 
         private void OnDestroy()
@@ -163,13 +224,13 @@ namespace Hackathon.Combat
         {
             _hintWarningUntil = Time.time + RejectionSeconds;
             _hint.text = IsWallOnly(_flow.Selected) ? WallRejectionHint : RejectionHint;
-            _hint.color = WarningColor;
+            _hint.color = _warningColor;
         }
 
         private void Refresh()
         {
             bool idle = _flow.CurrentPhase == RecruitFlow.Phase.Idle;
-            _canvas.gameObject.SetActive(!idle);
+            _panel.SetActive(!idle);
             if (idle)
             {
                 return;
@@ -181,201 +242,33 @@ namespace Hackathon.Combat
             _confirm.gameObject.SetActive(choosing);
 
             int optionCount = _flow.Options.Count;
-            for (int i = 0; i < optionCount; i++)
+            for (int i = 0; i < _optionSlots.Length; i++)
             {
-                // строки создаются по мере необходимости и дальше используются повторно
-                OptionRow row = i < _optionRows.Count ? _optionRows[i] : CreateOptionRow();
-                row.Button.gameObject.SetActive(true);
-                row.Label.text = _flow.Options[i].DisplayName;
-                row.Image.color = i == _flow.SelectedIndex ? SelectedColor : ButtonColor;
-            }
+                bool visible = i < optionCount;
+                _optionSlots[i].Button.gameObject.SetActive(visible);
+                if (!visible)
+                {
+                    continue;
+                }
 
-            for (int i = optionCount; i < _optionRows.Count; i++)
-            {
-                _optionRows[i].Button.gameObject.SetActive(false);
+                _optionSlots[i].Label.text = _flow.Options[i].DisplayName;
+                _optionSlots[i].Background.color = i == _flow.SelectedIndex ? _selectedColor : _normalColor;
             }
 
             _count.text = "Юнитов в отряде: " + _flow.Count + "  (до " + _flow.MaxCount + ")";
             _hint.color = Color.white;
             _hint.text = choosing ? ChoosingHint : (IsWallOnly(_flow.Selected) ? WallPlacingHint : PlacingHint);
+
+            // панель включается в этом же кадре: ContentSizeFitter пересчитывает высоту только при
+            // принудительном ребилде, иначе она остаётся нулевой до следующей раскладки
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_panel.transform);
         }
 
         // Подсказки постановки зависят от выбранного юнита: лучника можно поставить только на стену.
         private static bool IsWallOnly(UnitCatalog.Unit? unit)
         {
             return unit.HasValue && unit.Value.Config != null && unit.Value.Config.WallOnly;
-        }
-
-        // В тестовой сцене EventSystem нет — без него кнопки не получают клики. Проект на новой системе
-        // ввода, поэтому модуль — InputSystemUIInputModule (действия он берёт свои по умолчанию).
-        private void EnsureEventSystem()
-        {
-            _eventSystem = EventSystem.current;
-            if (_eventSystem != null)
-            {
-                return;
-            }
-
-            _eventSystem = new GameObject("EventSystem").AddComponent<EventSystem>();
-            _eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
-            _ownsEventSystem = true;
-        }
-
-        private void BuildUI()
-        {
-            _canvas = new GameObject("RecruitCanvas").AddComponent<Canvas>();
-            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            _canvas.gameObject.AddComponent<GraphicRaycaster>();
-
-            // панель в левом верхнем углу; высоту подбирает содержимое
-            _panel = CreateRect("RecruitPanel", _canvas.transform);
-            _panel.anchorMin = new Vector2(0f, 1f);
-            _panel.anchorMax = new Vector2(0f, 1f);
-            _panel.pivot = new Vector2(0f, 1f);
-            _panel.anchoredPosition = new Vector2(PanelOffset, -PanelOffset);
-            _panel.sizeDelta = new Vector2(PanelWidth, 0f);
-            _panel.gameObject.AddComponent<Image>().color = PanelColor;
-
-            VerticalLayoutGroup column = _panel.gameObject.AddComponent<VerticalLayoutGroup>();
-            column.padding = new RectOffset(12, 12, 10, 10);
-            ConfigureColumn(column, 8f);
-            ContentSizeFitter fitter = _panel.gameObject.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            _title = CreateText(_panel, 19, TextAnchor.UpperLeft, FontStyle.Bold);
-
-            // блок выбора: строки юнитов и счётчик — виден, только пока выбирается отряд
-            _choosing = CreateRect("Choosing", _panel).gameObject;
-            ConfigureColumn(_choosing.AddComponent<VerticalLayoutGroup>(), 6f);
-            _optionsRoot = CreateRect("UnitOptions", _choosing.transform);
-            ConfigureColumn(_optionsRoot.gameObject.AddComponent<VerticalLayoutGroup>(), 4f);
-
-            RectTransform countRow = CreateRect("Count", _choosing.transform);
-            HorizontalLayoutGroup countLayout = countRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            countLayout.spacing = 8f;
-            countLayout.childControlWidth = true;
-            countLayout.childControlHeight = true;
-            countLayout.childForceExpandWidth = false;
-            countLayout.childForceExpandHeight = false;
-            countLayout.childAlignment = TextAnchor.MiddleLeft;
-            CreateButton(countRow, "−", delegate { _flow.ChangeCount(-1); }, StepButtonWidth);
-            _count = CreateText(countRow, 16, TextAnchor.MiddleLeft);
-            LayoutElement countSpace = _count.gameObject.AddComponent<LayoutElement>();
-            countSpace.flexibleWidth = 1f; // «+» у правого края строки
-            countSpace.minHeight = RowHeight;
-            countSpace.preferredHeight = RowHeight;
-            CreateButton(countRow, "+", delegate { _flow.ChangeCount(1); }, StepButtonWidth);
-
-            _confirm = CreateButton(_panel, "Поставить точку армии", delegate { _flow.TryConfirm(); });
-            CreateButton(_panel, "Отмена", delegate { _flow.Cancel(); });
-            _hint = CreateText(_panel, 14, TextAnchor.UpperLeft);
-        }
-
-        private OptionRow CreateOptionRow()
-        {
-            RectTransform rect = CreateRect("UnitOption", _optionsRoot);
-            Image image = rect.gameObject.AddComponent<Image>();
-            Button button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = image;
-
-            // строка всегда означает один и тот же порядковый номер варианта, сколько бы раз панель ни открывалась
-            int optionIndex = _optionRows.Count;
-            button.onClick.AddListener(delegate { _flow.TrySelect(optionIndex); });
-
-            Text label = CreateText(rect, 16, TextAnchor.MiddleLeft);
-            StretchToParent(label.rectTransform, OptionLabelPadding);
-
-            LayoutElement element = rect.gameObject.AddComponent<LayoutElement>();
-            element.minHeight = RowHeight;
-            element.preferredHeight = RowHeight;
-
-            var row = new OptionRow { Button = button, Image = image, Label = label };
-            _optionRows.Add(row);
-            return row;
-        }
-
-        // Кнопка с подписью; preferredWidth >= 0 фиксирует ширину (иначе кнопку растягивает разметка).
-        private Button CreateButton(Transform parent, string caption, UnityAction onClick, float preferredWidth = -1f)
-        {
-            RectTransform rect = CreateRect("Button " + caption, parent);
-            Image image = rect.gameObject.AddComponent<Image>();
-            image.color = ButtonColor;
-            Button button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = image;
-            button.onClick.AddListener(onClick);
-
-            Text label = CreateText(rect, 16, TextAnchor.MiddleCenter);
-            label.text = caption;
-            StretchToParent(label.rectTransform, 0f);
-
-            LayoutElement element = rect.gameObject.AddComponent<LayoutElement>();
-            element.minHeight = RowHeight;
-            element.preferredHeight = RowHeight;
-            if (preferredWidth >= 0f)
-            {
-                element.minWidth = preferredWidth;
-                element.preferredWidth = preferredWidth;
-                element.flexibleWidth = 0f;
-            }
-
-            return button;
-        }
-
-        private Text CreateText(Transform parent, int fontSize, TextAnchor alignment, FontStyle style = FontStyle.Normal)
-        {
-            RectTransform rect = CreateRect("Text", parent);
-            Text text = rect.gameObject.AddComponent<Text>();
-            text.font = _font;
-            text.fontSize = fontSize;
-            text.fontStyle = style;
-            text.color = Color.white;
-            text.alignment = alignment;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            text.raycastTarget = false;
-            return text;
-        }
-
-        private static RectTransform CreateRect(string objectName, Transform parent)
-        {
-            RectTransform rect = new GameObject(objectName).AddComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            return rect;
-        }
-
-        private static void ConfigureColumn(VerticalLayoutGroup column, float spacing)
-        {
-            column.spacing = spacing;
-            column.childControlWidth = true;
-            column.childControlHeight = true;
-            column.childForceExpandWidth = true;
-            column.childForceExpandHeight = false;
-        }
-
-        // Растянуть на родителя, оставив слева отступ под текст.
-        private static void StretchToParent(RectTransform rect, float leftPadding)
-        {
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(leftPadding, 0f);
-            rect.offsetMax = Vector2.zero;
-        }
-
-        private static void DestroyOwnedObject(UnityEngine.Object target)
-        {
-            if (target == null)
-            {
-                return;
-            }
-
-            if (Application.isPlaying)
-            {
-                Destroy(target);
-            }
-            else
-            {
-                DestroyImmediate(target);
-            }
         }
     }
 }

@@ -21,7 +21,10 @@ Assets/_Project/Scripts/Tests/EditMode/
 └── BuildPaletteHudViewTests.cs — EditMode-тесты палитры строительства
 
 Assets/_Project/UI/Prefabs/GameplayHud.prefab — префаб HUD
+Assets/_Project/UI/Prefabs/RecruitPanel.prefab — префаб панели найма
 Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка HUD
+Assets/_Project/Scripts/Runtime/Combat/RecruitPanelView.cs — вью панели найма (ссылки в префабе)
+Assets/_Project/Scripts/Editor/RecruitPanelPrefabBuilder.cs — пересборка префаба панели
 ```
 Отдельного чистого C#-сервиса в этих четырёх файлах нет: отображение и обработчики находятся во вью `MonoBehaviour` `ResourceHudView` и `BuildPaletteHudView`, а `ResourceSlotBinding` и `BuildButtonSlot` задают сериализуемые привязки. Префаб HUD находится в `Assets/_Project/UI/Prefabs/GameplayHud.prefab`; точкой проводки указан `GridBootstrapper.cs`.
 
@@ -88,6 +91,12 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка HU
 
 `GridBootstrapper` проверяет эти пять ссылок в `Awake`; если любая не задана, вызывает `FailValidation` и прекращает инициализацию.
 
+### Панель найма (`RecruitPanel.prefab`)
+
+`Assets/_Project/UI/Prefabs/RecruitPanel.prefab` — единственный источник UI найма: Canvas, панель, строки юнитов, кнопки `−`/`+`/«Поставить точку армии»/«Отмена» и подсказка. `RecruitPanelView` (`Runtime/Combat/`) — тонкая вью: все ссылки сериализованы в префабе, `Bind(RecruitFlow)` только подписывается на поток и заполняет готовые элементы; в рантайме не создаётся ни одного объекта UI. `CombatBootstrapper` получает панель сериализованным полем `_recruitPanel` и падает fail-fast без неё.
+
+Префаб пересобирается пунктом меню `Hackathon/UI - Rebuild Recruit Panel Prefab` (`Editor/RecruitPanelPrefabBuilder.cs`); инстанс ставится в сцену пунктом `Hackathon/Scenes/Maksim Scene - Add Recruit Panel` или `Alexey 2 - Build Combat Test Scene` и привязывается к `CombatBootstrapper`. Кнопки — `Navigation = None`, `Transition = None`; текст — TMP. После активации панели `Refresh` принудительно пересобирает layout (`Canvas.ForceUpdateCanvases` + `LayoutRebuilder.ForceRebuildLayoutImmediate`), иначе `ContentSizeFitter` оставляет высоту нулевой.
+
 | Поле | Тип |
 | :--- | :--- |
 | `_cameraConfig` | `CameraConfig` |
@@ -102,9 +111,9 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка HU
 
 ## 6. Передача другим сценам
 
-`MaksimScene.unity` уже проведена (2026-12-13): `GameplayHud.prefab` стоит корневым объектом, `EventSystem` с `InputSystemUIInputModule` добавлен, все пять полей `GridBootstrapper` заполнены. Ссылки на ассеты переносит пункт меню `Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey`, `GameplayHud` и `EventSystem` ставит `Hackathon/Scenes/Maksim Scene - Add Gameplay HUD`.
+`MaksimScene.unity` уже проведена (2026-12-13): `GameplayHud.prefab` стоит корневым объектом, `EventSystem` с `InputSystemUIInputModule` добавлен, все пять полей `GridBootstrapper` заполнены. Там же стоит `RecruitPanel.prefab`, привязанный к `CombatBootstrapper`; `Alexey2.unity` получает оба префаба пунктом `Hackathon/Scenes/Alexey 2 - Build Combat Test Scene`. Ссылки на ассеты переносит пункт меню `Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey`, `GameplayHud` и `EventSystem` ставит `Hackathon/Scenes/Maksim Scene - Add Gameplay HUD`, панель найма — `Hackathon/Scenes/Maksim Scene - Add Recruit Panel`.
 
-`Ivan.unity` ещё не проведена: добавьте `EventSystem` с `InputSystemUIInputModule` и пустым `actionsAsset`, разместите `GameplayHud.prefab` корневым объектом сцены и подключите пять полей `GridBootstrapper`: `_cameraConfig` → `DefaultCameraConfig`, `_economyConfig` → `DefaultEconomyConfig`, `_economyChangedEvent` → `EconomyChanged`, `_resourceHudView` и `_buildPaletteHudView`. Если поля не подключены, `GridBootstrapper` останавливает инициализацию на fail-fast-валидации в `Awake`. Постройки списывают ресурсы из конфигов.
+`Ivan.unity` ещё не проведена: добавьте `EventSystem` с `InputSystemUIInputModule` и пустым `actionsAsset`, разместите `GameplayHud.prefab` и `RecruitPanel.prefab` корневыми объектами сцены и подключите пять полей `GridBootstrapper`: `_cameraConfig` → `DefaultCameraConfig`, `_economyConfig` → `DefaultEconomyConfig`, `_economyChangedEvent` → `EconomyChanged`, `_resourceHudView` и `_buildPaletteHudView`; у `CombatBootstrapper` заполните `_recruitPanel`. Если поля не подключены, бустрапперы останавливают инициализацию на fail-fast-валидации в `Awake`. Постройки списывают ресурсы из конфигов.
 
 ## 7. Отложено на потом
 

@@ -17,8 +17,8 @@ namespace Hackathon.Editor
     // расстановку боёвки к сетке; вторым пунктом меню замыкает базу стенами с воротами; третьим переносит
     // в GridBootstrapper ссылки на ассеты из Alexey.unity (палитра зданий, ратуша, события, стены);
     // четвёртый добавляет лучников (конфиги, действие лучника, найм из казармы и армия вражеских лучников);
-    // пятый ставит GameplayHud и EventSystem — без них GridBootstrapper падает fail-fast после появления
-    // полей камеры, экономики и HUD.
+    // пятый ставит GameplayHud и EventSystem, шестой — префаб панели найма RecruitPanel; без них
+    // GridBootstrapper/CombatBootstrapper падают fail-fast.
     // YAML сцены руками не правим (AGENTS.md) — только через этот инструмент.
     // Повторный запуск безопасен: грид и маркёры не дублируются, обновляются только привязка и положение маркёров.
     // Отчёт пишется в консоль (без модальных окон, чтобы инструмент можно было запускать извне, через MCP).
@@ -45,6 +45,9 @@ namespace Hackathon.Editor
         private const string GameplayHudPrefabPath = "Assets/_Project/UI/Prefabs/GameplayHud.prefab";
         private const string GameplayHudRootName = "GameplayHud";
         private const string EventSystemName = "EventSystem";
+        private const string RecruitPanelMenuPath = "Hackathon/Scenes/Maksim Scene - Add Recruit Panel";
+        private const string RecruitPanelPrefabPath = "Assets/_Project/UI/Prefabs/RecruitPanel.prefab";
+        private const string RecruitPanelRootName = "RecruitPanel";
 
         // папки маркёров под CombatBootstrapper — в них лежат маркёры для полей боёвки
         private const string ForbiddenZoneGroup = "Запретные зоны";
@@ -226,6 +229,50 @@ namespace Hackathon.Editor
             {
                 report.Add("EventSystem уже стоит в сцене.");
             }
+        }
+
+        // Шестой пункт: ставит в сцену префаб RecruitPanel и привязывает его к CombatBootstrapper.
+        // Панель найма — авторингованный UI, в рантайме ничего не создаётся.
+        [MenuItem(RecruitPanelMenuPath)]
+        public static void AddRecruitPanel()
+        {
+            RunSetup("Add Recruit Panel", AddRecruitPanelToScene);
+        }
+
+        private static void AddRecruitPanelToScene(Scene target, List<string> report)
+        {
+            GameObject combatRoot = FindRoot(target, TargetCombatRootName);
+            CombatBootstrapper bootstrapper = combatRoot != null ? combatRoot.GetComponent<CombatBootstrapper>() : null;
+            if (bootstrapper == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{TargetCombatRootName}' with a CombatBootstrapper.");
+            }
+
+            GameObject panelRoot = FindRoot(target, RecruitPanelRootName);
+            if (panelRoot == null)
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RecruitPanelPrefabPath);
+                if (prefab == null)
+                {
+                    throw new InvalidOperationException($"Missing prefab {RecruitPanelPrefabPath}.");
+                }
+
+                panelRoot = (GameObject)PrefabUtility.InstantiatePrefab(prefab, target);
+                report.Add("RecruitPanel добавлен из префаба.");
+            }
+            else
+            {
+                report.Add("RecruitPanel уже стоит в сцене.");
+            }
+
+            RecruitPanelView view = panelRoot.GetComponent<RecruitPanelView>();
+            if (view == null)
+            {
+                throw new InvalidOperationException($"'{RecruitPanelRootName}' has no RecruitPanelView.");
+            }
+
+            SetReference(bootstrapper, "_recruitPanel", view);
+            report.Add("RecruitPanel привязан к CombatBootstrapper.");
         }
 
         // Общая часть пунктов меню: открывает сцену, выполняет настройку одной группой Undo и сохраняет результат.

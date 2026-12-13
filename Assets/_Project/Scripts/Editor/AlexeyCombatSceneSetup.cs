@@ -37,6 +37,8 @@ namespace Hackathon.Editor
         private const string EnemyConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyConfig.asset";
         private const string EnemyArcherConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyArcherConfig.asset";
         private const string AllyConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/AllyConfig.asset";
+        private const string RecruitPanelPrefabPath = "Assets/_Project/UI/Prefabs/RecruitPanel.prefab";
+        private const string RecruitPanelRootName = "RecruitPanel";
 
         // Мир сетки 111×111 с CellSize 1: внутренняя зона — |x|,|z| ≤ 12.5, кольца стен — 13/15,
         // коридор юнитов — 14. Враги стоят снаружи внешнего кольца, союзники — внутри, станции — в коридоре
@@ -171,6 +173,7 @@ namespace Hackathon.Editor
             SetArray(bootstrapper, "_forbiddenZones", Array.Empty<UnityEngine.Object>());
             SetArray(bootstrapper, "_gateMarkers", Array.Empty<UnityEngine.Object>());
 
+            EnsureRecruitPanel(scene, bootstrapper, report);
             ValidateMarkers(gridBootstrapper, enemies, allies, stations, report);
             report.Add("Ворота не маркируются: кольцевые ворота WallSystem боёвка регистрирует через GridBootstrapper.Walls.Gates.");
         }
@@ -209,6 +212,36 @@ namespace Hackathon.Editor
             }
 
             return markers;
+        }
+
+        // Панель найма — префаб в сцене; рантайм-UI не создаём (правило UI).
+        private static void EnsureRecruitPanel(Scene scene, CombatBootstrapper bootstrapper, List<string> report)
+        {
+            GameObject panelRoot = FindRoot(scene, RecruitPanelRootName);
+            if (panelRoot == null)
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RecruitPanelPrefabPath);
+                if (prefab == null)
+                {
+                    throw new InvalidOperationException($"Missing prefab {RecruitPanelPrefabPath}.");
+                }
+
+                panelRoot = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+                report.Add("RecruitPanel добавлен из префаба.");
+            }
+            else
+            {
+                report.Add("RecruitPanel уже стоит в сцене.");
+            }
+
+            RecruitPanelView view = panelRoot.GetComponent<RecruitPanelView>();
+            if (view == null)
+            {
+                throw new InvalidOperationException($"'{RecruitPanelRootName}' has no RecruitPanelView.");
+            }
+
+            SetReference(bootstrapper, "_recruitPanel", view);
+            report.Add("RecruitPanel привязан к CombatBootstrapper.");
         }
 
         // Проверяет маркеры той же временной сеткой, что создаст GridBootstrapper в Play: клетки спавна
