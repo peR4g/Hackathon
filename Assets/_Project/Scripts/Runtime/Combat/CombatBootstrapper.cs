@@ -838,6 +838,7 @@ namespace Hackathon.Combat
             bool onWall = unit.Config.WallOnly;
             _recruitedArmies++;
             SpawnAllyArmy(unit.Config, count, exitCell, cell, -1, "найм " + _recruitedArmies + ".", onWall, march: true);
+            _gridBootstrapper.ReactToArmySent(); // король в углу: отряд ушёл из казармы
             if (onWall)
             {
                 GameLog.Info(LogCategory.Gameplay,

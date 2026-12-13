@@ -50,6 +50,9 @@ namespace Hackathon.Editor
         private const string RecruitPanelPrefabPath = "Assets/_Project/UI/Prefabs/RecruitPanel.prefab";
         private const string RecruitPanelRootName = "RecruitPanel";
         private const string AlignMenuPath = "Hackathon/Scenes/Maksim Scene - Align Combat With Alexey 2";
+        private const string KingMenuPath = "Hackathon/Scenes/Maksim Scene - Add King";
+        private const string KingPrefabPath = "Assets/_Project/UI/Prefabs/King.prefab";
+        private const string KingRootName = "King";
 
         // папки маркёров под CombatBootstrapper — в них лежат маркёры для полей боёвки
         private const string ForbiddenZoneGroup = "Запретные зоны";
@@ -243,6 +246,38 @@ namespace Hackathon.Editor
             {
                 report.Add("EventSystem уже стоит в сцене.");
             }
+
+            EnsureKing(target, gridBootstrapper, report);
+        }
+
+        // Король в правом нижнем углу: префаб King в сцене, привязан к GridBootstrapper.
+        private static void EnsureKing(Scene target, GridBootstrapper gridBootstrapper, List<string> report)
+        {
+            GameObject king = FindRoot(target, KingRootName);
+            if (king == null)
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(KingPrefabPath);
+                if (prefab == null)
+                {
+                    throw new InvalidOperationException($"Missing prefab {KingPrefabPath} (run {nameof(KingPrefabBuilder)}).");
+                }
+
+                king = (GameObject)PrefabUtility.InstantiatePrefab(prefab, target);
+                report.Add("King добавлен из префаба.");
+            }
+            else
+            {
+                report.Add("King уже стоит в сцене.");
+            }
+
+            KingView view = king.GetComponent<KingView>();
+            if (view == null)
+            {
+                throw new InvalidOperationException($"'{KingRootName}' has no {nameof(KingView)}.");
+            }
+
+            SetReference(gridBootstrapper, "_kingView", view);
+            report.Add("King привязан к GridBootstrapper.");
         }
 
         // Шестой пункт: ставит в сцену префаб RecruitPanel и привязывает его к CombatBootstrapper.

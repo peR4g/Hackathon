@@ -23,6 +23,7 @@ namespace Hackathon.Grid
         [SerializeField] private GameEvent _economyChangedEvent;
         [SerializeField] private ResourceHudView _resourceHudView;
         [SerializeField] private BuildPaletteHudView _buildPaletteHudView;
+        [SerializeField] private KingView _kingView;
         [SerializeField] private BuildingConfigBase[] _buildingPalette;
         [SerializeField] private BuildingEvent _buildingPlacedEvent;
         [SerializeField] private BuildingRemovedEvent _buildingRemovedEvent;
@@ -40,6 +41,7 @@ namespace Hackathon.Grid
         private EconomySystem _economySystem;
         private BuildingSystem _buildingSystem;
         private WallSystem _wallSystem;
+        private KingMood _kingMood;
 
         /// <summary>Read-only access to the wall system for other scene-local bootstrappers; null until Awake succeeds.</summary>
         public WallSystem Walls => _wallSystem;
@@ -118,6 +120,12 @@ namespace Hackathon.Grid
             if (_buildPaletteHudView == null)
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildPaletteHudView)} is not assigned.");
+                return;
+            }
+
+            if (_kingView == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_kingView)} is not assigned.");
                 return;
             }
 
@@ -276,6 +284,13 @@ namespace Hackathon.Grid
             _wallViewManager.Initialize(_grid, _wallSystem);
             _resourceHudView.Initialize(_economySystem);
             _buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView);
+
+            // король в углу: реакции на постройку, отправленный отряд и павшую ратушу
+            _kingMood = new KingMood();
+            _kingView.Bind(_kingMood);
+            _buildingPlacedEvent.Raised += HandleKingBuildingPlaced;
+            _townHallDestroyedEvent.Raised += HandleKingTownHallDestroyed;
+
             GameLog.Info(
                 LogCategory.Grid,
                 $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s), {_wallSystem.Gates.Count} gate(s).");
@@ -302,10 +317,48 @@ namespace Hackathon.Grid
             {
                 _economySystem.Tick(Time.deltaTime);
             }
+
+            if (_kingView != null)
+            {
+                _kingView.Tick(Time.deltaTime);
+            }
+        }
+
+        // отряд вышел из казармы — король реагирует (боёвка вызывает это напрямую: своего канала у найма нет)
+        public void ReactToArmySent()
+        {
+            _kingView?.React(KingMood.State.ArmySent);
+        }
+
+        private void HandleKingBuildingPlaced(BuildingBase building)
+        {
+            _kingView.React(KingMood.State.BuildingPlaced);
+        }
+
+        private void HandleKingTownHallDestroyed()
+        {
+            _kingView.React(KingMood.State.TownHallDestroyed);
         }
 
         private void OnDestroy()
         {
+            if (_buildingPlacedEvent != null)
+            {
+                _buildingPlacedEvent.Raised -= HandleKingBuildingPlaced;
+            }
+
+            if (_townHallDestroyedEvent != null)
+            {
+                _townHallDestroyedEvent.Raised -= HandleKingTownHallDestroyed;
+            }
+
+            if (_kingView != null)
+            {
+                _kingView.Dispose();
+            }
+
+            _kingMood = null;
+
             if (_buildPaletteHudView != null)
             {
                 _buildPaletteHudView.Dispose();

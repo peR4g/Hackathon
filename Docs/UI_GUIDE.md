@@ -1,6 +1,6 @@
 # UI Guide — Краткий гид по HUD
 
-> **Статус:** Реализовано; компиляция 0/0, EditMode 793/793, из них 27 — HUD (`ResourceHudViewTests` 10, `BuildPaletteHudViewTests` 17). HUD подключён в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`.
+> **Статус:** Реализовано; компиляция 0/0, EditMode 881/881, из них 27 — HUD (`ResourceHudViewTests` 10, `BuildPaletteHudViewTests` 17) и 35 — король (`KingMoodTests` 21, `KingViewTests` 14, из них 9 — раскладка). HUD подключён в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук не входил в приёмку HUD (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`.
 
 Краткая памятка для команды и агентов о HUD ресурсов и палитре строительства.
 
@@ -14,17 +14,25 @@ Assets/_Project/Scripts/Runtime/UI/
 ├── ResourceHudView.cs — отображение баланса и дохода ресурсов
 ├── ResourceSlotBinding.cs — привязка типа ресурса к текстовой метке
 ├── BuildPaletteHudView.cs — кнопки палитры строительства и режима сноса
-└── BuildButtonSlot.cs — ссылки на элементы UI слота постройки
+├── BuildButtonSlot.cs — ссылки на элементы UI слота постройки
+├── KingMood.cs — настроение короля (чистый C#: реакция и её таймер)
+└── KingView.cs — вью короля: спрайты состояний и раскладка квадрата
 
 Assets/_Project/Scripts/Tests/EditMode/
 ├── ResourceHudViewTests.cs — EditMode-тесты HUD ресурсов
-└── BuildPaletteHudViewTests.cs — EditMode-тесты палитры строительства
+├── BuildPaletteHudViewTests.cs — EditMode-тесты палитры строительства
+├── KingMoodTests.cs — EditMode-тесты настроения короля
+└── KingViewTests.cs — EditMode-тесты раскладки и смены спрайтов короля
 
 Assets/_Project/UI/Prefabs/GameplayHud.prefab — префаб HUD
 Assets/_Project/UI/Prefabs/RecruitPanel.prefab — префаб панели найма
+Assets/_Project/UI/Prefabs/King.prefab — префаб короля в углу
+Assets/_Project/Art/Anastasia/ — PNG короля по состояниям
 Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка HUD
 Assets/_Project/Scripts/Runtime/Combat/RecruitPanelView.cs — вью панели найма (ссылки в префабе)
 Assets/_Project/Scripts/Editor/RecruitPanelPrefabBuilder.cs — пересборка префаба панели
+Assets/_Project/Scripts/Editor/KingPrefabBuilder.cs — пересборка префаба короля
+Assets/_Project/Scripts/Editor/KingArtImporter.cs — перевод PNG короля в режим Sprite
 ```
 Отдельного чистого C#-сервиса в этих четырёх файлах нет: отображение и обработчики находятся во вью `MonoBehaviour` `ResourceHudView` и `BuildPaletteHudView`, а `ResourceSlotBinding` и `BuildButtonSlot` задают сериализуемые привязки. Префаб HUD находится в `Assets/_Project/UI/Prefabs/GameplayHud.prefab`; точкой проводки указан `GridBootstrapper.cs`.
 
@@ -111,9 +119,41 @@ Assets/_Project/Scripts/Editor/RecruitPanelPrefabBuilder.cs — пересбор
 
 ## 6. Передача другим сценам
 
-`MaksimScene.unity` уже проведена (2026-12-13): `GameplayHud.prefab` стоит корневым объектом, `EventSystem` с `InputSystemUIInputModule` добавлен, все пять полей `GridBootstrapper` заполнены. Там же стоит `RecruitPanel.prefab`, привязанный к `CombatBootstrapper`; `Alexey2.unity` получает оба префаба пунктом `Hackathon/Scenes/Alexey 2 - Build Combat Test Scene`. Ссылки на ассеты переносит пункт меню `Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey`, `GameplayHud` и `EventSystem` ставит `Hackathon/Scenes/Maksim Scene - Add Gameplay HUD`, панель найма — `Hackathon/Scenes/Maksim Scene - Add Recruit Panel`.
+`MaksimScene.unity` уже проведена (2026-12-13): `GameplayHud.prefab` стоит корневым объектом, `EventSystem` с `InputSystemUIInputModule` добавлен, все шесть полей `GridBootstrapper` заполнены. Там же стоят `RecruitPanel.prefab` (привязан к `CombatBootstrapper`) и `King.prefab` (привязан к `GridBootstrapper`: король в правом нижнем углу, реагирует на постройку, отправку отряда и падение ратуши и возвращается в покой через 2,5 с); `Alexey2.unity` получает эти префабы пунктом `Hackathon/Scenes/Alexey 2 - Build Combat Test Scene`. Ссылки на ассеты переносит пункт меню `Hackathon/Scenes/Maksim Scene - Sync Grid Wiring From Alexey`, `GameplayHud`, `EventSystem` и короля ставит `Hackathon/Scenes/Maksim Scene - Add Gameplay HUD`, панель найма — `Hackathon/Scenes/Maksim Scene - Add Recruit Panel`.
 
-`Ivan.unity` ещё не проведена: добавьте `EventSystem` с `InputSystemUIInputModule` и пустым `actionsAsset`, разместите `GameplayHud.prefab` и `RecruitPanel.prefab` корневыми объектами сцены и подключите пять полей `GridBootstrapper`: `_cameraConfig` → `DefaultCameraConfig`, `_economyConfig` → `DefaultEconomyConfig`, `_economyChangedEvent` → `EconomyChanged`, `_resourceHudView` и `_buildPaletteHudView`; у `CombatBootstrapper` заполните `_recruitPanel`. Если поля не подключены, бустрапперы останавливают инициализацию на fail-fast-валидации в `Awake`. Постройки списывают ресурсы из конфигов.
+### Король: где менять картинки
+
+Картинки состояний лежат в `Assets/_Project/Art/Anastasia/`. Имена файлов — по соглашению, пункт `Hackathon/UI - Rebuild King Prefab` подставляет их сам:
+
+| Файл | Состояние |
+| :--- | :--- |
+| `KingIdle.png` | покой |
+| `KingBuilding.png` | поставлено здание |
+| `KingArmy.png` | отправлен отряд |
+| `KingTownHallDestroyed.png` | ратуша уничтожена |
+
+Пока файла нет, берётся заглушка: покой — `Anastasia.png`, реакции — `Anastasia2.png`. Достаточно положить PNG с нужным именем и пересобрать префаб.
+
+Готовые спрайты можно назначить и напрямую: выберите объект `King` в сцене и перетащите их в поля `_idle` / `_buildingPlaced` / `_armySent` / `_townHallDestroyed`. Правка инстанса в сцене не переживёт повторной пересборки префаба — тогда правьте префаб `Assets/_Project/UI/Prefabs/King.prefab`.
+
+### Король: раскладка в инспекторе
+
+`KingView` (`Runtime/UI/`) держит квадрат-подложку `Frame` с `RectMask2D` (широкий 16:9-спрайт обрезается по квадрату, чтобы король не вылезал за его границы) и картинку `Portrait` внутри. Раскладку задают поля в инспекторе, правка применяется на следующем кадре через `OnValidate` → `Update` (в `OnValidate` нельзя трогать `RectTransform` — Unity ругается `SendMessage cannot be called during OnValidate`):
+
+| Поле | Значение по умолчанию | Что делает |
+| :--- | :--- | :--- |
+| `_frameSize` | 480 | Сторона квадрата в пикселях при 1080p. |
+| `_cornerInset` | 0 | Отступ от правого нижнего угла; 0 — вплотную. |
+| `_frameColor` | тёмно-серый, альфа 1 | Цвет квадрата; альфа 1 — непрозрачный фон, ниже 1 — сквозь него видно игру. |
+| `_portraitScale` | 1 | Масштаб короля по высоте квадрата; 1.5 — на 50% крупнее базовых 320 px. |
+| `_reactionSeconds` | 2,5 | Сколько секунд держится эмоция. Меняет длительность следующих реакций, в том числе на ходу; уже идущую не укорачивает. |
+
+Пункт контекстного меню `Разложить короля по полям` применяет раскладку сразу.
+
+Квадрат по умолчанию непрозрачный (альфа 1): игра сквозь него не просвечивает, король читается на фоне. Квадрат занимает 480×480 в правом нижнем углу, поэтому нижняя панель строительства прижата к левому нижнему углу и не заходит под короля. Панель стоит так в `GameplayHud.prefab`; выровнять её заново (или после ручного сдвига) можно пунктом `Hackathon/UI - Move Build Bar Clear Of The King` (`Editor/HudBarLayout.cs`).
+
+
+`Ivan.unity` ещё не проведена: добавьте `EventSystem` с `InputSystemUIInputModule` и пустым `actionsAsset`, разместите `GameplayHud.prefab`, `RecruitPanel.prefab` и `King.prefab` корневыми объектами сцены и подключите шесть полей `GridBootstrapper`: `_cameraConfig` → `DefaultCameraConfig`, `_economyConfig` → `DefaultEconomyConfig`, `_economyChangedEvent` → `EconomyChanged`, `_resourceHudView`, `_buildPaletteHudView` и `_kingView`; у `CombatBootstrapper` заполните `_recruitPanel`. Если поля не подключены, бустрапперы останавливают инициализацию на fail-fast-валидации в `Awake`. Постройки списывают ресурсы из конфигов.
 
 ## 7. Отложено на потом
 
