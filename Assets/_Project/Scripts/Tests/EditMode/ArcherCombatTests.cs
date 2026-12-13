@@ -378,6 +378,79 @@ namespace Hackathon.Tests.EditMode
             Assert.That(cells.WalkableQueries, Is.GreaterThan(0), "The search repeats once the pause is over.");
         }
 
+        // ---------- Ответ марширующего врага ----------
+
+        // враг волны идёт к ратуше; союзник бьёт его на пути — враг отвечает, а не идёт дальше под ударами
+        [Test]
+        public void MarchingEnemy_StruckOnTheWay_StrikesBack()
+        {
+            CreateBattle(12, out _, out PathfindingGrid grid, out CombatSystem system);
+            PointTarget point = new PointTarget(new Vector3(10.5f, 0f, 6.5f), 1000f);
+            CombatUnit enemy = system.Spawn(MakeConfig(100f, 7f, attackRadius: 2f), UnitTeam.Enemy,
+                new Vector3(2.5f, 0f, 0.5f), grid, MakeAsset<AttackPointActionSO>(), point);
+            enemy.StartMarch();
+            CombatUnit ally = SpawnMelee(system, grid, MakeConfig(100f, 5f, attackRadius: 2f), new Vector3(2.5f, 0f, 1.5f));
+
+            system.Tick(1f);
+
+            Assert.That(enemy.IsMarching, Is.True, "A struck enemy stays on the march — it still owes the town hall a visit.");
+            Assert.That(enemy.FightTarget, Is.EqualTo(ally), "And answers the attacker.");
+            Assert.That(ally.Health, Is.EqualTo(93f), "The enemy hit back for 7.");
+        }
+
+        // мечник врага сам цель не берёт: пока его не ударят, он идёт мимо союзника
+        [Test]
+        public void MarchingEnemyMelee_PassesAllyWithoutEngaging_UntilStruck()
+        {
+            CreateBattle(12, out _, out PathfindingGrid grid, out CombatSystem system);
+            PointTarget point = new PointTarget(new Vector3(0.5f, 0f, 10.5f), 1000f);
+            CombatUnit enemy = system.Spawn(MakeConfig(100f, 7f, attackRadius: 2f), UnitTeam.Enemy,
+                new Vector3(0.5f, 0f, 0.5f), grid, MakeAsset<AttackPointActionSO>(), point);
+            enemy.StartMarch();
+            SpawnMelee(system, grid, MakeConfig(100f, 5f, attackRadius: 1f), new Vector3(2.5f, 0f, 0.5f));
+
+            system.Tick(0.6f);
+
+            Assert.That(enemy.Position.z, Is.GreaterThan(0.5f), "Precondition: the enemy walks past the ally toward the point.");
+            Assert.That(enemy.FightTarget, Is.Null, "A marching melee picks no targets on its own — it goes to the point.");
+        }
+
+        // враг-лучник на марше — стрелок: берёт юнита в радиусе выстрела сам, не дожидаясь удара
+        [Test]
+        public void MarchingEnemyArcher_EngagesAllyInRange_WithoutBeingStruck()
+        {
+            CreateBattle(12, out _, out PathfindingGrid grid, out CombatSystem system);
+            PointTarget point = new PointTarget(new Vector3(0.5f, 0f, 10.5f), 1000f);
+            CombatUnit archer = system.Spawn(MakeConfig(100f, 4f, attackRadius: 5f, ranged: true), UnitTeam.Enemy,
+                new Vector3(0.5f, 0f, 0.5f), grid, MakeAsset<AttackPointActionSO>(), point);
+            archer.StartMarch();
+            CombatUnit ally = SpawnMelee(system, grid, MakeConfig(100f, 1f, attackRadius: 1f), new Vector3(4.5f, 0f, 0.5f));
+
+            system.Tick(1f);
+
+            Assert.That(archer.FightTarget, Is.EqualTo(ally), "The archer takes the ally in its shot range by itself.");
+            Assert.That(ally.Health, Is.EqualTo(96f), "And shoots it for 4.");
+            Assert.That(archer.IsMarching, Is.True, "It keeps the march goal; the fight stops the walking, not the goal.");
+        }
+
+        // марширующий союзник (наёмник) сам цель не берёт — он идёт к своей точке армии
+        [Test]
+        public void MarchingAlly_DoesNotEngageEnemyInRange_UntilArrival()
+        {
+            CreateBattle(12, out _, out PathfindingGrid grid, out CombatSystem system);
+            PointTarget point = new PointTarget(new Vector3(0.5f, 0f, 10.5f), 1000f);
+            CombatUnit enemy = system.Spawn(MakeConfig(100f, 1f, moveSpeed: 0.1f), UnitTeam.Enemy,
+                new Vector3(3.5f, 0f, 0.5f), grid, MakeAsset<AttackPointActionSO>(), point);
+            CombatUnit recruit = SpawnMelee(system, grid, MakeConfig(100f, 5f, attackRadius: 2f), new Vector3(0.5f, 0f, 0.5f));
+            recruit.StationPoint = new Vector3(10.5f, 0f, 0.5f);
+            recruit.StartMarch();
+
+            system.Tick(1f);
+
+            Assert.That(recruit.FightTarget, Is.Null, "A hired squad does not stop for fights on the way.");
+            Assert.That(enemy.Health, Is.EqualTo(100f));
+        }
+
         // ---------- Враг-лучник ----------
 
         [Test]

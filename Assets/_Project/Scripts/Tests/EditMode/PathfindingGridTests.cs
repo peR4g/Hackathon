@@ -16,17 +16,31 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void FindPath_OnEmptyGrid_ReturnsShortestPath()
+        public void FindPath_OnEmptyGrid_GoesDiagonally()
         {
             PathfindingGrid grid = CreateGrid(5, out _);
 
             List<Vector3> path = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(2.5f, 0f, 2.5f));
 
             Assert.That(path, Is.Not.Null);
-            Assert.That(path, Has.Count.EqualTo(4),
-                "The shortest 4-way path from (0,0) to (2,2) contains exactly the Manhattan distance in steps.");
+            Assert.That(path, Has.Count.EqualTo(2), "A diagonal route needs one step per axis, not the Manhattan sum.");
+            Assert.That(path[0], Is.EqualTo(new Vector3(1.5f, 0f, 1.5f)), "The first step is the diagonal neighbour.");
             Assert.That(path[path.Count - 1], Is.EqualTo(new Vector3(2.5f, 0f, 2.5f)),
                 "The path ends in the center of the destination cell.");
+        }
+
+        [Test]
+        public void FindPath_Diagonal_IsTakenOnlyWhenBothStraightNeighboursAreFree()
+        {
+            PathfindingGrid grid = CreateGrid(5, out FakeWalkabilityGrid cells);
+            cells.SetWalkable(new Vector2Int(1, 0), false); // угол перекрыт
+
+            List<Vector3> path = grid.FindPath(new Vector3(0.5f, 0f, 0.5f), new Vector3(1.5f, 0f, 1.5f));
+
+            Assert.That(path, Is.Not.Null);
+            Assert.That(path, Has.Count.EqualTo(2), "Around the blocked corner there are two straight steps.");
+            Assert.That(path[0], Is.EqualTo(new Vector3(0.5f, 0f, 1.5f)),
+                "The first step goes around the blocked corner instead of cutting it.");
         }
 
         [Test]
@@ -98,8 +112,8 @@ namespace Hackathon.Tests.EditMode
             Assert.That(path, Is.Not.Null);
             Vector2Int lastCell = grid.WorldToCell(path[path.Count - 1]);
             Assert.That(grid.IsWalkable(lastCell), Is.True, "The path ends on a walkable cell next to the building.");
-            int distanceToTarget = Mathf.Abs(lastCell.x - 2) + Mathf.Abs(lastCell.y - 2);
-            Assert.That(distanceToTarget, Is.EqualTo(1), "The path ends on a cell adjacent to the occupied target.");
+            int distanceToTarget = Mathf.Max(Mathf.Abs(lastCell.x - 2), Mathf.Abs(lastCell.y - 2));
+            Assert.That(distanceToTarget, Is.EqualTo(1), "The path ends on a cell adjacent to the occupied target (a diagonal one counts).");
         }
 
         [TestCase(0, 3, 1, 3, TestName = "FindPathToAdjacent_BuildingTarget_FromWest_EndsOnWestSide")]
@@ -230,8 +244,9 @@ namespace Hackathon.Tests.EditMode
             Assert.That(PassesThrough(grid, path, FarGateCell), Is.False);
         }
 
-        // прямой путь через ворота — 8 шагов + цена ломки; обход через открытый проход — 16 шагов
-        [TestCase(5, true, TestName = "FindPath_Enemy_BreaksGate_WhenDetourIsLongerThanBreakCost")]
+        // прямой путь через ворота — 8 шагов + цена ломки; обход по диагоналям через открытый проход — 4 + 4
+        // диагональных шага (112 десятых). Ломка дешевле обхода, пока цена меньше ~3.2 клетки.
+        [TestCase(3, true, TestName = "FindPath_Enemy_BreaksGate_WhenDetourIsLongerThanBreakCost")]
         [TestCase(12, false, TestName = "FindPath_Enemy_GoesAround_WhenDetourIsNotLongerThanBreakCost")]
         public void FindPath_Enemy_WeighsDetourAgainstBreaking(int intactGateCost, bool goesThroughGate)
         {

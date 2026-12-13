@@ -80,9 +80,13 @@ namespace Hackathon.Combat
             for (int i = 0; i < _units.Count; i++)
             {
                 CombatUnit unit = _units[i];
-                if (unit.IsDead || unit.IsMarching)
+                // Кто сам выбирает цель на марше: мечник врага идёт к ратуше и лишь отвечает на удары,
+                // а лучник врага — стрелок: он бьёт юнитов в радиусе сразу, не дожидаясь удара.
+                // Нанятый союзник идёт к своей точке и дерётся после прихода.
+                bool picksTargets = !unit.IsMarching || (unit.Team == UnitTeam.Enemy && unit.IsRanged);
+                if (unit.IsDead || !picksTargets)
                 {
-                    continue; // идущий на станцию не начинает боёв: он дерётся, когда дойдёт
+                    continue;
                 }
 
                 CombatUnit best = FindTarget(unit, unit.Position, unit.AttackRadius, withinReachOnly: true, out int bestPriority);
@@ -104,9 +108,13 @@ namespace Hackathon.Combat
                     continue; // своя цель и тот, кто бьёт юнита, не меняются
                 }
 
-                if (best.FightTarget == null && !best.IsMarching && best.CanReach(unit))
+                // идущего к ратуше врага можно бить — и он отбивается, если достаёт: стоять под ударами
+                // и идти дальше, пока его бьют, он не обязан. Отряд союзников на марше по-прежнему не
+                // отбивается: он должен дойти до точки армии.
+                bool responds = !best.IsMarching || best.Team == UnitTeam.Enemy;
+                if (responds && best.FightTarget == null && best.CanReach(unit))
                 {
-                    best.EnterFight(unit); // идущего на станцию можно бить, но он не отбивается
+                    best.EnterFight(unit); // идущий на станцию союзник отвечает только после прихода
                 }
             }
         }

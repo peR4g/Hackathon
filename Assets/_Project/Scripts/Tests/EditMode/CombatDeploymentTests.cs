@@ -214,11 +214,14 @@ namespace Hackathon.Tests.EditMode
 
             List<Vector3> detour = pathfinding.FindPath(start, end);
             Assert.That(detour, Is.Not.Null);
-            Assert.That(detour, Has.Count.EqualTo(8), "The search goes around through the next exterior column.");
+            Assert.That(detour, Has.Count.EqualTo(6), "The diagonal search goes around via the next exterior column.");
             foreach (Vector3 waypoint in detour)
             {
                 Assert.That(grid.IsWalkable(pathfinding.WorldToCell(waypoint)), Is.True);
             }
+
+            Assert.That(detour[0].x, Is.LessThan(start.x), "The detour leaves the walled column before the wall.");
+            Assert.That(detour[detour.Count - 2].x, Is.LessThan(end.x), "And is still aside one step before it rejoins the target column.");
         }
 
         [Test]

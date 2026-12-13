@@ -197,6 +197,18 @@ namespace Hackathon.Combat
             IsMarching = true;
         }
 
+        // Юнит больше не идёт: вышел из казармы и дошёл до станции или враг дошёл до цели.
+        // Маршрут сбрасывается — дальше поведение задаёт действие.
+        public void StopMarch()
+        {
+            if (!IsMarching)
+            {
+                return;
+            }
+
+            FinishMarch();
+        }
+
         // Шаг марша на станцию: по маршруту, а на стену — с соседней клетки напрямую. true — ещё идёт.
         // Вызывается действием юнита; CombatSystem идущему целей не даёт.
         public bool MarchToStation(float deltaTime)
