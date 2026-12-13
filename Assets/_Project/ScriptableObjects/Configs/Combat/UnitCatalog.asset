@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cda83c1a7da668e48b0816163829bdca, type: 3}
+  m_Name: UnitCatalog
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.UnitCatalog
+  _units:
+  - _id: melee
+    _displayName: "\u041C\u0435\u0447\u043D\u0438\u043A"
+    _config: {fileID: 11400000, guid: 9693a9df6d6196f4b993ea89562a1f15, type: 2}
+  - _id: archer
+    _displayName: "\u041B\u0443\u0447\u043D\u0438\u043A"
+    _config: {fileID: 11400000, guid: 9c6fd7e8d797999409b68f264e5a7650, type: 2}

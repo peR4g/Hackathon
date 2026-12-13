@@ -2,7 +2,8 @@
     "name": "Hackathon.Editor",
     "rootNamespace": "Hackathon.Editor",
     "references": [
-        "Hackathon.Runtime"
+        "Hackathon.Runtime",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [
         "Editor"

@@ -102,5 +102,16 @@ namespace Hackathon.Buildings
             error = null;
             return true;
         }
+
+        /// <summary>Finite and above zero. NaN fails the comparison on its own, so it is rejected as well.</summary>
+        protected static bool IsPositiveFinite(float value)
+        {
+            return value > 0f && !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        protected static bool IsNonNegativeFinite(float value)
+        {
+            return value >= 0f && !float.IsNaN(value) && !float.IsInfinity(value);
+        }
     }
 }

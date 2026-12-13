@@ -70,6 +70,49 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void WallGate_FulfillsDamageableContract()
+        {
+            const int gateMaxHp = 200;
+            WallConfig config = CreateAsset<WallConfig>();
+            SetInt(config, "_gateMaxHp", gateMaxHp);
+
+            Hackathon.Grid.GridConfig gridConfig = CreateAsset<Hackathon.Grid.GridConfig>();
+            SerializedObject serialized = new SerializedObject(gridConfig);
+            serialized.FindProperty("_width").intValue = 13;
+            serialized.FindProperty("_height").intValue = 13;
+            serialized.FindProperty("_cellSize").floatValue = 1f;
+            serialized.FindProperty("_townHallSize").vector2IntValue = Vector2Int.one;
+            serialized.FindProperty("_innerZoneSize").vector2IntValue = new Vector2Int(3, 3);
+            serialized.FindProperty("_unitCorridorWidth").intValue = 1;
+            serialized.FindProperty("_enemySpawnBorderWidth").intValue = 1;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Hackathon.Grid.GridSystem grid = Track(new Hackathon.Grid.GridSystem(gridConfig));
+
+            DamageableContract.AssertCoreContract(
+                () => Track(new WallGate(Vector2Int.zero, WallLayer.Inner, config, grid)),
+                gateMaxHp);
+        }
+
+        [Test]
+        public void WallSegment_Constructor_RejectsMissingConfigAndNonPositiveMaxHp()
+        {
+            ArgumentNullException nullException = Assert.Throws<ArgumentNullException>(
+                () => new WallSegment(Vector2Int.zero, WallLayer.Inner, null));
+            Assert.That(nullException.ParamName, Is.EqualTo("config"));
+
+            int[] invalidMaxHps = { 0, -1 };
+            foreach (int invalidMaxHp in invalidMaxHps)
+            {
+                WallConfig config = CreateAsset<WallConfig>();
+                SetInt(config, "_maxHp", invalidMaxHp);
+
+                Assert.Throws<ArgumentOutOfRangeException>(
+                    () => new WallSegment(Vector2Int.zero, WallLayer.Inner, config),
+                    $"WallSegment must reject MaxHp={invalidMaxHp}.");
+            }
+        }
+
+        [Test]
         public void CombatUnit_FulfillsDamageableContract()
         {
             CombatSystem system = new CombatSystem(CreateAsset<UnitDiedEvent>());
@@ -82,6 +125,13 @@ namespace Hackathon.Tests.EditMode
         public void PointTarget_FulfillsDamageableContract()
         {
             DamageableContract.AssertCoreContract(() => new PointTarget(Vector3.zero, MaxHp), MaxHp);
+        }
+
+        [Test]
+        public void Gate_FulfillsDamageableContract()
+        {
+            DamageableContract.AssertCoreContract(
+                () => new Gate(new FakeWalkabilityGrid(4, 4), new RectInt(1, 1, 1, 1), MaxHp), MaxHp);
         }
 
         [Test]
@@ -156,6 +206,27 @@ namespace Hackathon.Tests.EditMode
             Assert.That(point.Health, Is.Zero);
         }
 
+        [Test]
+        public void Gate_BreachedThroughContract_RaisesBreachedOnce()
+        {
+            Gate gate = new Gate(new FakeWalkabilityGrid(4, 4), new RectInt(1, 1, 1, 1), MaxHp);
+            IDamageable damageable = gate;
+            int breachedCount = 0;
+            gate.Breached += _ => breachedCount++;
+
+            Assert.That(damageable.TakeDamage(2.5f), Is.True);
+            Assert.That(gate.Health, Is.EqualTo(97.5f),
+                "Damage applied through the contract reaches the gate's own health.");
+            Assert.That(gate.IsBreached, Is.False);
+
+            Assert.That(damageable.TakeDamage(MaxHp), Is.True);
+
+            Assert.That(gate.IsBreached, Is.True, "The contract and the gate agree on breaching.");
+            Assert.That(damageable.IsAlive, Is.False);
+            Assert.That(gate.Health, Is.Zero);
+            Assert.That(breachedCount, Is.EqualTo(1), "The gate reports its own breach: that is what frees its cells.");
+        }
+
         // ---------- Fractional damage in a real fight ----------
 
         [Test]
@@ -163,7 +234,7 @@ namespace Hackathon.Tests.EditMode
         {
             CombatSystem system = new CombatSystem(CreateAsset<UnitDiedEvent>());
             CombatUnitConfig config = CreateUnitConfig(maxHealth: 10f, damage: 2.5f);
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
                 CreateAsset<AttackPointActionSO>(), new PointTarget(new Vector3(3.5f, 0f, 0.5f), MaxHp));
             CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(1.5f, 0f, 0.5f), grid,
@@ -218,7 +289,7 @@ namespace Hackathon.Tests.EditMode
 
         private CombatUnit SpawnAlly(CombatSystem system, CombatUnitConfig config)
         {
-            PathfindingGrid grid = new PathfindingGrid(4, 4, 1f, Vector3.zero);
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(4, 4));
             return system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
                 CreateAsset<GuardStationActionSO>());
         }

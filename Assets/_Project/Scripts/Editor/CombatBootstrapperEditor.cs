@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace Hackathon.Editor
 {
-    // Подписывает расстановку прямо в окне Scene: видно, где враги, союзники,
-    // их станции и точка атаки. В режиме Play подписи рисуют сами юниты (UnitView).
+    // Подписывает расстановку прямо в окне Scene: видно, где враги, союзники, их станции, стены и ворота.
+    // Главную цель врагов — ратушу — рисует грид. В режиме Play подписи рисуют сами юниты (UnitView).
     [CustomEditor(typeof(Hackathon.Combat.CombatBootstrapper))]
     public sealed class CombatBootstrapperEditor : UnityEditor.Editor
     {
@@ -20,20 +20,22 @@ namespace Hackathon.Editor
             SerializedProperty enemies = so.FindProperty("_enemySpawnPoints");
             for (int i = 0; i < enemies.arraySize; i++)
             {
-                Transform marker = enemies.GetArrayElementAtIndex(i).objectReferenceValue as Transform;
-                if (marker != null)
+                var armyPoint = enemies.GetArrayElementAtIndex(i).objectReferenceValue as Hackathon.Combat.ArmyPoint;
+                if (armyPoint != null)
                 {
-                    Handles.Label(marker.position + Vector3.up * 0.9f, "Враг " + (i + 1));
+                    Handles.Label(armyPoint.transform.position + Vector3.up * 0.9f,
+                        "Враг " + (i + 1) + " ×" + armyPoint.UnitCount);
                 }
             }
 
             SerializedProperty allies = so.FindProperty("_allySpawnPoints");
             for (int i = 0; i < allies.arraySize; i++)
             {
-                Transform marker = allies.GetArrayElementAtIndex(i).objectReferenceValue as Transform;
-                if (marker != null)
+                var armyPoint = allies.GetArrayElementAtIndex(i).objectReferenceValue as Hackathon.Combat.ArmyPoint;
+                if (armyPoint != null)
                 {
-                    Handles.Label(marker.position + Vector3.up * 0.9f, "Союзник " + (i + 1));
+                    Handles.Label(armyPoint.transform.position + Vector3.up * 0.9f,
+                        "Союзник " + (i + 1) + " ×" + armyPoint.UnitCount);
                 }
             }
 
@@ -58,8 +60,15 @@ namespace Hackathon.Editor
                 }
             }
 
-            SerializedProperty point = so.FindProperty("_targetPointPosition");
-            Handles.Label(point.vector3Value + Vector3.up * 0.7f, "Точка атаки врагов");
+            SerializedProperty gates = so.FindProperty("_gateMarkers");
+            for (int i = 0; i < gates.arraySize; i++)
+            {
+                Transform marker = gates.GetArrayElementAtIndex(i).objectReferenceValue as Transform;
+                if (marker != null)
+                {
+                    Handles.Label(marker.position + Vector3.up * 1.4f, "Ворота " + (i + 1));
+                }
+            }
         }
     }
 }
