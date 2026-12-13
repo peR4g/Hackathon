@@ -1,6 +1,6 @@
 # Economy Guide — Краткий гид по экономике
 
-> **Статус:** Реализовано; компиляция 0/0, EditMode 521/521, из них 56 — экономика (`EconomySystemTests`). Экономика подключена только в `TestScenes/Alexey.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
+> **Статус:** Реализовано; компиляция 0/0, EditMode 793/793, из них 56 — экономика (`EconomySystemTests`). Экономика подключена в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
 
 Краткая памятка для команды и агентов о чистом сервисе экономики (`Hackathon.Economy`), контракте стоимости и конфигурации.
 
@@ -73,7 +73,7 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка э
 
 `GridBootstrapper.Update` вызывает `_economySystem.Tick(Time.deltaTime)`. `OnDestroy` вызывает `_economySystem.Dispose()`.
 
-После мержа `MaksimScene.unity` или `Ivan.unity` без проводки этих полей валидация завершается через fail-fast. Владельцы сцен подключают поля по hand-off в `Docs/UI_GUIDE.md`.
+`MaksimScene.unity` проведена 2026-12-13; `Ivan.unity` без проводки этих полей падает через fail-fast — владелец подключает поля по hand-off в `Docs/UI_GUIDE.md`.
 
 | Набор тестов | Количество |
 | :--- | ---: |

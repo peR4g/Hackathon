@@ -1,6 +1,6 @@
 # Camera Guide — Краткий гид по камере
 
-> **Статус:** Реализовано; компиляция 0/0, EditMode 521/521, из них 88 — камера (`CameraConfigTests` 29, `CameraRigTests` 53, `CameraDragGestureTests` 6). Камера подключена только в `TestScenes/Alexey.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-024). Сетка — `Docs/GRID_GUIDE.md`, постройки — `Docs/BUILDINGS_GUIDE.md`.
+> **Статус:** Реализовано; компиляция 0/0, EditMode 793/793, из них 88 — камера (`CameraConfigTests` 29, `CameraRigTests` 53, `CameraDragGestureTests` 6). Камера подключена в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-024). Сетка — `Docs/GRID_GUIDE.md`, постройки — `Docs/BUILDINGS_GUIDE.md`.
 
 Краткая памятка для команды и агентов о том, как устроена орбитальная RTS-камера (`Hackathon.CameraControl`) и где она подключается.
 
@@ -161,4 +161,4 @@ _cameraController.Initialize(
 | **Всего** | **88** |
 
 ## 6. Отложено на потом
-Подключение камеры в `SampleScene.unity`, `MaksimScene.unity` и `Ivan.unity` (владельцы подключают `_cameraConfig` сами), зум в точку под курсором, столкновения камеры со стенами и постройками, экран настроек чувствительности, кинематографические эффекты, горячая клавиша полёта к фокусу и правки общего `Assets/InputSystem_Actions.inputactions`.
+Подключение камеры в `SampleScene.unity` и `Ivan.unity` (владельцы подключают `_cameraConfig` сами), зум в точку под курсором, столкновения камеры со стенами и постройками, экран настроек чувствительности, кинематографические эффекты, горячая клавиша полёта к фокусу и правки общего `Assets/InputSystem_Actions.inputactions`.

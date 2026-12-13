@@ -1,6 +1,6 @@
 # UI Guide — Краткий гид по HUD
 
-> **Статус:** Реализовано; компиляция 0/0, EditMode 521/521, из них 27 — HUD (`ResourceHudViewTests` 10, `BuildPaletteHudViewTests` 17). HUD подключён только в `TestScenes/Alexey.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`.
+> **Статус:** Реализовано; компиляция 0/0, EditMode 793/793, из них 27 — HUD (`ResourceHudViewTests` 10, `BuildPaletteHudViewTests` 17). HUD подключён в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`.
 
 Краткая памятка для команды и агентов о HUD ресурсов и палитре строительства.
 
