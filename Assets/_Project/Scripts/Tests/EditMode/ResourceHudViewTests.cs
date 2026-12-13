@@ -242,7 +242,46 @@ namespace Hackathon.Tests.EditMode
 
             view.Initialize(economy, population);
 
-            Assert.That(peopleText.text, Is.EqualTo("Люди: 2/10 (еда 6)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 2/6 · едят 2"));
+            Assert.That(peopleText.color, Is.EqualTo(view.NormalTextColor));
+        }
+
+        [Test]
+        public void PeopleSlot_FoodBlocksGrowth_ShowsWarningColor()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 6));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            HousingBuildingConfig house = CreateHousingConfig(5);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.BuildableCell, out _), Is.True);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.SecondBuildableCell, out _), Is.True);
+            PopulationSystem population = CreatePopulation(economy, buildings);
+            Assert.That(population.TryAdd(6), Is.True);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
+
+            view.Initialize(economy, population);
+
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 6/6 · едят 6"));
+            Assert.That(peopleText.color, Is.EqualTo(view.WarningTextColor));
+        }
+
+        [Test]
+        public void PeopleSlot_HousingBlocksGrowth_NoWarningColor()
+        {
+            EconomySystem economy = CreateEconomy(new ResourceAmount(ResourceType.Food, 20));
+            BuildingSystem buildings = _world.CreateBuildingSystem(economy);
+            economy.BindBuildings(buildings);
+            HousingBuildingConfig house = CreateHousingConfig(5);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.BuildableCell, out _), Is.True);
+            Assert.That(buildings.TryPlace(house, BuildingTestWorld.SecondBuildableCell, out _), Is.True);
+            PopulationSystem population = CreatePopulation(economy, buildings);
+            Assert.That(population.TryAdd(10), Is.True);
+            ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
+
+            view.Initialize(economy, population);
+
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 10/10 · едят 10"));
+            Assert.That(peopleText.color, Is.EqualTo(view.NormalTextColor));
         }
 
         [Test]
@@ -296,11 +335,11 @@ namespace Hackathon.Tests.EditMode
             PopulationSystem population = CreatePopulation(economy, buildings);
             ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
             view.Initialize(economy, population);
-            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 (еда 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 · едят 0"));
 
             Assert.That(population.TryAdd(1), Is.True);
 
-            Assert.That(peopleText.text, Is.EqualTo("Люди: 1/10 (еда 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 1/10 · едят 1"));
         }
 
         [Test]
@@ -315,12 +354,12 @@ namespace Hackathon.Tests.EditMode
             PopulationSystem population = CreatePopulation(economy, buildings);
             ResourceHudView view = CreateViewWithSingleSlot(ResourceType.People, out TMP_Text peopleText);
             view.Initialize(economy, population);
-            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 (еда 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 · едят 0"));
 
             view.Dispose();
             population.ForceAdd(1);
 
-            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 (еда 10)"));
+            Assert.That(peopleText.text, Is.EqualTo("Люди: 0/10 · едят 0"));
         }
 
         // ---------- Helpers ----------

@@ -12,10 +12,16 @@ namespace Hackathon.UI
     public sealed class ResourceHudView : MonoBehaviour
     {
         [SerializeField] private ResourceSlotBinding[] _slots;
+        [SerializeField] private Color _normalTextColor = Color.white;
+        [SerializeField] private Color _warningTextColor = new Color(0.95f, 0.45f, 0.35f, 1f);
 
         private EconomySystem _economy;
         private PopulationSystem _population;
         private bool _initialized;
+
+        public Color NormalTextColor => _normalTextColor;
+
+        public Color WarningTextColor => _warningTextColor;
 
         public void Initialize(EconomySystem economy, PopulationSystem population = null)
         {
@@ -109,15 +115,29 @@ namespace Hackathon.UI
             {
                 ResourceSlotBinding slot = _slots[i];
                 int amount = _economy.GetAmount(slot.ResourceType);
+                slot.ValueText.color = _normalTextColor;
 
                 if (slot.ResourceType == ResourceType.People && _population != null)
                 {
+                    int housing = _population.HousingCapacity;
+                    int feedable = _population.FeedableCapacity;
+                    int foodUpkeep = _economy.GetUpkeepPerCycle(ResourceType.Food);
+                    bool foodBlocksGrowth = _population.Available == 0
+                        && housing > 0
+                        && feedable <= housing;
+
                     slot.ValueText.text = string.Format(
                         CultureInfo.InvariantCulture,
-                        "Люди: {0}/{1} (еда {2})",
+                        "Люди: {0}/{1} · едят {2}",
                         _population.Current,
-                        _population.HousingCapacity,
-                        _population.FeedableCapacity);
+                        _population.Cap,
+                        foodUpkeep);
+
+                    if (foodBlocksGrowth)
+                    {
+                        slot.ValueText.color = _warningTextColor;
+                    }
+
                     continue;
                 }
 

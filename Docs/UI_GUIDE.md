@@ -1,6 +1,6 @@
 # UI Guide — Краткий гид по HUD
 
-> **Статус:** Реализовано; компиляция 0/0, EditMode 1008/1008, из них HUD — `ResourceHudViewTests` 10 и `BuildPaletteHudViewTests` 31. HUD подключён в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; палитра — двухуровневое меню категорий с русскими подписями. Play-смоук 2026-12-13: меню, список, «Назад», `1/2/3`, `B` и снос проверены. Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`.
+> **Статус:** Реализовано; компиляция 0/0, EditMode 1010/1010, из них HUD — `ResourceHudViewTests` 18 и `BuildPaletteHudViewTests` 31. HUD подключён в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; палитра — двухуровневое меню категорий с русскими подписями. Play-смоук 2026-12-13: меню, список, «Назад», `1/2/3`, `B` и снос проверены. Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`.
 
 Краткая памятка для команды и агентов о HUD ресурсов и палитре строительства.
 
@@ -39,13 +39,13 @@ Assets/_Project/Scripts/Editor/RecruitPanelPrefabBuilder.cs — пересбор
 
 `ResourceHudView` — `MonoBehaviour` с сериализуемым массивом `_slots` привязок слотов. `Initialize(EconomySystem economy)` проверяет, что представление ещё не инициализировано, экономика задана, массив слотов не пуст, у каждого слота есть `ValueText`, значения `ResourceType` определены и не повторяются. При ошибке метод записывает ошибку и прекращает инициализацию. При успехе сохраняет экономику, подписывается на `_economy.Changed`, отмечает представление инициализированным и сразу обновляет слоты.
 
-При обновлении для каждого слота запрашиваются баланс через `GetAmount` и доход за цикл через `GetIncomePerCycle`. Названия ресурсов берутся из `Hackathon.Economy.ResourceDisplayNames` («Еда», «Дерево», «Железо», «Люди», «Трофеи»). Обычный формат — `{название}: {amount}`; если доход больше нуля, добавляется ` (+{income})`. Для людей при привязанной `PopulationSystem` выводится `Люди: {current}/{housing} (еда {feedable})`, для еды — чистый доход с учётом прокорма. Баланс форматируется с `InvariantCulture`, доход — с форматом `0.##` и `InvariantCulture`.
+При обновлении для каждого слота запрашиваются баланс через `GetAmount` и доход за цикл через `GetIncomePerCycle`. Названия ресурсов берутся из `Hackathon.Economy.ResourceDisplayNames` («Еда», «Дерево», «Железо», «Люди», «Трофеи»). Обычный формат — `{название}: {amount}`; если доход больше нуля, добавляется ` (+{income})`. Для еды показывается только нетто: `GetNetIncomePerCycle` (производство минус прокорм жителей), поэтому при производстве 30 и прокорме 30 будет `+0`. Для людей при привязанной `PopulationSystem` выводится `Люди: {current}/{Cap} · едят {upkeep}`, где `Cap = min(дом, еда)`, а `upkeep = GetUpkeepPerCycle(Food)` — сколько еды жители хотят съесть за цикл. Если свободных мест нет (`Available == 0`) и еда не больше домов (`feedable <= housing`), текст окрашивается в `_warningTextColor`: это сигнал, что рост жителей упёрся в еду. Баланс форматируется с `InvariantCulture`, доход — с форматом `0.##` и `InvariantCulture`.
 
 Повторный вызов `Initialize` до `Dispose` записывает ошибку и ничего не меняет. `Dispose` отписывается от `Changed`, если экономика была сохранена, очищает ссылку и сбрасывает состояние инициализации; после этого представление можно инициализировать снова. `OnDestroy` вызывает `Dispose`.
 
 | Набор тестов | Количество |
 | :--- | :--- |
-| `ResourceHudViewTests` | 10 EditMode-тестов. |
+| `ResourceHudViewTests` | 18 EditMode-тестов. |
 
 ## 4. `BuildPaletteHudView` и `BuildButtonSlot`
 

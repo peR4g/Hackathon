@@ -193,10 +193,10 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `GateContractTests` | 4 |
 | `DamageableContractTests` | 11 |
 | `EconomySystemTests` | 56 |
-| `ResourceHudViewTests` | 10 |
+| `ResourceHudViewTests` | 18 |
 | `BuildPaletteHudViewTests` | 31 |
 
-- Весь набор `Hackathon.Tests.EditMode` — 1008/1008 (базовая линия до Stage 3 — 218; после влития ветки Максима добавлены боевые наборы — армия, лучники, ворота, найм; Plan A/B — жители, категории и новые здания).
+- Весь набор `Hackathon.Tests.EditMode` — 1010/1010 (базовая линия до Stage 3 — 218; после влития ветки Максима добавлены боевые наборы — армия, лучники, ворота, найм; Plan A/B — жители, категории и новые здания).
 - **Отложено:** очередь найма — время и стоимость (сам найм делает `Hackathon.Combat`); победа/поражение по `TownHallDestroyed`; хостинг юнитов в `WallSystem` (лучников на стенах ставит Combat), wall pushing, repair cost.
 
 ## 9. Ратуша и adjacency (Stage 3)
