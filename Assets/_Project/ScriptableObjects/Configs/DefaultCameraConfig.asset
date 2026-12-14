@@ -23,10 +23,10 @@ MonoBehaviour:
   _yawKeySpeed: 100
   _mouseYawSensitivity: 0.25
   _yawSmoothSharpness: 16
-  _minDistance: 9
-  _maxDistance: 220
+  _minDistance: 3.7
+  _maxDistance: 30
   _zoomKeySpeedFraction: 1.2
   _wheelZoomStepFraction: 0.15
   _zoomSmoothSharpness: 12
   _minPitchDegrees: 42
-  _maxPitchDegrees: 62
+  _maxPitchDegrees: 75
