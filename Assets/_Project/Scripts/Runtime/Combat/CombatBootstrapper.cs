@@ -80,6 +80,8 @@ namespace Hackathon.Combat
         [SerializeField] private GameStateRequestEvent _gameStateRequestEvent;
         [Tooltip("HUD волн (префаб WaveHud): номер волны, состав, живые враги, отсчёт и кнопка пропуска")]
         [SerializeField] private WaveHudView _waveHud;
+        [Tooltip("Префаб кольца радиуса атаки башен. Пусто — кольца не показываются (visual-only, не ошибка запуска)")]
+        [SerializeField] private RangeIndicatorView _rangeIndicator;
         [Tooltip("Меню паузы (префаб PauseMenu): ESC открывает, «Продолжить» возвращает в игру")]
         [SerializeField] private PauseMenuView _pauseMenu;
 
@@ -219,6 +221,16 @@ namespace Hackathon.Combat
             _unitDiedEvent.Raised += HandleUnitDied;
             _towerDefense = new TowerDefenseSystem(_gridBootstrapper.Grid, _gridBootstrapper.Buildings, _system);
             _towerDefense.Shot += HandleTowerShot;
+            if (_rangeIndicator != null)
+            {
+                _rangeIndicator.Initialize(_gridBootstrapper.Grid, _gridBootstrapper.Buildings,
+                    _gridBootstrapper.Selection, _gridBootstrapper.Placement);
+            }
+            else
+            {
+                GameLog.Info(LogCategory.Gameplay,
+                    $"{nameof(CombatBootstrapper)}: {nameof(_rangeIndicator)} is not assigned; tower range rings stay hidden.");
+            }
             _trophySystem = new TrophySystem(_gridBootstrapper.Economy, _unitDiedEvent);
 
             if (_waveConfig != null)
@@ -1240,11 +1252,13 @@ namespace Hackathon.Combat
 
             if (_gameState != GameState.Playing)
             {
+                _rangeIndicator?.Hide(); // пауза/победа/поражение не должны оставлять кольцо на экране
                 return;
             }
 
             _system.Tick(Time.deltaTime);
             _towerDefense?.Tick(Time.deltaTime);
+            _rangeIndicator?.Tick();
             TickWaves(Time.deltaTime);
 
             // Погибшие сначала доигрывают позу смерти и только потом удаляются вместе с вьюхой.
@@ -1336,6 +1350,10 @@ namespace Hackathon.Combat
         private void OnGameStateChanged(GameState state)
         {
             _gameState = state;
+            if (state != GameState.Playing)
+            {
+                _rangeIndicator?.Hide();
+            }
         }
 
         // Волны врагов: таймер спавнера, затем выпуск всей подготовленной волны за кадр (враги на разных
@@ -1626,6 +1644,12 @@ namespace Hackathon.Combat
             {
                 _waveHud.Dispose();
                 _waveHud = null;
+            }
+
+            if (_rangeIndicator != null)
+            {
+                _rangeIndicator.Dispose();
+                _rangeIndicator = null;
             }
 
             if (_pauseMenu != null)

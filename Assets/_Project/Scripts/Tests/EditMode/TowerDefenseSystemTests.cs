@@ -305,6 +305,113 @@ namespace Hackathon.Tests.EditMode
             Assert.That(nearby.Health, Is.EqualTo(90f), "The splash itself is already applied.");
         }
 
+        // ---------- Dead zone ----------
+
+        [Test]
+        public void Tick_EnemyInsideDeadZone_IsSkippedEvenWhenNearest()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, minRange: 2f));
+            CombatUnit insideDeadZone = SpawnEnemy(FromTower(1f, 0f));
+            CombatUnit inRange = SpawnEnemy(FromTower(3f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(insideDeadZone.Health, Is.EqualTo(100f), "An enemy inside the dead zone is never targeted.");
+            Assert.That(inRange.Health, Is.EqualTo(90f), "The nearest enemy outside the dead zone is hit instead.");
+        }
+
+        [Test]
+        public void Tick_EnemyOnMinRangeBoundary_IsTargeted()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, minRange: 2f));
+            CombatUnit onBoundary = SpawnEnemy(FromTower(2f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(onBoundary.Health, Is.EqualTo(90f), "The dead zone accepts an enemy exactly on its boundary.");
+        }
+
+        [Test]
+        public void Tick_CloserEnemyInsideDeadZone_NearestValidEnemyIsChosen()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, minRange: 2f));
+            CombatUnit insideDeadZone = SpawnEnemy(FromTower(1.5f, 0f));
+            CombatUnit nearestValid = SpawnEnemy(FromTower(3f, 0f));
+            CombatUnit fartherValid = SpawnEnemy(FromTower(4f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(insideDeadZone.Health, Is.EqualTo(100f), "The closest enemy is invalid and is skipped.");
+            Assert.That(nearestValid.Health, Is.EqualTo(90f), "Among valid targets the nearest one wins.");
+            Assert.That(fartherValid.Health, Is.EqualTo(100f), "A farther valid enemy is not shot while a nearer one is available.");
+        }
+
+        [Test]
+        public void Tick_MinRangeZero_TargetsNearestEnemy()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, minRange: 0f));
+            CombatUnit nearest = SpawnEnemy(FromTower(1f, 0f));
+            CombatUnit farther = SpawnEnemy(FromTower(2f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(nearest.Health, Is.EqualTo(90f), "Without a dead zone the nearest enemy is targeted.");
+            Assert.That(farther.Health, Is.EqualTo(100f));
+        }
+
+        [Test]
+        public void Tick_Aoe_SplashesEnemyInsideDeadZone()
+        {
+            PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f, minRange: 2f, aoeRadius: 2f));
+            CombatUnit primary = SpawnEnemy(FromTower(3f, 0f));
+            CombatUnit insideDeadZone = SpawnEnemy(FromTower(1f, 0f));
+            TowerDefenseSystem system = CreateTowerDefense();
+
+            system.Tick(1f);
+
+            Assert.That(primary.Health, Is.EqualTo(90f), "The primary target is the nearest enemy outside the dead zone.");
+            Assert.That(insideDeadZone.Health, Is.EqualTo(90f),
+                "AoE splash ignores the tower's dead zone; it only measures distance from the primary target.");
+        }
+
+        // ---------- Config validation ----------
+
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void TryValidate_MinRangeInvalid_Fails(float minRange)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(range: 6f, minRange: minRange);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_minRange"));
+        }
+
+        [TestCase(6f)]
+        [TestCase(7f)]
+        public void TryValidate_MinRangeNotBelowRange_Fails(float minRange)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(range: 6f, minRange: minRange);
+
+            Assert.That(config.TryValidate(out string error), Is.False);
+            Assert.That(error, Does.Contain("_minRange"));
+        }
+
+        [TestCase(0f)]
+        [TestCase(1f)]
+        public void TryValidate_MinRangeBelowRange_ReturnsTrue(float minRange)
+        {
+            AttackBuildingConfig config = CreateAttackConfig(range: 6f, minRange: minRange);
+
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+            Assert.That(config.MinRange, Is.EqualTo(minRange));
+        }
+
         [Test]
         public void Tick_InvalidDeltaTime_ThrowsArgumentOutOfRangeException()
         {
@@ -320,7 +427,8 @@ namespace Hackathon.Tests.EditMode
             float damage = 10f,
             float range = 5f,
             float attackInterval = 1f,
-            float aoeRadius = 0f)
+            float aoeRadius = 0f,
+            float minRange = 0f)
         {
             AttackBuildingConfig config = _world.Track(ScriptableObject.CreateInstance<AttackBuildingConfig>());
             SerializedObject serialized = new SerializedObject(config);
@@ -330,6 +438,7 @@ namespace Hackathon.Tests.EditMode
             serialized.FindProperty("_maxHp").intValue = 100;
             serialized.FindProperty("_damage").floatValue = damage;
             serialized.FindProperty("_range").floatValue = range;
+            serialized.FindProperty("_minRange").floatValue = minRange;
             serialized.FindProperty("_attackInterval").floatValue = attackInterval;
             serialized.FindProperty("_aoeRadius").floatValue = aoeRadius;
             serialized.ApplyModifiedPropertiesWithoutUndo();

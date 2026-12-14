@@ -31,7 +31,7 @@ Assets/_Project/Scripts/Runtime/Buildings/
 ├── ResourceBuilding.cs         # EffectiveOutput = BaseOutputPerCycle × AdjacencyBonusMultiplier
 ├── RecruitBuildingConfig.cs    # [CreateAssetMenu] id юнитов, размер очереди
 ├── RecruitBuilding.cs          # только читает UnlockedUnitIds/MaxQueueSize
-├── AttackBuildingConfig.cs     # [CreateAssetMenu] damage/range/interval/aoeRadius, производный IsAoe
+├── AttackBuildingConfig.cs     # [CreateAssetMenu] damage/range/minRange/interval/aoeRadius, производный IsAoe
 ├── AttackBuilding.cs           # данных достаточно, логики стрельбы нет
 ├── BuildingBase.cs             # IDamageable, OccupiedCells, AdjacencyBonusMultiplier, Destroyed
 ├── BasicBuilding.cs            # простейшее конкретное здание (тесты)
@@ -77,11 +77,11 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | TownHall | `TownHallBuildingConfig` → `TownHallBuilding` | наследует валидацию бустера; футпринт сверяется с сеткой (см. §9) | `CanDemolish == false`, остальное — как у бустера |
 | Resource | `ResourceBuildingConfig` → `ResourceBuilding` | `_baseOutputPerCycle > 0` | `EffectiveOutput = BaseOutputPerCycle × AdjacencyBonusMultiplier` (без тика) |
 | Recruit | `RecruitBuildingConfig` → `RecruitBuilding` | `_unlockedUnitIds` непустой, без пустых строк и дублей; `_maxQueueSize > 0` | читает `UnlockedUnitIds`/`MaxQueueSize`; найм делает Combat (`RecruitFlow` в `Runtime/Combat/`) — см. ниже |
-| Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
+| Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_minRange` конечный `>= 0` и строго `< _range`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
 
 - `CanBoost(target)` сравнивает **ассет** (ссылку на конфиг), а не класс: бустер с целью `FarmConfig` не действует на другой `ResourceBuildingConfig`.
-- Стрельбу Attack-зданий ведёт `TowerDefenseSystem` (Combat): раз в `AttackInterval` оно бьёт ближайшего врага в `Range`, при `IsAoe` — ещё и врагов в `AoeRadius`. Требушет бросает шар `Assets/_Project/Prefabs/Combat/TrebuchetProjectile.prefab` по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник (`_projectilePrefab`, по умолчанию кубик-трассер). Урон при этом наносится мгновенно.
-- Единицы измерения те же, что в контракте урона и Combat: `Damage` — `float` за удар, `Range`/`AoeRadius` — мировые единицы, `AttackInterval` — секунды.
+- Стрельбу Attack-зданий ведёт `TowerDefenseSystem` (Combat): раз в `AttackInterval` оно бьёт ближайшего врага в кольце `MinRange <= d <= Range`, при `IsAoe` — ещё и врагов в `AoeRadius` вокруг основной цели. Враг внутри `MinRange` (мёртвая зона) пропускается, даже если он ближе; граница включительна; `MinRange = 0` — прежнее поведение. AoE-сплэш по мёртвой зоне не фильтруется. Требушет бросает шар `Assets/_Project/Prefabs/Combat/TrebuchetProjectile.prefab` по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник (`_projectilePrefab`, по умолчанию кубик-трассер). Урон при этом наносится мгновенно.
+- Радиусы `Range`/`MinRange`/`AoeRadius` заданы в **клетках** и умножаются на `Grid.CellSize` и в таргетинге, и в кольце подсветки; `Damage` — `float` за удар, `AttackInterval` — секунды. Кольцо (`RangeIndicatorView` на `RangeIndicator.prefab`, зелёный аннулус на `y = 0.03`) показывается при наведении на поставленную башню и в режиме постройки (preview приоритетнее), скрывается над UI, в сносе и вне `Playing`; меш пересобирается только при смене пары радиусов. Материал/префаб собирает `Hackathon/Combat/Build Range Indicator Prefab`.
 - Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости; отряд всегда полного состава — воинов 5, лучников 4, число не выбирается (`_maxQueueSize` сейчас ни на что не влияет). В каталоге две записи: `melee` → `AllyConfig` и `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
 
 ## 4. `BuildingSystem`: как пользоваться
@@ -169,8 +169,8 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ScriptableObjects/Configs/Buildings/BarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма»: id `melee`, очередь 5; Military, клавиша `1` |
 | `ScriptableObjects/Configs/Buildings/RangedBarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма лучников»: id `archer`, очередь 5; Military, клавиша `2` |
 | `ScriptableObjects/Configs/Buildings/StableConfig.asset` | `RecruitBuildingConfig` | «Конюшня»: id `knight`, очередь 5; Military, клавиша `3` |
-| `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | «Сторожевая башня»: урон 8, радиус 6, интервал 1.0, AoE 0; Defense, клавиша `1` |
-| `ScriptableObjects/Configs/Buildings/TrebuchetConfig.asset` | `AttackBuildingConfig` | «Требушет»: урон 25, радиус 10, интервал 3, AoE 1.5; Defense, клавиша `2` |
+| `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | «Сторожевая башня»: урон 8, радиус 6, мёртвая зона 1, интервал 1.0, AoE 0; Defense, клавиша `1` |
+| `ScriptableObjects/Configs/Buildings/TrebuchetConfig.asset` | `AttackBuildingConfig` | «Требушет»: урон 25, радиус 10, мёртвая зона 3, интервал 3, AoE 1.5; Defense, клавиша `2` |
 | `ScriptableObjects/Configs/Buildings/BarricadeConfig.asset` | `BarrierBuildingConfig` | «Баррикада»: `_maxHp` 300, блокирует клетку; Defense, клавиша `3` |
 | `Art/Materials/Building_<Name>_Placeholder.mat` (7 шт.) | URP Lit | цвет по роли: ратуша белая, resource зелёный, booster жёлтый, recruit синий, attack красный |
 | `Prefabs/Buildings/<Name>_Placeholder.prefab` (7 шт.) | prefab | 1×1 cube без коллайдеров; ратуша — 3×3, pivot в центре футпринта |

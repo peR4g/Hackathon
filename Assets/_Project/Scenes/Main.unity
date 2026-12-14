@@ -119,6 +119,74 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
+--- !u!1001 &11845424
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 3632325069603826371, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_Name
+      value: RangeIndicator
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7572789485794251557, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+--- !u!114 &11845425 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 3822432850381140008, guid: ca622cbe5b568f641a1a69463479ecfb, type: 3}
+  m_PrefabInstance: {fileID: 11845424}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cc4e3cdaaacb5d743947585ca264aa24, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Combat.RangeIndicatorView
 --- !u!1 &142172944
 GameObject:
   m_ObjectHideFlags: 0
@@ -2699,6 +2767,7 @@ MonoBehaviour:
   _gameStateChangedEvent: {fileID: 11400000, guid: 9c4bb3c31caf91d4faf695c47f1df0dc, type: 2}
   _gameStateRequestEvent: {fileID: 11400000, guid: 3d53b7cc36cf5674b8ca3b8f6f880fff, type: 2}
   _waveHud: {fileID: 1611666103}
+  _rangeIndicator: {fileID: 11845425}
   _pauseMenu: {fileID: 1167975154}
   _enemySpawnPoints: []
   _allySpawnPoints:
@@ -3086,3 +3155,4 @@ SceneRoots:
   - {fileID: 1611666102}
   - {fileID: 1167975153}
   - {fileID: 1909475553}
+  - {fileID: 11845424}

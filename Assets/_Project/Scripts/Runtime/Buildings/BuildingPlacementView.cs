@@ -32,6 +32,12 @@ namespace Hackathon.Buildings
 
         public int SelectedIndex => _selectedIndex;
 
+        /// <summary>Palette entry under the global <see cref="SelectedIndex"/>; null when no build mode is active.</summary>
+        public BuildingConfigBase SelectedConfig =>
+            _selectedIndex >= 0 && _palette != null && _selectedIndex < _palette.Length
+                ? _palette[_selectedIndex]
+                : null;
+
         public BuildingCategory ActiveCategory => _activeCategory;
 
         public bool IsDemolishMode => _isDemolishMode;

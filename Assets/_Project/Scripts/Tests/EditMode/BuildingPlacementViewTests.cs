@@ -248,6 +248,59 @@ namespace Hackathon.Tests.EditMode
             Assert.That(_buildings.TryGetBuilding(BuildingTestWorld.BuildableCell, out _), Is.False);
         }
 
+        // ---------- SelectedConfig (5) ----------
+
+        [Test]
+        public void SelectedConfig_SelectedGlobalIndex_ReturnsPaletteEntry()
+        {
+            CreateCategorizedView();
+
+            _view.SelectPaletteIndex(3);
+
+            Assert.That(_view.SelectedConfig, Is.Not.Null);
+            Assert.That(_view.SelectedConfig.Id, Is.EqualTo("ranged_barracks"));
+        }
+
+        [Test]
+        public void SelectedConfig_BeforeInitialize_ReturnsNull()
+        {
+            GameObject host = _world.Track(new GameObject("UninitializedPlacementViewHost"));
+            BuildingPlacementView view = host.AddComponent<BuildingPlacementView>();
+
+            Assert.That(view.SelectedConfig, Is.Null);
+        }
+
+        [Test]
+        public void SelectedConfig_InDemolishMode_ReturnsNull()
+        {
+            _view.SelectPaletteIndex(0);
+
+            _view.ToggleDemolishMode();
+
+            Assert.That(_view.IsDemolishMode, Is.True);
+            Assert.That(_view.SelectedConfig, Is.Null);
+        }
+
+        [Test]
+        public void SelectedConfig_NoModeActive_ReturnsNull()
+        {
+            Assert.That(_view.IsModeActive, Is.False);
+
+            Assert.That(_view.SelectedConfig, Is.Null);
+        }
+
+        [Test]
+        public void SelectedConfig_SwitchingCategory_ClearsSelection()
+        {
+            CreateCategorizedView();
+            _view.SelectPaletteIndex(0);
+
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(_view.SelectedConfig, Is.Null);
+        }
+
         // ---------- Dispose (1) ----------
 
         [Test]

@@ -29,5 +29,6 @@ MonoBehaviour:
   _housingCapacity: 0
   _damage: 8
   _range: 6
+  _minRange: 1
   _attackInterval: 1
   _aoeRadius: 0

@@ -61,9 +61,11 @@ namespace Hackathon.Combat
 
                 AttackBuilding tower = state.Building;
                 Vector3 center = _grid.CellToWorldCenter(tower.OriginCell);
+                float minRangeSqr = tower.MinRange * _grid.CellSize;
+                minRangeSqr *= minRangeSqr;
                 float rangeSqr = tower.Range * _grid.CellSize;
                 rangeSqr *= rangeSqr;
-                CombatUnit target = FindNearestEnemy(center, rangeSqr);
+                CombatUnit target = FindNearestEnemy(center, minRangeSqr, rangeSqr);
                 if (target == null)
                 {
                     continue;
@@ -100,7 +102,7 @@ namespace Hackathon.Combat
             _states.Add(new TowerState { Building = tower, Cooldown = tower.AttackInterval });
         }
 
-        private CombatUnit FindNearestEnemy(Vector3 center, float rangeSqr)
+        private CombatUnit FindNearestEnemy(Vector3 center, float minRangeSqr, float rangeSqr)
         {
             CombatUnit nearest = null;
             float nearestSqr = float.MaxValue;
@@ -116,7 +118,7 @@ namespace Hackathon.Combat
                 float dx = unit.Position.x - center.x;
                 float dz = unit.Position.z - center.z;
                 float sqrDistance = dx * dx + dz * dz;
-                if (sqrDistance <= rangeSqr && sqrDistance < nearestSqr)
+                if (minRangeSqr <= sqrDistance && sqrDistance <= rangeSqr && sqrDistance < nearestSqr)
                 {
                     nearest = unit;
                     nearestSqr = sqrDistance;

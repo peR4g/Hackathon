@@ -3,21 +3,25 @@ using UnityEngine;
 namespace Hackathon.Buildings
 {
     /// <summary>
-    /// Attack building data, same units as the damage contract and Combat: <see cref="Damage"/> is float per hit,
-    /// <see cref="Range"/> and <see cref="AoeRadius"/> are world units, <see cref="AttackInterval"/> is seconds.
-    /// Data only: targeting and firing are deferred.
+    /// Attack building data. <see cref="Range"/>, <see cref="MinRange"/> and <see cref="AoeRadius"/> are cells,
+    /// multiplied by <c>Grid.CellSize</c> in combat; <see cref="MinRange"/> is the dead zone around the tower.
+    /// <see cref="Damage"/> is per hit, <see cref="AttackInterval"/> is seconds. Data only: targeting and firing
+    /// are deferred.
     /// </summary>
     [CreateAssetMenu(menuName = "Hackathon/Configs/Buildings/Attack Building Config")]
     public sealed class AttackBuildingConfig : BuildingConfigBase
     {
         [SerializeField] private float _damage = 10f;
         [SerializeField] private float _range = 6f;
+        [SerializeField] private float _minRange = 0f;
         [SerializeField] private float _attackInterval = 1f;
         [SerializeField] private float _aoeRadius = 0f;
 
         public float Damage => _damage;
 
         public float Range => _range;
+
+        public float MinRange => _minRange;
 
         public float AttackInterval => _attackInterval;
 
@@ -47,6 +51,18 @@ namespace Hackathon.Buildings
             if (!IsPositiveFinite(_range))
             {
                 error = $"{nameof(_range)} must be a finite positive number (got {_range}).";
+                return false;
+            }
+
+            if (!IsNonNegativeFinite(_minRange))
+            {
+                error = $"{nameof(_minRange)} must be a finite non-negative number (got {_minRange}).";
+                return false;
+            }
+
+            if (_minRange >= _range)
+            {
+                error = $"{nameof(_minRange)} must be less than {nameof(_range)} (got {_minRange} >= {_range}).";
                 return false;
             }
 

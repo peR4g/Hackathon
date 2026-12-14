@@ -19,6 +19,8 @@ namespace Hackathon.Buildings
 
         public float Range => _config.Range;
 
+        public float MinRange => _config.MinRange;
+
         public float AttackInterval => _config.AttackInterval;
 
         public float AoeRadius => _config.AoeRadius;
