@@ -1712,6 +1712,22 @@ PrefabInstance:
       propertyPath: m_Name
       value: King
       objectReference: {fileID: 0}
+    - target: {fileID: 5254457215661679188, guid: c29a0b27984f0744493539358a4c9980, type: 3}
+      propertyPath: _idle
+      value: 
+      objectReference: {fileID: -4440332605141872122, guid: 36e3f57310909624386d37580462858d, type: 3}
+    - target: {fileID: 5254457215661679188, guid: c29a0b27984f0744493539358a4c9980, type: 3}
+      propertyPath: _armySent
+      value: 
+      objectReference: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+    - target: {fileID: 5254457215661679188, guid: c29a0b27984f0744493539358a4c9980, type: 3}
+      propertyPath: _buildingPlaced
+      value: 
+      objectReference: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+    - target: {fileID: 5254457215661679188, guid: c29a0b27984f0744493539358a4c9980, type: 3}
+      propertyPath: _townHallDestroyed
+      value: 
+      objectReference: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
     - target: {fileID: 7203847268646375551, guid: c29a0b27984f0744493539358a4c9980, type: 3}
       propertyPath: m_Pivot.x
       value: 0
