@@ -21,13 +21,13 @@ namespace Hackathon.Tests.EditMode
         private readonly List<BuildingSystem> _buildingSystems = new List<BuildingSystem>();
         private bool _disposed;
 
-        public BuildingTestWorld(bool useThreeByThreeTownHall = false)
+        public BuildingTestWorld(bool useThreeByThreeTownHall = false, float cellSize = 1f)
         {
             GridConfig config = Track(ScriptableObject.CreateInstance<GridConfig>());
             SerializedObject serialized = new SerializedObject(config);
             serialized.FindProperty("_width").intValue = 17;
             serialized.FindProperty("_height").intValue = 17;
-            serialized.FindProperty("_cellSize").floatValue = 1f;
+            serialized.FindProperty("_cellSize").floatValue = cellSize;
             serialized.FindProperty("_townHallSize").vector2IntValue = useThreeByThreeTownHall
                 ? new Vector2Int(3, 3)
                 : Vector2Int.one;

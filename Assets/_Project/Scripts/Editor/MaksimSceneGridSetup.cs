@@ -129,6 +129,7 @@ namespace Hackathon.Editor
             };
         }
 
+        // Позиция и масштаб маркера — в клетках: при постановке обе умножаются на CellSize.
         private readonly struct MarkerLayout
         {
             public MarkerLayout(string name, string group, Vector3 position, Vector3 scale)
@@ -162,7 +163,7 @@ namespace Hackathon.Editor
         {
             RunSetup("Enclose Base With Gates", (target, report) =>
             {
-                CreatePerimeterMarkers(target, report);
+                CreatePerimeterMarkers(target, LoadGridConfig(FindGridBootstrapper(target)).CellSize, report);
                 SnapCombatMarkers(target, report);
             });
         }
@@ -354,10 +355,6 @@ namespace Hackathon.Editor
             Transform allyGroup = FindOrCreateGroup(combatRoot.transform, AllySpawnGroup);
             Transform stationGroup = FindOrCreateGroup(combatRoot.transform, AllyStationGroup);
 
-            ArmyPoint[] allies = PlaceArmyPoints(allyGroup, CreateAlexey2AllyPoints(), report);
-            Transform[] stations = PlaceMarkers(stationGroup, CreateAlexey2Stations());
-
-            // временная сетка — та же, что GridBootstrapper создаст в Play: маркеры обязаны встать в её клетки
             GameObject gridView = FindRoot(target, GridViewName);
             GridBootstrapper gridBootstrapper = gridView != null ? gridView.GetComponent<GridBootstrapper>() : null;
             if (gridBootstrapper == null)
@@ -365,7 +362,15 @@ namespace Hackathon.Editor
                 throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
             }
 
-            ValidateAlexey2Markers(LoadGridConfig(gridBootstrapper), allies, stations, report);
+            GridConfig gridConfig = LoadGridConfig(gridBootstrapper);
+            float cellSize = gridConfig.CellSize;
+            Vector2Int centerCell = new Vector2Int(gridConfig.Width / 2, gridConfig.Height / 2);
+
+            ArmyPoint[] allies = PlaceArmyPoints(allyGroup, CreateAlexey2AllyPoints(), cellSize, centerCell, report);
+            Transform[] stations = PlaceMarkers(stationGroup, CreateAlexey2Stations(), cellSize, centerCell);
+
+            // временная сетка — та же, что GridBootstrapper создаст в Play: маркеры обязаны встать в её клетки
+            ValidateAlexey2Markers(gridConfig, allies, stations, report);
 
             SetReference(bootstrapper, "_gridBootstrapper", gridBootstrapper);
             SetReference(bootstrapper, "_waveConfig", EnsureWaveConfig(report));
@@ -478,7 +483,8 @@ namespace Hackathon.Editor
         }
 
         // Маркёр на месте раскладки: существующий переставляется, недостающий создаётся. Куб без коллайдера.
-        private static Transform PlaceMarker(Transform group, MarkerLayout layout)
+        // Координаты раскладки — в клетках, поэтому и позиция, и размер умножаются на размер клетки.
+        private static Transform PlaceMarker(Transform group, MarkerLayout layout, float cellSize, Vector2Int centerCell)
         {
             Transform marker = group.Find(layout.Name);
             if (marker == null)
@@ -493,31 +499,70 @@ namespace Hackathon.Editor
             }
 
             Undo.RecordObject(marker, "Move Combat Marker");
-            marker.position = layout.Position;
-            marker.localScale = layout.Scale;
+            marker.position = layout.Position * cellSize;
+            marker.localScale = layout.Scale * cellSize;
+            SetMarkerCells(marker, layout, centerCell);
             return marker;
         }
 
-        private static Transform[] PlaceMarkers(Transform group, MarkerLayout[] layouts)
+        private static Transform[] PlaceMarkers(
+            Transform group, MarkerLayout[] layouts, float cellSize, Vector2Int centerCell)
         {
             var markers = new Transform[layouts.Length];
             for (int i = 0; i < layouts.Length; i++)
             {
-                markers[i] = PlaceMarker(group, layouts[i]);
+                markers[i] = PlaceMarker(group, layouts[i], cellSize, centerCell);
             }
 
             return markers;
         }
 
+        // Маркер помнит клетки и высоту в клетках: при смене CellSize CombatBootstrapper пересчитает transform.
+        private static void SetMarkerCells(Transform marker, MarkerLayout layout, Vector2Int centerCell)
+        {
+            Vector3Int size = new Vector3Int(
+                Mathf.Max(1, Mathf.RoundToInt(layout.Scale.x)),
+                Mathf.Max(1, Mathf.RoundToInt(layout.Scale.y)),
+                Mathf.Max(1, Mathf.RoundToInt(layout.Scale.z)));
+            Vector2Int min = centerCell + new Vector2Int(
+                Mathf.RoundToInt(layout.Position.x - (size.x - 1) * 0.5f),
+                Mathf.RoundToInt(layout.Position.z - (size.z - 1) * 0.5f));
+            SetMarkerCells(marker, min, size);
+        }
+
+        private static void SetMarkerCells(Transform marker, RectInt cells, int heightCells)
+        {
+            SetMarkerCells(
+                marker,
+                new Vector2Int(cells.xMin, cells.yMin),
+                new Vector3Int(cells.width, Mathf.Max(1, heightCells), cells.height));
+        }
+
+        private static void SetMarkerCells(Transform marker, Vector2Int minCell, Vector3Int sizeCells)
+        {
+            CombatGridMarker cells = marker.GetComponent<CombatGridMarker>();
+            if (cells == null)
+            {
+                cells = Undo.AddComponent<CombatGridMarker>(marker.gameObject);
+            }
+            else
+            {
+                Undo.RecordObject(cells, "Set Marker Cells");
+            }
+
+            cells.SetCells(minCell, sizeCells);
+        }
+
         // Точки армии: маркер + ArmyPoint с конфигом союзника. Все союзные точки одинаковые, число — максимум.
-        private static ArmyPoint[] PlaceArmyPoints(Transform group, MarkerLayout[] layouts, List<string> report)
+        private static ArmyPoint[] PlaceArmyPoints(
+            Transform group, MarkerLayout[] layouts, float cellSize, Vector2Int centerCell, List<string> report)
         {
             CombatUnitConfig allyConfig = LoadAsset<CombatUnitConfig>(AllyConfigPath);
 
             var points = new ArmyPoint[layouts.Length];
             for (int i = 0; i < layouts.Length; i++)
             {
-                Transform marker = PlaceMarker(group, layouts[i]);
+                Transform marker = PlaceMarker(group, layouts[i], cellSize, centerCell);
                 ArmyPoint point = marker.GetComponent<ArmyPoint>();
                 if (point == null)
                 {
@@ -1120,7 +1165,8 @@ namespace Hackathon.Editor
 
             Transform[] forbiddenZones = ReadMarkers(combatRoot, ForbiddenZoneGroup);
             Transform[] gateMarkers = ReadMarkers(combatRoot, GateGroup, optional: true);
-            Transform[] enemySpawnMarkers = ReadMarkers(combatRoot, EnemySpawnGroup);
+            // точек врагов может не быть: с волнами сцена спавнит с краёв карты (AlignCombatWithAlexey2 их убирает)
+            Transform[] enemySpawnMarkers = ReadMarkers(combatRoot, EnemySpawnGroup, optional: true);
             Transform[] allySpawnMarkers = ReadMarkers(combatRoot, AllySpawnGroup);
             Transform[] allyStationPoints = ReadMarkers(combatRoot, AllyStationGroup);
 
@@ -1210,7 +1256,7 @@ namespace Hackathon.Editor
 
         // Замыкает базу: создаёт недостающие маркёры периметра — как «Стена 1–3», куб без коллайдера
         // в своей папке под CombatBootstrapper. Маркёры, уже существующие с таким именем, не трогает.
-        private static void CreatePerimeterMarkers(Scene target, List<string> report)
+        private static void CreatePerimeterMarkers(Scene target, float cellSize, List<string> report)
         {
             GameObject combatRoot = FindRoot(target, TargetCombatRootName);
             if (combatRoot == null)
@@ -1237,8 +1283,8 @@ namespace Hackathon.Editor
 
                 marker.name = layout.Name;
                 marker.transform.SetParent(group, false);
-                marker.transform.position = layout.Position;
-                marker.transform.localScale = layout.Scale;
+                marker.transform.position = layout.Position * cellSize;
+                marker.transform.localScale = layout.Scale * cellSize;
                 Undo.DestroyObjectImmediate(marker.GetComponent<Collider>()); // у остальных маркёров коллайдера нет
                 created++;
             }
@@ -1322,6 +1368,18 @@ namespace Hackathon.Editor
             return markers;
         }
 
+        private static GridBootstrapper FindGridBootstrapper(Scene target)
+        {
+            GameObject gridView = FindRoot(target, GridViewName);
+            GridBootstrapper gridBootstrapper = gridView != null ? gridView.GetComponent<GridBootstrapper>() : null;
+            if (gridBootstrapper == null)
+            {
+                throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
+            }
+
+            return gridBootstrapper;
+        }
+
         private static GridConfig LoadGridConfig(GridBootstrapper gridBootstrapper)
         {
             SerializedProperty configProperty = new SerializedObject(gridBootstrapper).FindProperty("_config");
@@ -1346,6 +1404,7 @@ namespace Hackathon.Editor
 
             Undo.RecordObject(marker, "Snap Forbidden Zone To Grid");
             FitToCellRect(marker, grid, cells);
+            SetMarkerCells(marker, cells, Mathf.Max(1, Mathf.RoundToInt(marker.localScale.y / grid.CellSize)));
 
             int placed = deployment.PlaceObstacles(cells);
             int cellCount = cells.width * cells.height;
@@ -1364,6 +1423,7 @@ namespace Hackathon.Editor
 
             Undo.RecordObject(marker, "Snap Gate To Grid");
             FitToCellRect(marker, grid, cells);
+            SetMarkerCells(marker, cells, Mathf.Max(1, Mathf.RoundToInt(marker.localScale.y / grid.CellSize)));
 
             // прочность на временной сетке не важна: проверяем только, что клетки свободны
             if (!deployment.TryPlaceGate(cells, 1f, out _))
@@ -1396,6 +1456,7 @@ namespace Hackathon.Editor
             }
 
             MoveToCell(marker, grid, cell);
+            SetMarkerCells(marker, cell, Vector3Int.one);
             ReportMove(marker, role, from, cell, report);
         }
 
@@ -1409,6 +1470,7 @@ namespace Hackathon.Editor
             }
 
             MoveToCell(marker, grid, cell);
+            SetMarkerCells(marker, cell, Vector3Int.one);
             if (!grid.TryOccupy(cell, CellOccupantType.Unit))
             {
                 throw new InvalidOperationException($"Station '{marker.name}' could not reserve cell {cell}.");

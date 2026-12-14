@@ -11,6 +11,7 @@ namespace Hackathon.CameraControl
         private readonly CameraConfig _config;
         private readonly Vector2 _boundsCenter;
         private readonly Vector2 _boundsHalfSize;
+        private readonly float _worldScale;
 
         private Vector2 _focus;
         private Vector2 _targetFocus;
@@ -24,7 +25,8 @@ namespace Hackathon.CameraControl
             Rect worldBounds,
             Vector2 initialFocus,
             float initialYaw,
-            float initialDistance)
+            float initialDistance,
+            float worldScale = 1f)
         {
             if (config == null)
             {
@@ -58,11 +60,18 @@ namespace Hackathon.CameraControl
                 throw new ArgumentException("Initial distance must be finite.", nameof(initialDistance));
             }
 
+            if (!IsFinite(worldScale) || worldScale <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(worldScale), "World scale must be finite and positive.");
+            }
+
             _config = config;
+            _worldScale = worldScale;
             _boundsCenter = worldBounds.center;
 
-            Vector2 halfSize = worldBounds.size * 0.5f + new Vector2(config.BoundsMargin, config.BoundsMargin);
-            _boundsHalfSize = (halfSize.x <= 0f || halfSize.y <= 0f) ? Vector2.zero : halfSize;
+            float halfSizeX = worldBounds.size.x * 0.5f + config.BoundsMargin * worldScale;
+            float halfSizeY = worldBounds.size.y * 0.5f + config.BoundsMargin * worldScale;
+            _boundsHalfSize = (halfSizeX <= 0f || halfSizeY <= 0f) ? Vector2.zero : new Vector2(halfSizeX, halfSizeY);
 
             _targetFocus = ClampFocus(initialFocus);
             _focus = _targetFocus;
@@ -88,7 +97,7 @@ namespace Hackathon.CameraControl
             Mathf.Lerp(
                 _config.MinPitchDegrees,
                 _config.MaxPitchDegrees,
-                Mathf.InverseLerp(_config.MinDistance, _config.MaxDistance, _distance));
+                Mathf.InverseLerp(MinDistance, MaxDistance, _distance));
 
         public CameraPose CurrentPose
         {
@@ -131,8 +140,8 @@ namespace Hackathon.CameraControl
             Vector2 forward = new Vector2(sinYaw, cosYaw);
             Vector2 right = new Vector2(cosYaw, -sinYaw);
 
-            float zoomT = Mathf.InverseLerp(_config.MinDistance, _config.MaxDistance, _targetDistance);
-            float speed = Mathf.Lerp(_config.MinMoveSpeed, _config.MaxMoveSpeed, zoomT);
+            float zoomT = Mathf.InverseLerp(MinDistance, MaxDistance, _targetDistance);
+            float speed = Mathf.Lerp(_config.MinMoveSpeed, _config.MaxMoveSpeed, zoomT) * _worldScale;
             Vector2 delta = (right * localInput.x + forward * localInput.y) * (speed * deltaTime);
 
             _targetFocus = ClampFocus(_targetFocus + delta);
@@ -293,8 +302,13 @@ namespace Hackathon.CameraControl
 
         private float ClampDistance(float distance)
         {
-            return Mathf.Clamp(distance, _config.MinDistance, _config.MaxDistance);
+            return Mathf.Clamp(distance, MinDistance, MaxDistance);
         }
+
+        // Границы зума заданы в клетках: размер клетки масштабирует их вместе с миром.
+        private float MinDistance => _config.MinDistance * _worldScale;
+
+        private float MaxDistance => _config.MaxDistance * _worldScale;
 
         private static bool IsFinite(float value)
         {

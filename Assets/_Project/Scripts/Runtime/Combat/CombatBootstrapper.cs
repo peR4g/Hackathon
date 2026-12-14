@@ -25,13 +25,16 @@ namespace Hackathon.Combat
         // толщина таблички-плейсхолдера станции
         private const float StationPlateThickness = 0.02f;
 
-        // подпись ратуши висит над её зданием (высота 1.8 у TownHall_Placeholder)
+        // подпись ратуши висит над её зданием (высота 1.8 у TownHall_Placeholder), в клетках
         private const float TownHallLabelHeight = 2.2f;
+
+        // подпись ворот висит над их кубом, в клетках
+        private const float GateLabelHeight = 0.9f;
 
         // правый клик считается коротким (отменяет найм), если кнопка отпущена не дальше этого от нажатия
         private const float CancelClickMaxPixels = 5f;
 
-        // насколько выше центра юнита начинается снаряд: виден вылет из-за головы, а не из пола
+        // насколько выше центра юнита начинается снаряд: виден вылет из-за головы, а не из пола; в клетках
         private const float ProjectileHeight = 0.35f;
 
         // цвет ворот: деревянный куб в Play и рамка того же цвета в Scene
@@ -175,6 +178,7 @@ namespace Hackathon.Combat
             }
 
             _deployment = new CombatDeployment(_grid);
+            RefreshMarkerTransforms();
             ApplyForbiddenZones();
             CollectWallBounds();
 
@@ -330,6 +334,69 @@ namespace Hackathon.Combat
         private static bool IsArcher(CombatUnitConfig config)
         {
             return config != null && config.IsRanged;
+        }
+
+        // Маркеры с клеточной привязкой (CombatGridMarker) переставляются под текущий размер клетки:
+        // смена CellSize в конфиге не требует пересохранения сцены. Маркеры без компонента остаются мировыми.
+        private void RefreshMarkerTransforms()
+        {
+            for (int i = 0; i < _enemySpawnPoints.Length; i++)
+            {
+                if (_enemySpawnPoints[i] != null)
+                {
+                    RefreshMarker(_enemySpawnPoints[i].transform);
+                }
+            }
+
+            for (int i = 0; i < _allySpawnPoints.Length; i++)
+            {
+                if (_allySpawnPoints[i] != null)
+                {
+                    RefreshMarker(_allySpawnPoints[i].transform);
+                }
+            }
+
+            for (int i = 0; i < _allyStationPoints.Length; i++)
+            {
+                RefreshMarker(_allyStationPoints[i]);
+            }
+
+            for (int i = 0; i < _forbiddenZones.Length; i++)
+            {
+                RefreshMarker(_forbiddenZones[i]);
+            }
+
+            for (int i = 0; i < _gateMarkers.Length; i++)
+            {
+                RefreshMarker(_gateMarkers[i]);
+            }
+        }
+
+        private void RefreshMarker(Transform marker)
+        {
+            if (marker == null)
+            {
+                return;
+            }
+
+            CombatGridMarker cells = marker.GetComponent<CombatGridMarker>();
+            if (cells == null || !cells.HasCells)
+            {
+                return;
+            }
+
+            RectInt rect = cells.Cells;
+            Vector3 min = _grid.CellToWorldCenter(new Vector2Int(rect.xMin, rect.yMin));
+            Vector3 max = _grid.CellToWorldCenter(new Vector2Int(rect.xMax - 1, rect.yMax - 1));
+            Vector3Int size = cells.SizeCells;
+            marker.position = new Vector3(
+                (min.x + max.x) * 0.5f,
+                0.5f * size.y * _grid.CellSize,
+                (min.z + max.z) * 0.5f);
+            marker.localScale = new Vector3(
+                size.x * _grid.CellSize,
+                size.y * _grid.CellSize,
+                size.z * _grid.CellSize);
         }
 
         // Клетки под каждым маркером становятся препятствиями сетки: их видно в выделении клетки,
@@ -1008,7 +1075,7 @@ namespace Hackathon.Combat
             placeholder.tag = config.UnitTag; // тег проверен до спавна (AreArmyPointsValid, ValidateUnitCatalog)
 
             UnitView view = placeholder.AddComponent<UnitView>();
-            view.Bind(unit, config.ViewScale);
+            view.Bind(unit, config.ViewScale * _grid.CellSize);
             view.AttachModel(config.ModelPrefab); // пусто в конфиге — юнит остаётся примитивом
             _views.Add(view);
             return unit;
@@ -1019,7 +1086,7 @@ namespace Hackathon.Combat
         private Vector3 CellCenter(Vector2Int cell, CombatUnitConfig config)
         {
             Vector3 center = _grid.CellToWorldCenter(cell);
-            center.y += 0.5f * config.ViewScale;
+            center.y += 0.5f * config.ViewScale * _grid.CellSize;
             return center;
         }
 
@@ -1071,7 +1138,7 @@ namespace Hackathon.Combat
             GameObject labelObject = new GameObject("Ратуша (подпись)");
             labelObject.transform.position = _grid.CellToWorldCenter(_townHall.OriginCell);
             _townHallView = labelObject.AddComponent<StructureView>();
-            _townHallView.Bind(_townHall, "Ратуша", "Ратуша разрушена", null, TownHallLabelHeight);
+            _townHallView.Bind(_townHall, "Ратуша", "Ратуша разрушена", null, TownHallLabelHeight * _grid.CellSize);
         }
 
         // Куб-маркёр ворот получает подпись с прочностью и деревянный цвет — так ворота отличить от стен.
@@ -1082,7 +1149,7 @@ namespace Hackathon.Combat
             {
                 Transform marker = _gateMarkersOfGates[i];
                 StructureView view = marker.gameObject.AddComponent<StructureView>();
-                view.Bind(_gates[i], marker.name, marker.name + " разрушены", GateTint);
+                view.Bind(_gates[i], marker.name, marker.name + " разрушены", GateTint, GateLabelHeight * _grid.CellSize);
                 _gateViews.Add(view);
             }
         }
@@ -1400,9 +1467,10 @@ namespace Hackathon.Combat
         // Выстрел лучника: снаряд летит от стрелка (чуть выше центра) к цели. Урон к этому моменту уже нанесён.
         private void HandleShot(CombatUnit shooter, Vector3 target)
         {
+            float projectileHeight = ProjectileHeight * _grid.CellSize;
             SpawnProjectile(
                 _projectilePrefab,
-                shooter.Position + Vector3.up * ProjectileHeight,
+                shooter.Position + Vector3.up * projectileHeight,
                 target,
                 "Снаряд");
         }
@@ -1411,11 +1479,12 @@ namespace Hackathon.Combat
         // Требушет (AoE) бросает шар по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник.
         private void HandleTowerShot(AttackBuilding tower, CombatUnit target)
         {
-            Vector3 from = _grid.CellToWorldCenter(tower.OriginCell) + Vector3.up * ProjectileHeight;
-            Vector3 to = target.Position + Vector3.up * ProjectileHeight;
+            float projectileHeight = ProjectileHeight * _grid.CellSize;
+            Vector3 from = _grid.CellToWorldCenter(tower.OriginCell) + Vector3.up * projectileHeight;
+            Vector3 to = target.Position + Vector3.up * projectileHeight;
             if (tower.IsAoe)
             {
-                float arcHeight = Mathf.Clamp(Vector3.Distance(from, to) * 0.3f, 1f, 3f);
+                float arcHeight = Mathf.Clamp(Vector3.Distance(from, to) * 0.3f, _grid.CellSize, 3f * _grid.CellSize);
                 SpawnProjectile(_towerProjectilePrefab, from, to, "Снаряд требушета", arcHeight);
                 return;
             }
@@ -1440,13 +1509,14 @@ namespace Hackathon.Combat
             }
 
             projectile.name = projectileName;
+            projectile.transform.localScale *= _grid.CellSize;
             ProjectileView view = projectile.GetComponent<ProjectileView>();
             if (view == null)
             {
                 view = projectile.AddComponent<ProjectileView>();
             }
 
-            view.Bind(from, to, prefab != null, arcHeight);
+            view.Bind(from, to, prefab != null, arcHeight, _grid.CellSize);
             _projectiles.Add(view);
         }
 

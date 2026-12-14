@@ -40,9 +40,11 @@ namespace Hackathon.Editor
         private const string RecruitPanelPrefabPath = "Assets/_Project/UI/Prefabs/RecruitPanel.prefab";
         private const string RecruitPanelRootName = "RecruitPanel";
 
-        // Мир сетки 111×111 с CellSize 1: внутренняя зона — |x|,|z| ≤ 12.5, кольца стен — 13/15,
-        // коридор юнитов — 14. Враги стоят снаружи внешнего кольца, союзники — внутри, станции — в коридоре
-        // у ворот, чтобы врагам приходилось ломать ворота на кольцах.
+        // Раскладка задана в КЛЕТКАХ от центра (как при CellSize 1): мировые позиции получаются
+        // умножением на CellSize, поэтому размер клетки можно менять без переписывания координат.
+        // Внутренняя зона — 12 клеток, кольца стен — 13/15, коридор юнитов — 14. Враги стоят снаружи
+        // внешнего кольца, союзники — внутри, станции — в коридоре у ворот, чтобы врагам приходилось
+        // ломать ворота на кольцах.
         private static readonly MarkerSpec[] EnemyPoints =
         {
             new MarkerSpec("Точка врага 1", new Vector3(0f, 0.5f, 22f), EnemyConfigPath, 5),
@@ -132,6 +134,10 @@ namespace Hackathon.Editor
                 throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
             }
 
+            GridConfig gridConfig = GetGridConfig(gridBootstrapper);
+            float cellSize = gridConfig.CellSize;
+            Vector2Int centerCell = new Vector2Int(gridConfig.Width / 2, gridConfig.Height / 2);
+
             GameObject combatRoot = FindRoot(scene, CombatRootName);
             if (combatRoot == null)
             {
@@ -163,9 +169,9 @@ namespace Hackathon.Editor
             Transform stationGroup = FindOrCreateGroup(combatRoot, StationGroupName);
             FindOrCreateGroup(combatRoot, ForbiddenGroupName); // пустая: стены в этой сцене настоящие
 
-            ArmyPoint[] enemies = CreateArmyPoints(enemyGroup, EnemyPoints);
-            ArmyPoint[] allies = CreateArmyPoints(allyGroup, AllyPoints);
-            Transform[] stations = CreateStationMarkers(stationGroup, AllyStations);
+            ArmyPoint[] enemies = CreateArmyPoints(enemyGroup, EnemyPoints, cellSize, centerCell);
+            ArmyPoint[] allies = CreateArmyPoints(allyGroup, AllyPoints, cellSize, centerCell);
+            Transform[] stations = CreateStationMarkers(stationGroup, AllyStations, cellSize, centerCell);
 
             SetArray(bootstrapper, "_enemySpawnPoints", enemies);
             SetArray(bootstrapper, "_allySpawnPoints", allies);
@@ -178,14 +184,20 @@ namespace Hackathon.Editor
             report.Add("Ворота не маркируются: кольцевые ворота WallSystem боёвка регистрирует через GridBootstrapper.Walls.Gates.");
         }
 
-        private static ArmyPoint[] CreateArmyPoints(Transform group, MarkerSpec[] specs)
+        private static ArmyPoint[] CreateArmyPoints(
+            Transform group, MarkerSpec[] specs, float cellSize, Vector2Int centerCell)
         {
             var points = new ArmyPoint[specs.Length];
             for (int i = 0; i < specs.Length; i++)
             {
                 MarkerSpec spec = specs[i];
                 GameObject marker = FindOrCreateChild(group, spec.Name);
-                marker.transform.position = spec.Position;
+                marker.transform.position = new Vector3(
+                    spec.Position.x * cellSize, spec.Position.y, spec.Position.z * cellSize);
+                SetMarkerCells(
+                    marker,
+                    centerCell + new Vector2Int(Mathf.RoundToInt(spec.Position.x), Mathf.RoundToInt(spec.Position.z)),
+                    Vector3Int.one);
                 ArmyPoint point = marker.GetComponent<ArmyPoint>();
                 if (point == null)
                 {
@@ -200,18 +212,40 @@ namespace Hackathon.Editor
             return points;
         }
 
-        private static Transform[] CreateStationMarkers(Transform group, MarkerSpec[] specs)
+        private static Transform[] CreateStationMarkers(
+            Transform group, MarkerSpec[] specs, float cellSize, Vector2Int centerCell)
         {
             var markers = new Transform[specs.Length];
             for (int i = 0; i < specs.Length; i++)
             {
                 MarkerSpec spec = specs[i];
                 GameObject marker = FindOrCreateChild(group, spec.Name);
-                marker.transform.position = spec.Position;
+                marker.transform.position = new Vector3(
+                    spec.Position.x * cellSize, spec.Position.y, spec.Position.z * cellSize);
+                SetMarkerCells(
+                    marker,
+                    centerCell + new Vector2Int(Mathf.RoundToInt(spec.Position.x), Mathf.RoundToInt(spec.Position.z)),
+                    Vector3Int.one);
                 markers[i] = marker.transform;
             }
 
             return markers;
+        }
+
+        // Маркер помнит свои клетки: при смене CellSize CombatBootstrapper сам пересчитает его transform.
+        private static void SetMarkerCells(GameObject marker, Vector2Int minCell, Vector3Int sizeCells)
+        {
+            CombatGridMarker cells = marker.GetComponent<CombatGridMarker>();
+            if (cells == null)
+            {
+                cells = Undo.AddComponent<CombatGridMarker>(marker);
+            }
+            else
+            {
+                Undo.RecordObject(cells, "Set Marker Cells");
+            }
+
+            cells.SetCells(minCell, sizeCells);
         }
 
         // Панель найма — префаб в сцене; рантайм-UI не создаём (правило UI).
@@ -260,12 +294,12 @@ namespace Hackathon.Editor
             {
                 for (int i = 0; i < enemies.Length; i++)
                 {
-                    ValidateSpawnCell(deployment, enemies[i].transform, "Точка врага", report);
+                    ValidateSpawnCell(deployment, grid, enemies[i].transform, "Точка врага", outsideWalls: true, report);
                 }
 
                 for (int i = 0; i < allies.Length; i++)
                 {
-                    ValidateSpawnCell(deployment, allies[i].transform, "Точка союзника", report);
+                    ValidateSpawnCell(deployment, grid, allies[i].transform, "Точка союзника", outsideWalls: false, report);
                 }
 
                 var usedCells = new HashSet<Vector2Int>();
@@ -274,6 +308,12 @@ namespace Hackathon.Editor
                     if (!deployment.TryGetCellPosition(stations[i].position, out Vector2Int cell, out _))
                     {
                         throw new InvalidOperationException($"Станция {stations[i].name} стоит за пределами карты.");
+                    }
+
+                    if (!grid.Layout.UnitCorridorRect.Contains(cell))
+                    {
+                        throw new InvalidOperationException(
+                            $"Станция {stations[i].name} в клетке {cell} вне коридора юнитов {grid.Layout.UnitCorridorRect}.");
                     }
 
                     if (!deployment.CanPlaceStation(cell))
@@ -297,11 +337,24 @@ namespace Hackathon.Editor
             }
         }
 
-        private static void ValidateSpawnCell(CombatDeployment deployment, Transform marker, string role, List<string> report)
+        private static void ValidateSpawnCell(
+            CombatDeployment deployment, GridSystem grid, Transform marker, string role, bool outsideWalls, List<string> report)
         {
             if (!deployment.TryGetCellPosition(marker.position, out Vector2Int cell, out _))
             {
                 throw new InvalidOperationException($"{role} {marker.name} стоит за пределами карты.");
+            }
+
+            if (outsideWalls && grid.Layout.OuterWallRect.Contains(cell))
+            {
+                throw new InvalidOperationException(
+                    $"{role} {marker.name} в клетке {cell} внутри стен: враг должен стоять снаружи внешнего кольца.");
+            }
+
+            if (!outsideWalls && !grid.Layout.InnerZoneRect.Contains(cell))
+            {
+                throw new InvalidOperationException(
+                    $"{role} {marker.name} в клетке {cell} вне внутренней зоны {grid.Layout.InnerZoneRect}.");
             }
 
             if (!deployment.IsWalkable(cell))

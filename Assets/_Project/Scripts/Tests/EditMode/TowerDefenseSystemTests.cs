@@ -78,6 +78,38 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Range_ScalesWithCellSize()
+        {
+            AttackBuildingConfig config = CreateAttackConfig(damage: 10f, range: 2f, attackInterval: 1f);
+
+            PlaceTower(config);
+            CombatUnit nearCellEnemy = SpawnEnemy(FromTower(3f, 0f));
+            TowerDefenseSystem oneCell = CreateTowerDefense();
+            oneCell.Tick(1.05f);
+            Assert.That(nearCellEnemy.Health, Is.EqualTo(100f), "Range 2 at cell size 1 does not reach 3 world units.");
+
+            using BuildingTestWorld doubled = new BuildingTestWorld(cellSize: 2f);
+            doubled.CreateBuildingSystem();
+            CombatSystem combat = new CombatSystem(doubled.Track(ScriptableObject.CreateInstance<UnitDiedEvent>()));
+            PathfindingGrid pathfinding = new PathfindingGrid(doubled.Grid);
+            Assert.That(doubled.Buildings.TryPlace(config, BuildingTestWorld.BuildableCell, out BuildingBase tower), Is.True);
+            TowerDefenseSystem twoCells = new TowerDefenseSystem(doubled.Grid, doubled.Buildings, combat);
+            _towerSystems.Add(twoCells);
+            CombatUnit enemy = combat.Spawn(
+                CreateUnitConfig(100f),
+                UnitTeam.Enemy,
+                doubled.Grid.CellToWorldCenter(BuildingTestWorld.BuildableCell) + new Vector3(3f, 0f, 0f),
+                pathfinding,
+                _world.Track(ScriptableObject.CreateInstance<AttackPointActionSO>()),
+                new PointTarget(new Vector3(100f, 0f, 100f), 1000f));
+
+            twoCells.Tick(1.05f);
+
+            Assert.That(tower, Is.Not.Null);
+            Assert.That(enemy.Health, Is.EqualTo(90f), "The same Range covers twice the world distance on a double cell.");
+        }
+
+        [Test]
         public void Tick_AllyInRange_IsIgnored()
         {
             PlaceTower(CreateAttackConfig(damage: 10f, range: 5f, attackInterval: 1f));

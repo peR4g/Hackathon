@@ -21,17 +21,22 @@ namespace Hackathon.Combat
         private float _distance;
         private float _flown;
         private float _arcHeight;
+        private float _speed = Speed;
+        private float _worldScale = 1f;
 
         // Кладёт снаряд и разворачивает его по направлению полёта. from и to — в клетках мира (Y — высота полёта).
         // preserveScale — для готового префаба (шар требушета, модель стрелы): его масштаб не перетирается
         // размерами кубика-трассера. arcHeight > 0 — полёт по дуге вверх (снаряд требушета), 0 — прямая.
-        public void Bind(Vector3 from, Vector3 to, bool preserveScale = false, float arcHeight = 0f)
+        // worldScale — размер клетки: скорость и трассер растут вместе с миром.
+        public void Bind(Vector3 from, Vector3 to, bool preserveScale = false, float arcHeight = 0f, float worldScale = 1f)
         {
             _from = from;
             _to = to;
             _distance = Vector3.Distance(from, to);
             _flown = 0f;
             _arcHeight = arcHeight > 0f && !float.IsInfinity(arcHeight) ? arcHeight : 0f;
+            _worldScale = worldScale > 0f && !float.IsNaN(worldScale) && !float.IsInfinity(worldScale) ? worldScale : 1f;
+            _speed = Speed * _worldScale;
 
             transform.position = from;
             Vector3 direction = _distance > 0f ? (to - from) / _distance : Vector3.forward;
@@ -42,14 +47,14 @@ namespace Hackathon.Combat
 
             if (!preserveScale)
             {
-                transform.localScale = new Vector3(TrailThickness, TrailThickness, TrailLength);
+                transform.localScale = new Vector3(TrailThickness, TrailThickness, TrailLength) * _worldScale;
             }
         }
 
         // Шаг полёта. true — снаряд ещё летит; на последнем шаге объект удаляется.
         public bool Tick(float deltaTime)
         {
-            _flown += Speed * deltaTime;
+            _flown += _speed * deltaTime;
             if (_flown >= _distance)
             {
                 // в EditMode Destroy отложен до конца кадра — там нужен DestroyImmediate

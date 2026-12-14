@@ -17,7 +17,7 @@ namespace Hackathon.CameraControl
         private bool _orbiting;
         private bool _initialized;
 
-        public void Initialize(Camera targetCamera, CameraConfig config, Rect worldBounds)
+        public void Initialize(Camera targetCamera, CameraConfig config, Rect worldBounds, float worldScale = 1f)
         {
             if (_initialized)
             {
@@ -40,6 +40,12 @@ namespace Hackathon.CameraControl
             if (!config.TryValidate(out string configError))
             {
                 GameLog.Error(LogCategory.Input, $"{nameof(CameraController)}: invalid {nameof(CameraConfig)}. {configError}");
+                return;
+            }
+
+            if (!(worldScale > 0f) || float.IsNaN(worldScale) || float.IsInfinity(worldScale))
+            {
+                GameLog.Error(LogCategory.Input, $"{nameof(CameraController)}: world scale must be finite and positive (got {worldScale}).");
                 return;
             }
 
@@ -67,7 +73,7 @@ namespace Hackathon.CameraControl
                 return;
             }
 
-            CameraRig rig = new CameraRig(config, worldBounds, focus, yaw, distance);
+            CameraRig rig = new CameraRig(config, worldBounds, focus, yaw, distance * worldScale, worldScale);
             _rig = rig;
             _targetCamera = targetCamera;
             _config = config;

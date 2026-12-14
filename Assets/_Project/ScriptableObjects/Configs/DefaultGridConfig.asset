@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Grid.GridConfig
   _width: 111
   _height: 111
-  _cellSize: 2
+  _cellSize: 3
   _townHallSize: {x: 3, y: 3}
   _innerZoneSize: {x: 25, y: 25}
   _unitCorridorWidth: 1

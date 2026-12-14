@@ -202,6 +202,60 @@ namespace Hackathon.Tests.EditMode
             Assert.That(rig.Yaw, Is.EqualTo(-200f).Within(1e-3f));
         }
 
+        [TestCase(0f)]
+        [TestCase(-1f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        public void Constructor_RejectsInvalidWorldScale(float worldScale)
+        {
+            CameraConfig config = CreateConfig();
+
+            ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(
+                () => new CameraRig(config, DefaultBounds, Vector2.zero, 0f, 50f, worldScale));
+
+            Assert.That(exception.ParamName, Is.EqualTo("worldScale"));
+        }
+
+        [Test]
+        public void WorldScale_ScalesDistanceLimitsAndStartDistance()
+        {
+            CameraConfig config = CreateConfig();
+
+            CameraRig zoomedIn = CreateRig(config, DefaultBounds, Vector2.zero, 0f, 1f, worldScale: 2f);
+            CameraRig zoomedOut = CreateRig(config, DefaultBounds, Vector2.zero, 0f, 10_000f, worldScale: 2f);
+
+            Assert.That(zoomedIn.Distance, Is.EqualTo(config.MinDistance * 2f).Within(1e-4f));
+            Assert.That(zoomedOut.Distance, Is.EqualTo(config.MaxDistance * 2f).Within(1e-4f));
+        }
+
+        [Test]
+        public void WorldScale_KeepsPitchAtTheSameRelativeZoom()
+        {
+            CameraConfig config = CreateConfig();
+
+            CameraRig nearRig = CreateRig(config, DefaultBounds, Vector2.zero, 0f, config.MinDistance * 2f, worldScale: 2f);
+            CameraRig farRig = CreateRig(config, DefaultBounds, Vector2.zero, 0f, config.MaxDistance * 2f, worldScale: 2f);
+
+            Assert.That(nearRig.PitchDegrees, Is.EqualTo(config.MinPitchDegrees).Within(1e-4f));
+            Assert.That(farRig.PitchDegrees, Is.EqualTo(config.MaxPitchDegrees).Within(1e-4f));
+        }
+
+        [Test]
+        public void WorldScale_ScalesPanSpeed()
+        {
+            CameraConfig config = CreateConfig();
+            CameraRig oneCell = CreateRig(config, DefaultBounds, Vector2.zero, 0f, config.MinDistance);
+            CameraRig twoCells = CreateRig(config, DefaultBounds, Vector2.zero, 0f, config.MinDistance, worldScale: 2f);
+
+            oneCell.AddPanInput(Vector2.up, 0.5f);
+            twoCells.AddPanInput(Vector2.up, 0.5f);
+
+            float oneShift = (oneCell.TargetFocus - Vector2.zero).magnitude;
+            float twoShift = (twoCells.TargetFocus - Vector2.zero).magnitude;
+            Assert.That(oneShift, Is.GreaterThan(0f));
+            Assert.That(twoShift, Is.EqualTo(oneShift * 2f).Within(1e-4f), "Panning covers twice the world on a double cell.");
+        }
+
         [Test]
         public void Pitch_IsMinPitchAtMinDistanceAndMaxPitchAtMaxDistance()
         {
@@ -733,9 +787,10 @@ namespace Hackathon.Tests.EditMode
             Rect worldBounds,
             Vector2 initialFocus,
             float initialYaw,
-            float initialDistance)
+            float initialDistance,
+            float worldScale = 1f)
         {
-            return new CameraRig(config, worldBounds, initialFocus, initialYaw, initialDistance);
+            return new CameraRig(config, worldBounds, initialFocus, initialYaw, initialDistance, worldScale);
         }
 
         private static void Settle(CameraRig rig)

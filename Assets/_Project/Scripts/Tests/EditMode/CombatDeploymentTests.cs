@@ -880,6 +880,33 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void TryGetCellUnderRay_ColumnHeightScalesWithCellSize()
+        {
+            // пологий луч: на высоте 1 он уже выходит за клетку постройки, поэтому столб высотой 1 его не ловит
+            Vector3 direction = new Vector3(0f, -0.5f, 0.866f).normalized;
+
+            GridSystem oneCellGrid = CreateGrid();
+            CombatDeployment oneCell = Track(new CombatDeployment(oneCellGrid));
+            oneCellGrid.TryOccupy(InnerZoneCell, CellOccupantType.Building);
+            Vector3 onePoint = oneCellGrid.CellToWorldCenter(InnerZoneCell) + Vector3.up * 1.5f;
+            Ray oneRay = new Ray(onePoint - direction * 5f, direction);
+
+            Assert.That(oneCell.TryGetCellUnderRay(oneRay, out Vector2Int oneCellHit), Is.True);
+            Assert.That(oneCellHit, Is.Not.EqualTo(InnerZoneCell),
+                "At cell size 1 the building column is one unit tall: a ray 1.5 units up misses it.");
+
+            GridSystem twoCellGrid = CreateGrid(cellSize: 2f);
+            CombatDeployment twoCell = Track(new CombatDeployment(twoCellGrid));
+            twoCellGrid.TryOccupy(InnerZoneCell, CellOccupantType.Building);
+            Vector3 twoPoint = twoCellGrid.CellToWorldCenter(InnerZoneCell) + Vector3.up * 1.5f;
+            Ray twoRay = new Ray(twoPoint - direction * 5f, direction);
+
+            Assert.That(twoCell.TryGetCellUnderRay(twoRay, out Vector2Int twoCellHit), Is.True);
+            Assert.That(twoCellHit, Is.EqualTo(InnerZoneCell),
+                "At cell size 2 the column doubles, so the same height still belongs to the building.");
+        }
+
+        [Test]
         public void TryGetCellUnderRay_ClickOnTownHallRoof_SelectsTheTownHallCell()
         {
             CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));

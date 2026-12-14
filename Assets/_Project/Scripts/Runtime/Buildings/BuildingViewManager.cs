@@ -102,6 +102,7 @@ namespace Hackathon.Buildings
                 Quaternion.identity,
                 transform);
             view.name = $"{building.Config.Id}_View";
+            view.transform.localScale = Vector3.one * _grid.CellSize;
             _views.Add(building, view);
         }
 

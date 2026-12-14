@@ -300,7 +300,8 @@ namespace Hackathon.Grid
             _cameraController.Initialize(
                 _camera,
                 _cameraConfig,
-                new Rect(-_grid.WorldWidth * 0.5f, -_grid.WorldHeight * 0.5f, _grid.WorldWidth, _grid.WorldHeight));
+                new Rect(-_grid.WorldWidth * 0.5f, -_grid.WorldHeight * 0.5f, _grid.WorldWidth, _grid.WorldHeight),
+                _grid.CellSize);
             _selectionView.Initialize(_grid, _selection, _camera);
             _economySystem = new EconomySystem(_economyConfig, _economyChangedEvent);
             _buildingSystem = new BuildingSystem(

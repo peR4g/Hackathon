@@ -42,8 +42,8 @@ namespace Hackathon.Combat
         public float Health { get; private set; }
         public bool IsDead { get; private set; }
 
-        // Радиус тела в мире — половина размера юнита, столько же у его коллайдера.
-        public float Radius => _config.ViewScale * 0.5f;
+        // Радиус тела — половина размера юнита в мире: размер из конфига в клетках × CellSize.
+        public float Radius => _config.ViewScale * _grid.CellSize * 0.5f;
 
         // Юнит сдвинулся в этом кадре сам (шёл). Расталкивание трогает только идущих: стоящие
         // держат своё место, поэтому стоящие рядом не дрожат, а идущий обходит стоящего.
@@ -67,8 +67,8 @@ namespace Hackathon.Combat
         public CombatSystem System => _system;
         public float Damage => _config.Damage;
         public float MaxHealth => _config.MaxHealth;
-        public float DetectionRadius => _config.DetectionRadius;
-        public float AttackRadius => _config.AttackRadius;
+        public float DetectionRadius => _config.DetectionRadius * _grid.CellSize;
+        public float AttackRadius => _config.AttackRadius * _grid.CellSize;
 
         // Лучник: бьёт издалека, по прямой.
         public bool IsRanged => _config.IsRanged;
@@ -287,7 +287,7 @@ namespace Hackathon.Combat
                 return true; // маршрут кончился не у станции (путь сброшен) — новый построит следующий тик
             }
 
-            Position = Vector3.MoveTowards(Position, StationPoint, _config.MoveSpeed * deltaTime);
+            Position = Vector3.MoveTowards(Position, StationPoint, _config.MoveSpeed * _grid.CellSize * deltaTime);
             if (ArrivedAtStation())
             {
                 FinishMarch();
@@ -308,7 +308,7 @@ namespace Hackathon.Combat
             // поэтому приход считается по касанию — иначе юнит шагал бы в соседа и его отбрасывало.
             // Высоту проверяем отдельно и строже: подходя по горизонтали, юнит ещё на полу, и
             // касание соседа по горизонтали засчитало бы приход раньше, чем он поднялся на стену.
-            float reach = Radius + Radius + CombatSystem.SeparationPad;
+            float reach = Radius + Radius + CombatSystem.SeparationPad * _grid.CellSize;
             if (Mathf.Abs(Position.y - StationPoint.y) > WallHeightTolerance)
             {
                 return false;
@@ -566,7 +566,7 @@ namespace Hackathon.Combat
         public void MoveAlongPath(float deltaTime)
         {
             Vector3 before = Position;
-            float step = _config.MoveSpeed * deltaTime;
+            float step = _config.MoveSpeed * _grid.CellSize * deltaTime;
             while (Path.Count > 0 && step > 0f)
             {
                 Vector3 waypoint = Path[0];
@@ -601,7 +601,7 @@ namespace Hackathon.Combat
                 // последняя точка тоже бывает занята (несколько армий в одну клетку): тогда юнит,
                 // который уже стоит от неё на касание, до неё дошёл. Без этого он вечно ходил бы
                 // в занятую точку, а расталкивание отыгрывало бы шаг назад — то самое дёргание
-                float lastReach = Radius + Radius + CombatSystem.SeparationPad;
+                float lastReach = Radius + Radius + CombatSystem.SeparationPad * _grid.CellSize;
                 if (Path.Count == 1 && _system.IsBodyNear(waypoint, Radius, this)
                     && SqrDistanceXZ(Position, waypoint) <= lastReach * lastReach)
                 {

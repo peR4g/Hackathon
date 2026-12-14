@@ -1538,6 +1538,61 @@ namespace Hackathon.Tests.EditMode
             return new CombatSystem(MakeAsset<UnitDiedEvent>());
         }
 
+        // ---------- Масштаб от размера клетки ----------
+
+        [Test]
+        public void Radius_ScalesWithCellSize()
+        {
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, viewScale: 0.4f);
+            CombatUnit oneCell = SpawnGuard(
+                system, new PathfindingGrid(new FakeWalkabilityGrid(8, 8)), new Vector3(0.5f, 0f, 0.5f), config);
+            CombatUnit twoCells = SpawnGuard(
+                system, new PathfindingGrid(new FakeWalkabilityGrid(8, 8, 2f)), new Vector3(0.5f, 0f, 0.5f), config);
+
+            Assert.That(oneCell.Radius, Is.EqualTo(0.2f).Within(1e-5f), "A cell of 1 keeps the unit at its configured size.");
+            Assert.That(twoCells.Radius, Is.EqualTo(0.4f).Within(1e-5f), "The body doubles with the cell.");
+        }
+
+        [Test]
+        public void AttackRadius_And_DetectionRadius_ScaleWithCellSize()
+        {
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, attackRadius: 1.5f, detectionRadius: 3f);
+            CombatUnit oneCell = SpawnGuard(
+                system, new PathfindingGrid(new FakeWalkabilityGrid(8, 8)), new Vector3(0.5f, 0f, 0.5f), config);
+            CombatUnit twoCells = SpawnGuard(
+                system, new PathfindingGrid(new FakeWalkabilityGrid(8, 8, 2f)), new Vector3(0.5f, 0f, 0.5f), config);
+
+            Assert.That(oneCell.AttackRadius, Is.EqualTo(1.5f).Within(1e-5f));
+            Assert.That(twoCells.AttackRadius, Is.EqualTo(3f).Within(1e-5f), "Reach grows with the cell, not in world units.");
+            Assert.That(oneCell.DetectionRadius, Is.EqualTo(3f).Within(1e-5f));
+            Assert.That(twoCells.DetectionRadius, Is.EqualTo(6f).Within(1e-5f), "Detection grows with the cell too.");
+        }
+
+        [Test]
+        public void MoveAlongPath_StepScalesWithCellSize()
+        {
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 2f);
+            Vector3 start = new Vector3(0.5f, 0f, 0.5f);
+            Vector3 target = new Vector3(50f, 0f, 0.5f);
+            CombatUnit oneCell = SpawnGuard(
+                system, new PathfindingGrid(new FakeWalkabilityGrid(100, 100)), start, config);
+            CombatUnit twoCells = SpawnGuard(
+                system, new PathfindingGrid(new FakeWalkabilityGrid(100, 100, 2f)), start, config);
+            oneCell.Path.Add(target);
+            twoCells.Path.Add(target);
+
+            oneCell.MoveAlongPath(1f);
+            twoCells.MoveAlongPath(1f);
+
+            float oneStep = oneCell.Position.x - start.x;
+            float twoStep = twoCells.Position.x - start.x;
+            Assert.That(oneStep, Is.EqualTo(2f).Within(1e-4f), "Speed is cells per second at cell size 1.");
+            Assert.That(twoStep, Is.EqualTo(oneStep * 2f).Within(1e-4f), "A double cell doubles the world distance per tick.");
+        }
+
         // ---------- Расталкивание юнитов ----------
 
         [Test]
@@ -1837,7 +1892,8 @@ namespace Hackathon.Tests.EditMode
         }
 
         private CombatUnitConfig MakeConfig(float maxHealth, float damage, float attackInterval,
-            float moveSpeed = 2f, float attackRadius = 2f, float detectionRadius = 6f)
+            float moveSpeed = 2f, float attackRadius = 2f, float detectionRadius = 6f,
+            float viewScale = ArmyFormation.FittingUnitScale)
         {
             CombatUnitConfig config = ScriptableObject.CreateInstance<CombatUnitConfig>();
             SerializedObject serialized = new SerializedObject(config);
@@ -1847,6 +1903,7 @@ namespace Hackathon.Tests.EditMode
             serialized.FindProperty("_moveSpeed").floatValue = moveSpeed;
             serialized.FindProperty("_attackRadius").floatValue = attackRadius;
             serialized.FindProperty("_detectionRadius").floatValue = detectionRadius;
+            serialized.FindProperty("_viewScale").floatValue = viewScale;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             _createdAssets.Add(config);
             return config;

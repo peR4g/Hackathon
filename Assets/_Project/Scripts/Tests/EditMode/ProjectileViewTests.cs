@@ -54,6 +54,52 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void Bind_WorldScaleTwo_DoublesTheTracer()
+        {
+            ProjectileView oneCell = _root.AddComponent<ProjectileView>();
+            oneCell.Bind(new Vector3(0f, 0f, 0f), new Vector3(10f, 0f, 0f));
+            Vector3 oneScale = _root.transform.localScale;
+
+            GameObject doubledObject = new GameObject("Projectile2");
+            try
+            {
+                ProjectileView twoCells = doubledObject.AddComponent<ProjectileView>();
+                twoCells.Bind(new Vector3(0f, 0f, 0f), new Vector3(10f, 0f, 0f), worldScale: 2f);
+
+                Assert.That(doubledObject.transform.localScale, Is.EqualTo(oneScale * 2f),
+                    "A bigger cell makes the tracer bigger with the world.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(doubledObject);
+            }
+        }
+
+        [Test]
+        public void Tick_WorldScaleTwo_FliesTwiceAsFast()
+        {
+            ProjectileView oneCell = _root.AddComponent<ProjectileView>();
+            oneCell.Bind(new Vector3(0f, 0f, 0f), new Vector3(100f, 0f, 0f));
+            oneCell.Tick(0.1f);
+            float oneStep = _root.transform.position.x;
+
+            GameObject doubledObject = new GameObject("Projectile2");
+            try
+            {
+                ProjectileView twoCells = doubledObject.AddComponent<ProjectileView>();
+                twoCells.Bind(new Vector3(0f, 0f, 0f), new Vector3(100f, 0f, 0f), worldScale: 2f);
+                twoCells.Tick(0.1f);
+
+                Assert.That(doubledObject.transform.position.x, Is.EqualTo(oneStep * 2f).Within(1e-4f),
+                    "Flight speed is measured in cells per second, so the world step doubles.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(doubledObject);
+            }
+        }
+
+        [Test]
         public void Tick_Arc_RisesAboveTheStraightLineAndComesBackDown()
         {
             ProjectileView view = _root.AddComponent<ProjectileView>();

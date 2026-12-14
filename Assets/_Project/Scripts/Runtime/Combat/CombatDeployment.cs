@@ -244,7 +244,8 @@ namespace Hackathon.Combat
                 return false; // луч не спускается к полу — под ним нет построек
             }
 
-            float from = hitDistance - BuildingColumnHeight / descent; // где луч входит в слой построек сверху
+            float columnHeight = BuildingColumnHeight * _grid.CellSize;
+            float from = hitDistance - columnHeight / descent; // где луч входит в слой построек сверху
             if (from < 0f)
             {
                 from = 0f;

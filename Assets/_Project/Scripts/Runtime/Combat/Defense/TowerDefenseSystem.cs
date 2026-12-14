@@ -61,7 +61,8 @@ namespace Hackathon.Combat
 
                 AttackBuilding tower = state.Building;
                 Vector3 center = _grid.CellToWorldCenter(tower.OriginCell);
-                float rangeSqr = tower.Range * tower.Range;
+                float rangeSqr = tower.Range * _grid.CellSize;
+                rangeSqr *= rangeSqr;
                 CombatUnit target = FindNearestEnemy(center, rangeSqr);
                 if (target == null)
                 {
@@ -127,7 +128,8 @@ namespace Hackathon.Combat
 
         private void ApplyAoe(CombatUnit primary, AttackBuilding tower)
         {
-            float aoeSqr = tower.AoeRadius * tower.AoeRadius;
+            float aoeSqr = tower.AoeRadius * _grid.CellSize;
+            aoeSqr *= aoeSqr;
             Vector3 primaryPosition = primary.Position;
             IReadOnlyList<CombatUnit> units = _combat.Units;
             for (int i = 0; i < units.Count; i++)
