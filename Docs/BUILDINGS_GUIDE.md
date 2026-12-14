@@ -63,7 +63,6 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `RangedBarracksConfig` | `Wood`: 35, `Iron`: 20 | пусто |
 | `WatchtowerConfig` | `Wood`: 20, `Iron`: 20, `Trophies`: 5 | пусто |
 | `MortarConfig` | `Wood`: 30, `Iron`: 30, `Trophies`: 15 | пусто |
-| `BarricadeConfig` | `Wood`: 10, `Trophies`: 2 | пусто |
 | `TownHallConfig` | пусто | пусто |
 - Трофеи для Defense-зданий начисляет `TrophySystem` (`Runtime/Combat/`): +1 за каждого убитого врага; союзники трофеев не дают, а убийца не важен (меч, башня или AoE).
 - `CreateBuilding(Vector2Int originCell)` — единственная фабрика: каждый конфиг создаёт свой подкласс здания.
@@ -167,7 +166,6 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ScriptableObjects/Configs/Buildings/RangedBarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма лучников»: id `archer`, очередь 5; Military, клавиша `2` |
 | `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | «Сторожевая башня»: урон 8, радиус 6, мёртвая зона 1, интервал 1.0, AoE 0; Defense, клавиша `1` |
 | `ScriptableObjects/Configs/Buildings/MortarConfig.asset` | `AttackBuildingConfig` | «Мортира»: урон 25, радиус 10, мёртвая зона 3, интервал 3, AoE 1.5; Defense, клавиша `2` |
-| `ScriptableObjects/Configs/Buildings/BarricadeConfig.asset` | `BarrierBuildingConfig` | «Баррикада»: `_maxHp` 300, блокирует клетку; Defense, клавиша `3` |
 | `Art/Materials/Buildings.mat` | URP Lit | единый атлас `Art/Textures/Buildings.png` для всех моделей зданий |
 | `Prefabs/Buildings/<Name>_Placeholder.prefab` (12 шт.) | prefab | меши моделей внутри префаба, без коллайдеров; 1×1, ратуша — 3×3, низ на `y = 0` |
 | `ScriptableObjects/Configs/Walls/InnerWallConfig.asset` | `WallConfig` | inner ring (`InnerWall` + `InnerCorner`); `_gatePrefab` = `InnerGate.prefab`; `_gateMaxHp = 200`; `_gateSides = WallGateSides.All` |

@@ -25,7 +25,6 @@ namespace Hackathon.Editor
         private static readonly Color EconomyColor = new Color(0.32f, 0.55f, 0.28f);
         private static readonly Color MilitaryColor = new Color(0.24f, 0.38f, 0.68f);
         private static readonly Color DefenseColor = new Color(0.62f, 0.26f, 0.24f);
-        private static readonly Color BarrierColor = new Color(0.45f, 0.45f, 0.45f);
 
         private static readonly string[] ScenePaths =
         {
@@ -34,13 +33,13 @@ namespace Hackathon.Editor
             "Assets/_Project/Scenes/TestScenes/MaksimScene.unity"
         };
 
-        // Порядок палитры: Economy 7, Military 2, Defense 3.
+        // Порядок палитры: Economy 7, Military 2, Defense 2.
         private static readonly string[] PaletteConfigNames =
         {
             "FarmConfig", "HouseConfig", "MillConfig",
             "MineConfig", "LumberCampConfig", "SawmillConfig", "SmithyConfig",
             "BarracksConfig", "RangedBarracksConfig",
-            "WatchtowerConfig", "MortarConfig", "BarricadeConfig"
+            "WatchtowerConfig", "MortarConfig"
         };
 
         [MenuItem("Hackathon/Buildings - Create Plan B Assets")]
@@ -83,11 +82,6 @@ namespace Hackathon.Editor
                 "Mortar", "mortar", "Mortar", 25f, 10f, 3f, 1.5f,
                 new[] { new ResourceAmount(ResourceType.Wood, 30), new ResourceAmount(ResourceType.Iron, 30) },
                 DefenseColor);
-            EnsureBarrierBuilding(
-                "Barricade", "barricade", "Barricade", 300,
-                new[] { new ResourceAmount(ResourceType.Wood, 10) },
-                BarrierColor);
-
             UpdateExistingCategories();
             EnsureKnight();
             ValidateAll();
@@ -233,15 +227,6 @@ namespace Hackathon.Editor
             serialized.FindProperty("_attackInterval").floatValue = interval;
             serialized.FindProperty("_aoeRadius").floatValue = aoe;
             serialized.ApplyModifiedPropertiesWithoutUndo();
-            return config;
-        }
-
-        private static BarrierBuildingConfig EnsureBarrierBuilding(
-            string name, string id, string displayName, int maxHp,
-            ResourceAmount[] cost, Color color)
-        {
-            BarrierBuildingConfig config = EnsureConfig<BarrierBuildingConfig>(
-                name, id, displayName, cost, BuildingCategory.Defense, color, maxHp);
             return config;
         }
 
