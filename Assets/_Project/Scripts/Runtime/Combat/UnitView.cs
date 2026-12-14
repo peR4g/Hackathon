@@ -228,8 +228,9 @@ namespace Hackathon.Combat
             {
                 direction = _unit.FightTarget.Position - _unit.Position;
             }
-            else if (_unit.MovedThisTick || _unit.Heading != Vector3.zero)
+            else if (_unit.MovedThisTick)
             {
+                // только свой реальный шаг: стоящий юнит не дёргает yaw от расталкивания
                 direction = _unit.Heading;
             }
             else

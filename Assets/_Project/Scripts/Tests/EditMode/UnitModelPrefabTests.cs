@@ -12,6 +12,7 @@ namespace Hackathon.Tests.EditMode
     {
         private const string PrefabsFolder = "Assets/_Project/Prefabs/Combat/Units";
         private const string ConfigsFolder = "Assets/_Project/ScriptableObjects/Configs/Combat";
+        private const string MaterialsFolder = "Assets/_Project/Art/Materials";
 
         [TestCase("PlayersSwordman")]
         [TestCase("PlayersSpearman")]
@@ -79,8 +80,73 @@ namespace Hackathon.Tests.EditMode
             }
         }
 
+        [TestCase("PlayersSwordman", "PlayerSwordmanMat", "knight_uv_palette")]
+        [TestCase("PlayersSpearman", "PlayerSpearmanMat", "spearman_uv_palette")]
+        [TestCase("PlayersArcher", "PlayerArcherMat", "archer_uv_palette")]
+        [TestCase("PlayersCrossbow", "PlayerCrossbowMat", "crossbowman_uv_palette")]
+        [TestCase("EnemySwordman", "EnemyMaterial", "warrior_uv_palette")]
+        [TestCase("EnemyArcher", "EnemyMaterial", "warrior_uv_palette")]
+        public void UnitPrefab_UsesOneSharedMaterial_OnOneSkinnedMesh(string modelName, string materialName, string expectedTexture)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsFolder + "/" + modelName + ".prefab");
+            Assert.That(prefab, Is.Not.Null);
+
+            Material expected = AssetDatabase.LoadAssetAtPath<Material>(MaterialsFolder + "/" + materialName + ".mat");
+            Assert.That(expected, Is.Not.Null, $"Material '{materialName}' is missing.");
+
+            GameObject instance = Object.Instantiate(prefab);
+            try
+            {
+                Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
+                Assert.That(renderers.Length, Is.EqualTo(1),
+                    "All parts are combined into one renderer: one unit must stay at one draw call.");
+
+                SkinnedMeshRenderer renderer = renderers[0] as SkinnedMeshRenderer;
+                Assert.That(renderer, Is.Not.Null, "The combined mesh must stay skinned to keep the bone animation.");
+                Assert.That(renderer.sharedMaterials.Length, Is.EqualTo(1));
+                Assert.That(renderer.sharedMaterial, Is.SameAs(expected),
+                    "The renderer must use the shared material instead of an embedded FBX material.");
+                Assert.That(renderer.sharedMesh, Is.Not.Null);
+                Assert.That(renderer.sharedMesh.vertexCount, Is.GreaterThan(0));
+                Assert.That(renderer.bones.Length, Is.GreaterThan(0));
+                Assert.That(renderer.rootBone, Is.Not.Null);
+
+                Assert.That(expected.GetTexture("_BaseMap").name, Is.EqualTo(expectedTexture));
+                Assert.That(expected.shader.name, Is.EqualTo("Universal Render Pipeline/Lit"));
+                Assert.That(expected.enableInstancing, Is.True, "GPU instancing batches identical meshes across units.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
         [Test]
-        public void PlayersSwordman_UsesWalkForIdle_BecauseItHasNoIdleClip()
+        public void ArrowPrefab_UsesTheArcherMaterial()
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsFolder + "/Arrow.prefab");
+            Assert.That(prefab, Is.Not.Null);
+            Material expected = AssetDatabase.LoadAssetAtPath<Material>(MaterialsFolder + "/PlayerArcherMat.mat");
+            Assert.That(expected, Is.Not.Null);
+
+            GameObject instance = Object.Instantiate(prefab);
+            try
+            {
+                MeshRenderer[] renderers = instance.GetComponentsInChildren<MeshRenderer>(true);
+                Assert.That(renderers, Is.Not.Empty);
+                foreach (MeshRenderer renderer in renderers)
+                {
+                    Assert.That(renderer.sharedMaterial, Is.SameAs(expected));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        [Test]
+        public void PlayersSwordman_UsesBorrowedIdle_BecauseItHasNoIdleClip()
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsFolder + "/PlayersSwordman.prefab");
             GameObject instance = Object.Instantiate(prefab);
@@ -92,8 +158,10 @@ namespace Hackathon.Tests.EditMode
                 AnimationClip idle = overrides["Idle"];
                 AnimationClip walk = overrides["Walk"];
                 Assert.That(idle, Is.Not.Null);
-                Assert.That(idle.name, Is.EqualTo(walk.name),
-                    "PlayersSwordman imports no Idle take, so the Idle state plays its Walk clip.");
+                Assert.That(idle.name, Is.EqualTo("Idle"));
+                Assert.That(AssetDatabase.GetAssetPath(idle), Does.EndWith("EnemySwordman.fbx"),
+                    "PlayersSwordman imports no Idle take: the Idle state borrows one from the matching skeleton.");
+                Assert.That(walk.name, Is.EqualTo("Walk"));
             }
             finally
             {

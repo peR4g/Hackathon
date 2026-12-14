@@ -651,7 +651,6 @@ namespace Hackathon.Combat
             }
 
             Position = new Vector3(Position.x + shift.x, Position.y, Position.z + shift.z);
-            MovedThisTick = true;
         }
     }
 }

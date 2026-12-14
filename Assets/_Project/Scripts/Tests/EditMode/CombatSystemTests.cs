@@ -87,6 +87,24 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
+        public void PushBy_DoesNotMarkTheUnitAsWalking()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            PointTarget point = new PointTarget(new Vector3(4f, 0f, 0f), 100f);
+            CombatUnit enemy = system.Spawn(config, UnitTeam.Enemy, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<AttackPointActionSO>(), point);
+            enemy.MovedThisTick = false;
+
+            enemy.PushBy(new Vector3(0.1f, 0f, 0f));
+
+            Assert.That(enemy.Position.x, Is.EqualTo(0.6f).Within(0.0001f));
+            Assert.That(enemy.MovedThisTick, Is.False,
+                "A separation push must not switch the unit to the Walk animation.");
+        }
+
+        [Test]
         public void Fight_UnitsExchangeDamageOncePerInterval()
         {
             PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(5, 5));
@@ -586,6 +604,7 @@ namespace Hackathon.Tests.EditMode
                 UnitView view = viewGo.AddComponent<UnitView>();
                 view.Bind(ally, config.ViewScale);
                 view.AttachModel(modelPrefab);
+                ally.MovedThisTick = true; // юнит шагает в этот тик
                 view.Sync();
 
                 Transform model = viewGo.transform.Find("Model");
@@ -593,6 +612,40 @@ namespace Hackathon.Tests.EditMode
                     "The model turns towards the direction the unit is heading.");
                 Assert.That(Vector3.Dot(viewGo.transform.forward, Vector3.forward), Is.EqualTo(1f).Within(0.001f),
                     "The view root never rotates: the label stays upright and the collider stays round.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(modelPrefab);
+            }
+        }
+
+        [Test]
+        public void UnitView_Sync_KeepsTheYaw_WhenTheUnitOnlyHasAHeading()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f, moveSpeed: 0.1f);
+            CombatUnit ally = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+            ally.StationPoint = new Vector3(4.5f, 0f, 0.5f);
+            ally.MovedThisTick = false;
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject modelPrefab = new GameObject("ModelPrefab");
+            modelPrefab.AddComponent<Animator>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(ally, config.ViewScale);
+                view.AttachModel(modelPrefab);
+                Transform model = viewGo.transform.Find("Model");
+                model.localRotation = Quaternion.Euler(0f, 45f, 0f);
+
+                view.Sync();
+
+                Assert.That(model.localEulerAngles.y, Is.EqualTo(45f).Within(0.1f),
+                    "An idle unit keeps its yaw instead of snapping to the station direction.");
             }
             finally
             {

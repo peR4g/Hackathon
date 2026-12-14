@@ -8,6 +8,8 @@ namespace Hackathon.Editor
     // и оверрайды клипов под каждую модель. Каждый префаб юнита — пустой корень с масштабом 1,
     // внутри модель, отмасштабированная до высоты 1 и посаженная ступнями на пол (y = 0).
     // Стрела — по центру, длиной 0.45 и остриём вперёд (+Z).
+    // Части моделей конвертируются в MeshFilter + MeshRenderer с одним материалом на сторону:
+    // материал врагов — отдельный ассет EnemyMaterial, материал союзников берётся из FBX.
     // Меню: Hackathon/Combat/Units - Build Unit Prefabs. Повторный запуск пересобирает ассеты.
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class UnitPrefabBuilder
@@ -16,8 +18,12 @@ namespace Hackathon.Editor
         private const string ModelsFolder = "Assets/_Project/Art/Models/Units";
         private const string PrefabsFolder = "Assets/_Project/Prefabs/Combat/Units";
         private const string AnimationsFolder = "Assets/_Project/Animations/Units";
-        private const string MaterialsFolder = "Assets/_Project/Art/Materials/Units";
         private const string ControllerPath = AnimationsFolder + "/UnitAnimator.controller";
+        private const string MaterialsFolder = "Assets/_Project/Art/Materials";
+        private const string EnemyMaterialPath = MaterialsFolder + "/EnemyMaterial.mat";
+        private const string ArrowMaterialPath = MaterialsFolder + "/PlayerArcherMat.mat";
+        private const string GeneratedMeshesFolder = ModelsFolder + "/GeneratedMeshes";
+        private const string FallbackIdleFbxPath = ModelsFolder + "/EnemySwordman.fbx";
         private const float UnitHeight = 1f;
         private const float ArrowLength = 0.45f;
 
@@ -30,19 +36,20 @@ namespace Hackathon.Editor
         {
             public string Name;
             public string FbxPath;
-            public string Palette;
+            public string MaterialPath;
+            public bool IsEnemy;
         }
 
-        // Модели юнитов и палитра-запаска: материал создаётся, только если у импортированной модели
-        // нет рабочего (это страховка от «розовых» юнитов, а не штатный путь).
+        // Модели юнитов и их общие внешние материалы: один материал на модель,
+        // чтобы включённый GPU instancing батчил одинаковые меши между юнитами.
         private static readonly UnitModel[] Models =
         {
-            new UnitModel { Name = "PlayersSwordman", FbxPath = ModelsFolder + "/PlayersSwordman.fbx", Palette = "knight_uv_palette" },
-            new UnitModel { Name = "PlayersSpearman", FbxPath = ModelsFolder + "/PlayersSpearman.fbx", Palette = "spearman_uv_palette" },
-            new UnitModel { Name = "PlayersArcher", FbxPath = ModelsFolder + "/PlayersArcher.fbx", Palette = "archer_uv_palette" },
-            new UnitModel { Name = "PlayersCrossbow", FbxPath = ModelsFolder + "/PlayersCrossbow.fbx", Palette = "crossbowman_uv_palette" },
-            new UnitModel { Name = "EnemySwordman", FbxPath = ModelsFolder + "/EnemySwordman.fbx", Palette = "warrior_uv_palette" },
-            new UnitModel { Name = "EnemyArcher", FbxPath = ModelsFolder + "/EnemyArcher.fbx", Palette = "archer_uv_palette" }
+            new UnitModel { Name = "PlayersSwordman", FbxPath = ModelsFolder + "/PlayersSwordman.fbx", MaterialPath = MaterialsFolder + "/PlayerSwordmanMat.mat" },
+            new UnitModel { Name = "PlayersSpearman", FbxPath = ModelsFolder + "/PlayersSpearman.fbx", MaterialPath = MaterialsFolder + "/PlayerSpearmanMat.mat" },
+            new UnitModel { Name = "PlayersArcher", FbxPath = ModelsFolder + "/PlayersArcher.fbx", MaterialPath = MaterialsFolder + "/PlayerArcherMat.mat" },
+            new UnitModel { Name = "PlayersCrossbow", FbxPath = ModelsFolder + "/PlayersCrossbow.fbx", MaterialPath = MaterialsFolder + "/PlayerCrossbowMat.mat" },
+            new UnitModel { Name = "EnemySwordman", FbxPath = ModelsFolder + "/EnemySwordman.fbx", MaterialPath = EnemyMaterialPath, IsEnemy = true },
+            new UnitModel { Name = "EnemyArcher", FbxPath = ModelsFolder + "/EnemyArcher.fbx", MaterialPath = EnemyMaterialPath, IsEnemy = true }
         };
 
         [MenuItem(MenuPath)]
@@ -50,7 +57,6 @@ namespace Hackathon.Editor
         {
             EnsureFolderPath(PrefabsFolder);
             EnsureFolderPath(AnimationsFolder);
-            EnsureFolderPath(MaterialsFolder);
 
             AnimatorController controller = BuildBaseController();
             if (controller == null)
@@ -62,13 +68,15 @@ namespace Hackathon.Editor
             int built = 0;
             for (int i = 0; i < Models.Length; i++)
             {
-                if (BuildUnitPrefab(Models[i], controller))
+                Material material = ResolveMaterial(Models[i]);
+                if (material != null && BuildUnitPrefab(Models[i], controller, material))
                 {
                     built++;
                 }
             }
 
-            if (BuildArrowPrefab())
+            Material arrowMaterial = ResolveArrowMaterial();
+            if (arrowMaterial != null && BuildArrowPrefab(arrowMaterial))
             {
                 built++;
             }
@@ -163,7 +171,14 @@ namespace Hackathon.Editor
             AnimationClip idle = FindClip(model.FbxPath, "Idle");
             if (idle == null)
             {
-                idle = FindClip(model.FbxPath, "Walk"); // у PlayersSwordman нет Idle — стоит на месте его Walk
+                // У PlayersSwordman нет своего Idle. Иначе он вечно проигрывает Walk и выглядит
+                // бегущим на месте; берём Idle с такой же Generic-скелеткой.
+                idle = FindClip(FallbackIdleFbxPath, "Idle");
+            }
+
+            if (idle == null)
+            {
+                idle = FindClip(model.FbxPath, "Walk");
             }
 
             AnimationClip walk = FindClip(model.FbxPath, "Walk");
@@ -220,7 +235,7 @@ namespace Hackathon.Editor
 
         // ---------- Префабы ----------
 
-        private static bool BuildUnitPrefab(UnitModel model, AnimatorController baseController)
+        private static bool BuildUnitPrefab(UnitModel model, AnimatorController baseController, Material material)
         {
             GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(model.FbxPath);
             if (asset == null)
@@ -239,6 +254,10 @@ namespace Hackathon.Editor
             // (у стрелы, например, масштаб 0.0004/0.0161/0.0138), и сброс их ломает форму.
             GameObject instance = (GameObject)Object.Instantiate(asset);
             instance.name = model.Name + "Model";
+
+            // Сначала убираем скиннинг: MeshRenderer меряет точный меш, без запаса AABB скиннинга,
+            // поэтому рост 1 получается без погрешности.
+            UnitPartConverter.Convert(instance, material, GeneratedMeshesFolder + "/" + model.Name);
 
             if (!TryGetBounds(instance, out Bounds bounds) || bounds.size.y <= 0.0001f)
             {
@@ -266,7 +285,6 @@ namespace Hackathon.Editor
                 -rotatedCenter.z);
 
             RemoveForbiddenComponents(root);
-            EnsureUsableMaterials(instance, model);
 
             Animator animator = instance.GetComponent<Animator>();
             if (animator == null)
@@ -296,7 +314,7 @@ namespace Hackathon.Editor
             return true;
         }
 
-        private static bool BuildArrowPrefab()
+        private static bool BuildArrowPrefab(Material material)
         {
             string fbxPath = ModelsFolder + "/Arrow.fbx";
             GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
@@ -328,6 +346,12 @@ namespace Hackathon.Editor
             calibrator.transform.localPosition = -(rotation * (bounds.center * scale));
 
             RemoveForbiddenComponents(root);
+
+            Renderer[] arrowRenderers = root.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < arrowRenderers.Length; i++)
+            {
+                arrowRenderers[i].sharedMaterial = material;
+            }
 
             string prefabPath = PrefabsFolder + "/Arrow.prefab";
             PrefabUtility.SaveAsPrefabAsset(root, prefabPath, out bool success);
@@ -383,66 +407,69 @@ namespace Hackathon.Editor
             }
         }
 
-        // Штатный импорт уже даёт URP Lit с палитрой; материал создаётся только для слотов,
-        // где материала нет или он сломан (InternalErrorShader/без текстуры).
-        private static void EnsureUsableMaterials(GameObject instance, UnitModel model)
+        // Материал модели — внешний ассет из Art/Materials. GPU instancing включается всегда:
+        // одинаковые меши одного юнита батчатся между экземплярами, а не рисуются по одному.
+        private static Material ResolveMaterial(UnitModel model)
         {
-            Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < renderers.Length; i++)
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(model.MaterialPath);
+            if (material == null && model.IsEnemy)
             {
-                Material[] materials = renderers[i].sharedMaterials;
-                bool changed = false;
-                for (int m = 0; m < materials.Length; m++)
-                {
-                    if (IsUsable(materials[m]))
-                    {
-                        continue;
-                    }
-
-                    materials[m] = GetFallbackMaterial(model);
-                    changed = true;
-                }
-
-                if (changed)
-                {
-                    renderers[i].sharedMaterials = materials;
-                }
-            }
-        }
-
-        private static bool IsUsable(Material material)
-        {
-            return material != null
-                && material.shader != null
-                && material.shader.name != "Hidden/InternalErrorShader"
-                && material.mainTexture != null;
-        }
-
-        private static Material GetFallbackMaterial(UnitModel model)
-        {
-            string path = MaterialsFolder + "/" + model.Name + ".mat";
-            Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (existing != null)
-            {
-                return existing;
+                material = CreateEnemyMaterial();
             }
 
+            if (material == null)
+            {
+                Debug.LogError($"[UnitPrefabBuilder] Material '{model.MaterialPath}' was not found.");
+                return null;
+            }
+
+            EnableInstancing(material);
+            return material;
+        }
+
+        private static Material ResolveArrowMaterial()
+        {
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(ArrowMaterialPath);
+            if (material == null)
+            {
+                Debug.LogError($"[UnitPrefabBuilder] Arrow material '{ArrowMaterialPath}' was not found.");
+                return null;
+            }
+
+            EnableInstancing(material);
+            return material;
+        }
+
+        private static void EnableInstancing(Material material)
+        {
+            if (material.enableInstancing)
+            {
+                return;
+            }
+
+            material.enableInstancing = true;
+            EditorUtility.SetDirty(material);
+        }
+
+        // Страховка для свежего клона без EnemyMaterial: материал врагов из warrior-палитры.
+        private static Material CreateEnemyMaterial()
+        {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null)
             {
-                Debug.LogError("[UnitPrefabBuilder] URP Lit shader was not found; the fallback material is unavailable.");
+                Debug.LogError("[UnitPrefabBuilder] URP Lit shader was not found; EnemyMaterial is unavailable.");
                 return null;
             }
 
             Material material = new Material(shader);
-            material.name = model.Name;
-            Texture2D palette = AssetDatabase.LoadAssetAtPath<Texture2D>(ModelsFolder + "/" + model.Palette + ".png");
+            material.name = "EnemyMaterial";
+            Texture2D palette = AssetDatabase.LoadAssetAtPath<Texture2D>(ModelsFolder + "/warrior_uv_palette.png");
             if (palette != null)
             {
                 material.SetTexture("_BaseMap", palette);
             }
 
-            AssetDatabase.CreateAsset(material, path);
+            AssetDatabase.CreateAsset(material, EnemyMaterialPath);
             return material;
         }
 
