@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 69f90682682452d4c935b006f8105be9
+guid: 36e3f57310909624386d37580462858d
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: -5338228066037018045
-    second: Anastasia_0
+      213: -4440332605141872122
+    second: Anastacia1_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -37,16 +37,16 @@ TextureImporter:
   maxTextureSize: 2048
   textureSettings:
     serializedVersion: 2
-    filterMode: 1
+    filterMode: 0
     aniso: 1
     mipBias: 0
     wrapU: 1
     wrapV: 1
-    wrapW: 1
+    wrapW: 0
   nPOTScale: 0
   lightmap: 0
   compressionQuality: 50
-  spriteMode: 1
+  spriteMode: 2
   spriteExtrude: 1
   spriteMeshType: 1
   alignment: 0
@@ -102,23 +102,23 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: Anastasia_0
+      name: Anastacia1_0
       rect:
         serializedVersion: 2
         x: 0
-        y: 0
-        width: 1920
-        height: 1080
+        y: 128
+        width: 70
+        height: 72
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: 342d7d96bddcae5b0800000000000000
-      internalID: -5338228066037018045
+      spriteID: 6021fe18505c062c0800000000000000
+      internalID: -4440332605141872122
       vertices: []
       indices: 
       edges: []
@@ -127,7 +127,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 5e97eb03825dee720800000000000000
+    spriteID: e46059e7d1a9f574eaa58035da48f620
     internalID: 0
     vertices: []
     indices: 
@@ -136,7 +136,8 @@ TextureImporter:
     secondaryTextures: []
     spriteCustomMetadata:
       entries: []
-    nameFileIdTable: {}
+    nameFileIdTable:
+      Anastacia1_0: -4440332605141872122
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 
