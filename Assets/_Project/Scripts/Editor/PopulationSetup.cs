@@ -28,7 +28,6 @@ namespace Hackathon.Editor
         private const string PopulationChangedPath = EventsFolder + "/PopulationChanged.asset";
         private const string HousePath = BuildingsFolder + "/HouseConfig.asset";
         private const string TownHallPath = BuildingsFolder + "/TownHallConfig.asset";
-        private const string ChurchPath = BuildingsFolder + "/ChurchConfig.asset";
         private const string BarracksPath = BuildingsFolder + "/BarracksConfig.asset";
         private const string UnitCatalogPath = CombatFolder + "/UnitCatalog.asset";
         private const string EconomyConfigPath = ConfigsFolder + "/DefaultEconomyConfig.asset";
@@ -53,7 +52,6 @@ namespace Hackathon.Editor
             GameEvent populationChanged = EnsurePopulationChangedEvent();
             HousingBuildingConfig house = MigrateHouse();
             RewireBoosterTarget(TownHallPath, house);
-            RewireBoosterTarget(ChurchPath, house);
             UpdateBarracks();
             UpdateUnitCatalog();
             UpdateEconomy();

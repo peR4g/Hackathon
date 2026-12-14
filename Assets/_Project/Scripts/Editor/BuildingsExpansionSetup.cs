@@ -34,13 +34,13 @@ namespace Hackathon.Editor
             "Assets/_Project/Scenes/TestScenes/MaksimScene.unity"
         };
 
-        // Порядок палитры: Economy 8, Military 3, Defense 3.
+        // Порядок палитры: Economy 7, Military 2, Defense 3.
         private static readonly string[] PaletteConfigNames =
         {
-            "FarmConfig", "HouseConfig", "MillConfig", "ChurchConfig",
+            "FarmConfig", "HouseConfig", "MillConfig",
             "MineConfig", "LumberCampConfig", "SawmillConfig", "SmithyConfig",
-            "BarracksConfig", "RangedBarracksConfig", "StableConfig",
-            "WatchtowerConfig", "TrebuchetConfig", "BarricadeConfig"
+            "BarracksConfig", "RangedBarracksConfig",
+            "WatchtowerConfig", "MortarConfig", "BarricadeConfig"
         };
 
         [MenuItem("Hackathon/Buildings - Create Plan B Assets")]
@@ -79,18 +79,8 @@ namespace Hackathon.Editor
                     new ResourceAmount(ResourceType.Iron, 20)
                 },
                 MilitaryColor);
-            EnsureRecruitBuilding(
-                "Stable", "stable", "Stable", new[] { "knight" },
-                new[]
-                {
-                    new ResourceAmount(ResourceType.Wood, 40),
-                    new ResourceAmount(ResourceType.Iron, 25),
-                    new ResourceAmount(ResourceType.Food, 10)
-                },
-                MilitaryColor);
-
             EnsureAttackBuilding(
-                "Trebuchet", "trebuchet", "Trebuchet", 25f, 10f, 3f, 1.5f,
+                "Mortar", "mortar", "Mortar", 25f, 10f, 3f, 1.5f,
                 new[] { new ResourceAmount(ResourceType.Wood, 30), new ResourceAmount(ResourceType.Iron, 30) },
                 DefenseColor);
             EnsureBarrierBuilding(
@@ -333,7 +323,6 @@ namespace Hackathon.Editor
             SetExistingCategory("FarmConfig", BuildingCategory.Economy);
             SetExistingCategory("HouseConfig", BuildingCategory.Economy);
             SetExistingCategory("MillConfig", BuildingCategory.Economy);
-            SetExistingCategory("ChurchConfig", BuildingCategory.Economy);
             SetExistingCategory("TownHallConfig", BuildingCategory.Economy);
             SetExistingCategory("WatchtowerConfig", BuildingCategory.Defense);
 
@@ -347,8 +336,9 @@ namespace Hackathon.Editor
             SerializedObject serialized = new SerializedObject(barracks);
             serialized.FindProperty("_category").intValue = (int)BuildingCategory.Military;
             SerializedProperty ids = serialized.FindProperty("_unlockedUnitIds");
-            ids.arraySize = 1;
+            ids.arraySize = 2;
             ids.GetArrayElementAtIndex(0).stringValue = "melee";
+            ids.GetArrayElementAtIndex(1).stringValue = "knight";
             serialized.FindProperty("_maxUnits").intValue = 5;
             SetCosts(serialized.FindProperty("_buildCost"), new[]
             {
@@ -416,7 +406,7 @@ namespace Hackathon.Editor
             units.arraySize++;
             SerializedProperty entry = units.GetArrayElementAtIndex(units.arraySize - 1);
             entry.FindPropertyRelative("_id").stringValue = "knight";
-            entry.FindPropertyRelative("_displayName").stringValue = "Рыцарь";
+            entry.FindPropertyRelative("_displayName").stringValue = "Копейщик";
             entry.FindPropertyRelative("_config").objectReferenceValue = knight;
             SetCosts(entry.FindPropertyRelative("_cost"), new[]
             {

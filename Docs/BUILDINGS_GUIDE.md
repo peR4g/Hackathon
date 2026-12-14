@@ -55,16 +55,14 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `FarmConfig` | `Wood`: 10 | пусто |
 | `HouseConfig` | `Wood`: 15, `Food`: 5 | пусто |
 | `MillConfig` | `Wood`: 20, `Iron`: 5 | пусто |
-| `ChurchConfig` | `Wood`: 25, `Iron`: 10 | пусто |
 | `MineConfig` | `Wood`: 20, `Food`: 10 | пусто |
 | `LumberCampConfig` | `Wood`: 10, `Food`: 10 | пусто |
 | `SawmillConfig` | `Wood`: 25, `Iron`: 5 | пусто |
 | `SmithyConfig` | `Wood`: 20, `Iron`: 10 | пусто |
 | `BarracksConfig` | `Wood`: 30, `Iron`: 15 | пусто |
 | `RangedBarracksConfig` | `Wood`: 35, `Iron`: 20 | пусто |
-| `StableConfig` | `Wood`: 40, `Iron`: 25, `Food`: 10 | пусто |
 | `WatchtowerConfig` | `Wood`: 20, `Iron`: 20, `Trophies`: 5 | пусто |
-| `TrebuchetConfig` | `Wood`: 30, `Iron`: 30, `Trophies`: 15 | пусто |
+| `MortarConfig` | `Wood`: 30, `Iron`: 30, `Trophies`: 15 | пусто |
 | `BarricadeConfig` | `Wood`: 10, `Trophies`: 2 | пусто |
 | `TownHallConfig` | пусто | пусто |
 - Трофеи для Defense-зданий начисляет `TrophySystem` (`Runtime/Combat/`): +1 за каждого убитого врага; союзники трофеев не дают, а убийца не важен (меч, башня или AoE).
@@ -80,9 +78,9 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_minRange` конечный `>= 0` и строго `< _range`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
 
 - `CanBoost(target)` сравнивает **ассет** (ссылку на конфиг), а не класс: бустер с целью `FarmConfig` не действует на другой `ResourceBuildingConfig`.
-- Стрельбу Attack-зданий ведёт `TowerDefenseSystem` (Combat): раз в `AttackInterval` оно бьёт ближайшего врага в кольце `MinRange <= d <= Range`, при `IsAoe` — ещё и врагов в `AoeRadius` вокруг основной цели. Враг внутри `MinRange` (мёртвая зона) пропускается, даже если он ближе; граница включительна; `MinRange = 0` — прежнее поведение. AoE-сплэш по мёртвой зоне не фильтруется. Требушет бросает шар `Assets/_Project/Prefabs/Combat/TrebuchetProjectile.prefab` по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник (`_projectilePrefab`, по умолчанию кубик-трассер). Урон при этом наносится мгновенно.
+- Стрельбу Attack-зданий ведёт `TowerDefenseSystem` (Combat): раз в `AttackInterval` оно бьёт ближайшего врага в кольце `MinRange <= d <= Range`, при `IsAoe` — ещё и врагов в `AoeRadius` вокруг основной цели. Враг внутри `MinRange` (мёртвая зона) пропускается, даже если он ближе; граница включительна; `MinRange = 0` — прежнее поведение. AoE-сплэш по мёртвой зоне не фильтруется. Мортира бросает шар `Assets/_Project/Prefabs/Combat/MortarProjectile.prefab` по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник (`_projectilePrefab`, по умолчанию кубик-трассер). Урон при этом наносится мгновенно.
 - Радиусы `Range`/`MinRange`/`AoeRadius` заданы в **клетках** и умножаются на `Grid.CellSize` и в таргетинге, и в кольце подсветки; `Damage` — `float` за удар, `AttackInterval` — секунды. Кольцо (`RangeIndicatorView` на `RangeIndicator.prefab`, зелёный аннулус на `y = 0.03`) показывается при наведении на поставленную башню и в режиме постройки (preview приоритетнее), скрывается над UI, в сносе и вне `Playing`; меш пересобирается только при смене пары радиусов. Материал/префаб собирает `Hackathon/Combat/Build Range Indicator Prefab`.
-- Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости; отряд всегда полного состава — воинов 5, лучников 4, число не выбирается (`_maxQueueSize` сейчас ни на что не влияет). В каталоге две записи: `melee` → `AllyConfig` и `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
+- Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости; отряд всегда полного состава — воинов 5, лучников 4, число не выбирается (`_maxQueueSize` сейчас ни на что не влияет). В каталоге три записи: `melee` → `AllyConfig`, `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены) и `knight` → `KnightConfig` (в панели найма — «Копейщик», нанимается в казарме мечников). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
 
 ## 4. `BuildingSystem`: как пользоваться
 `BuildingSystem` — pure C#, создаётся и тикается из `GridBootstrapper` (в будущем — `GameBootstrapper`), очищается через `Dispose()`.
@@ -161,19 +159,17 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ScriptableObjects/Configs/Buildings/FarmConfig.asset` | `ResourceBuildingConfig` | «Ферма»: `Food`, выход 8; Economy, клавиша `1` |
 | `ScriptableObjects/Configs/Buildings/HouseConfig.asset` | `ResourceBuildingConfig` | «Дом»: `People`, выход 5; Economy, клавиша `2` |
 | `ScriptableObjects/Configs/Buildings/MillConfig.asset` | `BoosterBuildingConfig` | «Мельница»: radius 1, +25 % → `FarmConfig`; Economy, клавиша `3` |
-| `ScriptableObjects/Configs/Buildings/ChurchConfig.asset` | `BoosterBuildingConfig` | «Церковь»: radius 1, +20 % → `HouseConfig`; Economy, клавиша `4` |
-| `ScriptableObjects/Configs/Buildings/MineConfig.asset` | `ResourceBuildingConfig` | «Шахта»: `Iron`; Economy, клавиша `5` |
-| `ScriptableObjects/Configs/Buildings/LumberCampConfig.asset` | `ResourceBuildingConfig` | «Лесопилка»: `Wood`; Economy, клавиша `6` |
-| `ScriptableObjects/Configs/Buildings/SawmillConfig.asset` | `BoosterBuildingConfig` | «Пилорама»: буст лесопилки; Economy, клавиша `7` |
-| `ScriptableObjects/Configs/Buildings/SmithyConfig.asset` | `BoosterBuildingConfig` | «Кузница»: буст шахты; Economy, клавиша `8` |
-| `ScriptableObjects/Configs/Buildings/BarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма»: id `melee`, очередь 5; Military, клавиша `1` |
+| `ScriptableObjects/Configs/Buildings/MineConfig.asset` | `ResourceBuildingConfig` | «Шахта»: `Iron`; Economy, клавиша `4` |
+| `ScriptableObjects/Configs/Buildings/LumberCampConfig.asset` | `ResourceBuildingConfig` | «Лесопилка»: `Wood`; Economy, клавиша `5` |
+| `ScriptableObjects/Configs/Buildings/SawmillConfig.asset` | `BoosterBuildingConfig` | «Пилорама»: буст лесопилки; Economy, клавиша `6` |
+| `ScriptableObjects/Configs/Buildings/SmithyConfig.asset` | `BoosterBuildingConfig` | «Кузница»: буст шахты; Economy, клавиша `7` |
+| `ScriptableObjects/Configs/Buildings/BarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма»: id `melee`, `knight` («Копейщик»), очередь 5; Military, клавиша `1` |
 | `ScriptableObjects/Configs/Buildings/RangedBarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма лучников»: id `archer`, очередь 5; Military, клавиша `2` |
-| `ScriptableObjects/Configs/Buildings/StableConfig.asset` | `RecruitBuildingConfig` | «Конюшня»: id `knight`, очередь 5; Military, клавиша `3` |
 | `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | «Сторожевая башня»: урон 8, радиус 6, мёртвая зона 1, интервал 1.0, AoE 0; Defense, клавиша `1` |
-| `ScriptableObjects/Configs/Buildings/TrebuchetConfig.asset` | `AttackBuildingConfig` | «Требушет»: урон 25, радиус 10, мёртвая зона 3, интервал 3, AoE 1.5; Defense, клавиша `2` |
+| `ScriptableObjects/Configs/Buildings/MortarConfig.asset` | `AttackBuildingConfig` | «Мортира»: урон 25, радиус 10, мёртвая зона 3, интервал 3, AoE 1.5; Defense, клавиша `2` |
 | `ScriptableObjects/Configs/Buildings/BarricadeConfig.asset` | `BarrierBuildingConfig` | «Баррикада»: `_maxHp` 300, блокирует клетку; Defense, клавиша `3` |
-| `Art/Materials/Building_<Name>_Placeholder.mat` (7 шт.) | URP Lit | цвет по роли: ратуша белая, resource зелёный, booster жёлтый, recruit синий, attack красный |
-| `Prefabs/Buildings/<Name>_Placeholder.prefab` (7 шт.) | prefab | 1×1 cube без коллайдеров; ратуша — 3×3, pivot в центре футпринта |
+| `Art/Materials/Buildings.mat` | URP Lit | единый атлас `Art/Textures/Buildings.png` для всех моделей зданий |
+| `Prefabs/Buildings/<Name>_Placeholder.prefab` (12 шт.) | prefab | меши моделей внутри префаба, без коллайдеров; 1×1, ратуша — 3×3, низ на `y = 0` |
 | `ScriptableObjects/Configs/Walls/InnerWallConfig.asset` | `WallConfig` | inner ring (`InnerWall` + `InnerCorner`); `_gatePrefab` = `InnerGate.prefab`; `_gateMaxHp = 200`; `_gateSides = WallGateSides.All` |
 | `ScriptableObjects/Configs/Walls/OuterWallConfig.asset` | `WallConfig` | outer ring (`OuterWall` + `OuterCorner`); `_gatePrefab` = `OuterGate.prefab`; `_gateMaxHp = 200`; `_gateSides = WallGateSides.All` |
 | `Art/Models/walls/` (`Wall`, `Tower`, `Gates`, `OuterWall`, `OuterCorner`, `OuterGates`) | FBX | 3D-модели стен со встроенными URP Lit материалами (дополнительные `.mat` не создавались) |

@@ -21,11 +21,13 @@ namespace Hackathon.Editor
         {
             public readonly string ConfigPath;
             public readonly string ModelPath;
+            public readonly float Sink;
 
-            public Entry(string configPath, string modelPath)
+            public Entry(string configPath, string modelPath, float sink = 0f)
             {
                 ConfigPath = configPath;
                 ModelPath = modelPath;
+                Sink = sink;
             }
         }
 
@@ -61,10 +63,11 @@ namespace Hackathon.Editor
                 new Entry(ConfigFolder + "HouseConfig.asset", ModelFolder + "House.fbx"),
                 new Entry(ConfigFolder + "FarmConfig.asset", ModelFolder + "Field.fbx"),
                 new Entry(ConfigFolder + "LumberCampConfig.asset", ModelFolder + "Forest.fbx"),
-                new Entry(ConfigFolder + "MineConfig.asset", ModelFolder + "Mine.fbx"),
+                // Скала шахты стоит на узкой нижней грани — чуть вкапываем, иначе выглядит парящей.
+                new Entry(ConfigFolder + "MineConfig.asset", ModelFolder + "Mine.fbx", 0.08f),
                 new Entry(ConfigFolder + "SmithyConfig.asset", ModelFolder + "Smith.fbx"),
                 new Entry(ConfigFolder + "WatchtowerConfig.asset", ModelFolder + "Watchtower.fbx"),
-                new Entry(ConfigFolder + "TrebuchetConfig.asset", ModelFolder + "Mortar.fbx"),
+                new Entry(ConfigFolder + "MortarConfig.asset", ModelFolder + "Mortar.fbx"),
                 new Entry(ConfigFolder + "BarracksConfig.asset", ModelFolder + "BarracksMelee.fbx"),
                 new Entry(ConfigFolder + "RangedBarracksConfig.asset", ModelFolder + "BarracksRanged.fbx"),
                 new Entry(ConfigFolder + "MillConfig.asset", ModelFolder + "Mill.fbx"),
@@ -143,7 +146,7 @@ namespace Hackathon.Editor
                 // Пивот модели стоит в нуле, поэтому границы масштабируются вокруг него.
                 Vector3 scaledCenter = bounds.center * factor;
                 Vector3 scaledMin = bounds.min * factor;
-                model.transform.localPosition = new Vector3(-scaledCenter.x, -scaledMin.y, -scaledCenter.z);
+                model.transform.localPosition = new Vector3(-scaledCenter.x, -scaledMin.y - entry.Sink, -scaledCenter.z);
 
                 for (int i = 0; i < renderers.Length; i++)
                 {

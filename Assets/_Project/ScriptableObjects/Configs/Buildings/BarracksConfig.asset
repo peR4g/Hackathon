@@ -27,4 +27,5 @@ MonoBehaviour:
   _housingCapacity: 0
   _unlockedUnitIds:
   - melee
+  - knight
   _maxUnits: 5
