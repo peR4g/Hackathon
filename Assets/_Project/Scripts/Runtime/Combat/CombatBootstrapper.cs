@@ -60,6 +60,8 @@ namespace Hackathon.Combat
         [SerializeField] private GameObject _towerProjectilePrefab;
         [Tooltip("Префаб полосы здоровья юнита. Пусто — юниты остаются без полосы (headless-тесты)")]
         [SerializeField] private UnitHealthBarView _healthBarPrefab;
+        [Tooltip("Материал табличек клеток на полу (станции и точки армии). Пусто — в билде кубик CreatePrimitive фиолетовый: встроенный материал вырезается")]
+        [SerializeField] private Material _armyPointPlateMaterial;
 
         [Header("Сетка карты")]
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
@@ -1156,10 +1158,7 @@ namespace Hackathon.Combat
 
             // табличка на полу, как у станций сцены: видно, куда поставлена точка армии
             Vector3 center = _grid.CellToWorldCenter(cell);
-            GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            plate.name = "Точка армии (найм " + _recruitedArmies + ")";
-            plate.transform.position = new Vector3(center.x, center.y + StationPlateThickness * 0.5f, center.z);
-            plate.transform.localScale = new Vector3(_grid.CellSize * 0.9f, StationPlateThickness, _grid.CellSize * 0.9f);
+            GameObject plate = CreatePlate("Точка армии (найм " + _recruitedArmies + ")", center);
             _armyPointPlates.Add(cell, plate);
 
             GameLog.Info(LogCategory.Gameplay,
@@ -1242,12 +1241,26 @@ namespace Hackathon.Combat
                 }
 
                 Vector3 center = _grid.CellToWorldCenter(cell);
-                GameObject placeholder = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                placeholder.name = "Станция армии " + (i + 1) + " (плейсхолдер)";
-                placeholder.transform.position = new Vector3(center.x, center.y + StationPlateThickness * 0.5f, center.z);
-                placeholder.transform.localScale = new Vector3(
-                    _grid.CellSize * 0.9f, StationPlateThickness, _grid.CellSize * 0.9f);
+                CreatePlate("Станция армии " + (i + 1) + " (плейсхолдер)", center);
             }
+        }
+
+        // Табличка клетки на полу: кубик 0.9 клетки толщиной StationPlateThickness. Материал — ассет из сцены:
+        // у кубика CreatePrimitive в билде нет материала (встроенный вырезается), и он рисуется фиолетовым.
+        private GameObject CreatePlate(string name, Vector3 center)
+        {
+            GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plate.name = name;
+            plate.transform.position = new Vector3(center.x, center.y + StationPlateThickness * 0.5f, center.z);
+            plate.transform.localScale = new Vector3(_grid.CellSize * 0.9f, StationPlateThickness, _grid.CellSize * 0.9f);
+
+            MeshRenderer meshRenderer = plate.GetComponent<MeshRenderer>();
+            if (meshRenderer != null && _armyPointPlateMaterial != null)
+            {
+                meshRenderer.sharedMaterial = _armyPointPlateMaterial;
+            }
+
+            return plate;
         }
 
         // Главная цель врагов — ратуша: BuildingSystem создаёт её первой. false — ратуши в постройках нет.
