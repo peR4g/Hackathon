@@ -8,10 +8,11 @@ namespace Hackathon.Buildings
     public struct StartingBuilding
     {
         [SerializeField] private BuildingConfigBase _config;
-        [SerializeField] private Vector2Int _cell;
+        [Tooltip("Смещение от центра сетки: клетка = CenterCell + Offset, поэтому размер карты можно менять")]
+        [SerializeField] private Vector2Int _offset;
 
         public BuildingConfigBase Config => _config;
 
-        public Vector2Int Cell => _cell;
+        public Vector2Int Offset => _offset;
     }
 }

@@ -360,10 +360,18 @@ namespace Hackathon.Grid
                     continue;
                 }
 
-                if (!_buildingSystem.TryPlacePreplaced(start.Config, start.Cell, out BuildingBase placed))
+                // Смещение от центра, а не абсолютная клетка: карта и inner могут меняться.
+                // При маленьком inner прижимаем здание к краю, чтобы оно осталось внутри базы.
+                int innerHalfX = (_grid.Layout.InnerZoneRect.width - 1) / 2;
+                int innerHalfY = (_grid.Layout.InnerZoneRect.height - 1) / 2;
+                Vector2Int offset = new Vector2Int(
+                    Mathf.Clamp(start.Offset.x, -innerHalfX, innerHalfX),
+                    Mathf.Clamp(start.Offset.y, -innerHalfY, innerHalfY));
+                Vector2Int cell = _grid.CenterCell + offset;
+                if (!_buildingSystem.TryPlacePreplaced(start.Config, cell, out BuildingBase placed))
                 {
                     GameLog.Error(LogCategory.Gameplay,
-                        $"{nameof(GridBootstrapper)}: starting building '{start.Config.Id}' at {start.Cell} was rejected.");
+                        $"{nameof(GridBootstrapper)}: starting building '{start.Config.Id}' at {cell} was rejected.");
                     continue;
                 }
 

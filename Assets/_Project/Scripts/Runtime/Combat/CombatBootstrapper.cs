@@ -182,6 +182,7 @@ namespace Hackathon.Combat
             }
 
             _deployment = new CombatDeployment(_grid);
+            FitAllyLayoutToGrid();
             RefreshMarkerTransforms();
             ApplyForbiddenZones();
             CollectWallBounds();
@@ -384,6 +385,108 @@ namespace Hackathon.Combat
             {
                 RefreshMarker(_gateMarkers[i]);
             }
+        }
+
+        // Подгоняет точки армии союзников под текущий inner: авторские смещения по оси атаки
+        // сохраняются, а глубина (край базы или стена) считается от InnerZoneRect. Поэтому
+        // размер карты и inner можно менять без правки сцены.
+        private void FitAllyLayoutToGrid()
+        {
+            Hackathon.Grid.GridLayout layout = _grid.Layout;
+            Vector2Int center = layout.CenterCell;
+            int innerHalfX = (layout.InnerZoneRect.width - 1) / 2;
+            int innerHalfY = (layout.InnerZoneRect.height - 1) / 2;
+
+            for (int i = 0; i < _allySpawnPoints.Length; i++)
+            {
+                ArmyPoint point = _allySpawnPoints[i];
+                if (point == null || point.UnitConfig == null)
+                {
+                    continue;
+                }
+
+                Vector2Int spawnCell;
+                if (!_deployment.TryGetCellPosition(point.transform.position, out spawnCell, out _))
+                {
+                    continue; // вне карты — дальше валидация напишет понятную ошибку
+                }
+
+                Transform station = GetStationMarker(i);
+                Vector2Int stationCell = spawnCell;
+                if (station != null)
+                {
+                    _deployment.TryGetCellPosition(station.position, out stationCell, out _);
+                }
+
+                Vector2Int spawnOffset = spawnCell - center;
+                Vector2Int stationOffset = stationCell - center;
+                bool wall = point.UnitConfig.WallOnly;
+                FitAllyOffset(ref spawnOffset, innerHalfX, innerHalfY, wall, false);
+                FitAllyOffset(ref stationOffset, innerHalfX, innerHalfY, wall, true);
+
+                Vector2Int fittedSpawn = center + spawnOffset;
+                Vector2Int fittedStation = center + stationOffset;
+                point.transform.position = _grid.CellToWorldCenter(fittedSpawn);
+                if (station != null)
+                {
+                    station.position = _grid.CellToWorldCenter(fittedStation);
+                }
+
+                ApplyMarkerCells(point.transform, fittedSpawn);
+                if (station != null)
+                {
+                    ApplyMarkerCells(station, fittedStation);
+                }
+            }
+        }
+
+        private static void FitAllyOffset(ref Vector2Int offset, int innerHalfX, int innerHalfY, bool wall, bool station)
+        {
+            bool vertical = Mathf.Abs(offset.y) >= Mathf.Abs(offset.x);
+            int sign = vertical ? (offset.y < 0 ? -1 : 1) : (offset.x < 0 ? -1 : 1);
+            int half = vertical ? innerHalfY : innerHalfX;
+            int acrossHalf = vertical ? innerHalfX : innerHalfY;
+
+            if (wall)
+            {
+                int depth = station ? half + 1 : half;
+                if (vertical)
+                {
+                    offset.y = sign * depth;
+                    offset.x = Mathf.Clamp(offset.x, -acrossHalf, acrossHalf);
+                }
+                else
+                {
+                    offset.x = sign * depth;
+                    offset.y = Mathf.Clamp(offset.y, -acrossHalf, acrossHalf);
+                }
+
+                return;
+            }
+
+            int limit = station ? Mathf.Max(0, half - 1) : half;
+            int magnitude = Mathf.Min(Mathf.Abs(vertical ? offset.y : offset.x), limit);
+            if (vertical)
+            {
+                offset.y = sign * magnitude;
+            }
+            else
+            {
+                offset.x = sign * magnitude;
+            }
+        }
+
+        private static void ApplyMarkerCells(Transform marker, Vector2Int cell)
+        {
+            CombatGridMarker cells = marker.GetComponent<CombatGridMarker>();
+            if (cells == null || !cells.HasCells)
+            {
+                return;
+            }
+
+            Vector3Int size = cells.SizeCells;
+            Vector2Int min = new Vector2Int(cell.x - size.x / 2, cell.y - size.z / 2);
+            cells.SetCells(min, size);
         }
 
         private void RefreshMarker(Transform marker)

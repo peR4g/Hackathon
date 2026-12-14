@@ -29,25 +29,25 @@ namespace Hackathon.Editor
         private const int MeleeCount = 5;
         private const int ArcherCount = 1;
 
-        // Клетки считаются от центра сетки 101x101 (центр — (50, 50)); юг — меньший Y.
-        private static readonly Vector2Int MeleeSpawnCell = new Vector2Int(50, 44);
-        private static readonly Vector2Int MeleeStationCell = new Vector2Int(50, 45);
+        // Смещения от центра сетки; глубина армии подстраивается под InnerZoneSize в рантайме.
+        private static readonly Vector2Int MeleeSpawnOffset = new Vector2Int(0, -6);
+        private static readonly Vector2Int MeleeStationOffset = new Vector2Int(0, -5);
 
-        private static readonly Vector2Int[] ArcherSpawnCells =
+        private static readonly Vector2Int[] ArcherSpawnOffsets =
         {
-            new Vector2Int(47, 41), new Vector2Int(48, 41), new Vector2Int(49, 41),
-            new Vector2Int(51, 41), new Vector2Int(52, 41)
+            new Vector2Int(-3, -6), new Vector2Int(-2, -6), new Vector2Int(-1, -6),
+            new Vector2Int(1, -6), new Vector2Int(2, -6)
         };
 
-        private static readonly Vector2Int[] ArcherStationCells =
+        private static readonly Vector2Int[] ArcherStationOffsets =
         {
-            new Vector2Int(47, 39), new Vector2Int(48, 39), new Vector2Int(49, 39),
-            new Vector2Int(51, 39), new Vector2Int(52, 39)
+            new Vector2Int(-3, -7), new Vector2Int(-2, -7), new Vector2Int(-1, -7),
+            new Vector2Int(1, -7), new Vector2Int(2, -7)
         };
 
-        private static readonly Vector2Int[] StartingBuildingCells =
+        private static readonly Vector2Int[] StartingBuildingOffsets =
         {
-            new Vector2Int(45, 45), new Vector2Int(55, 45), new Vector2Int(45, 55), new Vector2Int(55, 55)
+            new Vector2Int(-5, -5), new Vector2Int(5, -5), new Vector2Int(-5, 5), new Vector2Int(5, 5)
         };
 
         [MenuItem(MenuPath)]
@@ -110,7 +110,7 @@ namespace Hackathon.Editor
             EditorSceneManager.SaveScene(scene);
             EnsureBuildSettingsEntry();
             AssetDatabase.SaveAssets();
-            Debug.Log("MainSceneSetup: Main.unity rebuilt (101x101 grid, 21x21 base, 2 houses + 2 farms, 5 melee + 5 wall archers).");
+            Debug.Log("MainSceneSetup: Main.unity rebuilt (27x27 grid, 13x13 base, 2 houses + 2 farms, 5 melee + 5 wall archers).");
         }
 
         private static GridConfig LoadOrCreateGridConfig()
@@ -123,11 +123,11 @@ namespace Hackathon.Editor
             }
 
             SerializedObject serialized = new SerializedObject(config);
-            serialized.FindProperty("_width").intValue = 101;
-            serialized.FindProperty("_height").intValue = 101;
+            serialized.FindProperty("_width").intValue = 27;
+            serialized.FindProperty("_height").intValue = 27;
             serialized.FindProperty("_cellSize").floatValue = 3f;
             serialized.FindProperty("_townHallSize").vector2IntValue = new Vector2Int(3, 3);
-            serialized.FindProperty("_innerZoneSize").vector2IntValue = new Vector2Int(21, 21);
+            serialized.FindProperty("_innerZoneSize").vector2IntValue = new Vector2Int(13, 13);
             serialized.FindProperty("_unitCorridorWidth").intValue = 1;
             serialized.FindProperty("_enemySpawnBorderWidth").intValue = 3;
             serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -207,12 +207,12 @@ namespace Hackathon.Editor
         {
             SerializedObject serialized = new SerializedObject(gridBootstrapper);
             SerializedProperty starting = serialized.FindProperty("_startingBuildings");
-            starting.arraySize = StartingBuildingCells.Length;
-            for (int i = 0; i < StartingBuildingCells.Length; i++)
+            starting.arraySize = StartingBuildingOffsets.Length;
+            for (int i = 0; i < StartingBuildingOffsets.Length; i++)
             {
                 SerializedProperty element = starting.GetArrayElementAtIndex(i);
                 element.FindPropertyRelative("_config").objectReferenceValue = i < 2 ? houseConfig : farmConfig;
-                element.FindPropertyRelative("_cell").vector2IntValue = StartingBuildingCells[i];
+                element.FindPropertyRelative("_offset").vector2IntValue = StartingBuildingOffsets[i];
             }
 
             serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -235,17 +235,17 @@ namespace Hackathon.Editor
             var stations = new List<Transform>();
 
             points.Add(CreateArmyPoint(allyRoot, "Точка союзников 1 (мечники)",
-                CellToWorld(gridConfig, MeleeSpawnCell), allyConfig, MeleeCount));
+                OffsetToWorld(gridConfig, MeleeSpawnOffset), allyConfig, MeleeCount));
             stations.Add(CreateMarker(stationRoot, "Станция союзников 1 (мечники)",
-                CellToWorld(gridConfig, MeleeStationCell)));
+                OffsetToWorld(gridConfig, MeleeStationOffset)));
 
-            for (int i = 0; i < ArcherStationCells.Length; i++)
+            for (int i = 0; i < ArcherStationOffsets.Length; i++)
             {
                 int number = i + 2;
                 points.Add(CreateArmyPoint(allyRoot, $"Точка союзников {number} (лучник)",
-                    CellToWorld(gridConfig, ArcherSpawnCells[i]), archerConfig, ArcherCount));
+                    OffsetToWorld(gridConfig, ArcherSpawnOffsets[i]), archerConfig, ArcherCount));
                 stations.Add(CreateMarker(stationRoot, $"Станция союзников {number} (лучник)",
-                    CellToWorld(gridConfig, ArcherStationCells[i])));
+                    OffsetToWorld(gridConfig, ArcherStationOffsets[i])));
             }
 
             SerializedObject serialized = new SerializedObject(combatBootstrapper);
@@ -308,10 +308,9 @@ namespace Hackathon.Editor
             return root;
         }
 
-        private static Vector3 CellToWorld(GridConfig config, Vector2Int cell)
+        private static Vector3 OffsetToWorld(GridConfig config, Vector2Int offset)
         {
-            Vector2Int center = new Vector2Int((config.Width - 1) / 2, (config.Height - 1) / 2);
-            return new Vector3((cell.x - center.x) * config.CellSize, 0f, (cell.y - center.y) * config.CellSize);
+            return new Vector3(offset.x * config.CellSize, 0f, offset.y * config.CellSize);
         }
 
         private static void EnsureFieldVisual()
