@@ -7,8 +7,11 @@ namespace Hackathon.Grid
     public sealed class GridFloorView : MonoBehaviour
     {
         private static readonly int CellSizeId = Shader.PropertyToID("_CellSize");
+        private static readonly int GridLineOpacityId = Shader.PropertyToID("_GridLineOpacity");
 
         [SerializeField] private Transform _floorVisual;
+        [SerializeField] private Transform _fieldVisual;
+        [SerializeField, Min(0f)] private float _fieldMargin = 500f;
 
         private MaterialPropertyBlock _propertyBlock;
 
@@ -37,11 +40,48 @@ namespace Hackathon.Grid
                 _propertyBlock.SetFloat(CellSizeId, cellSize);
                 floorRenderer.SetPropertyBlock(_propertyBlock);
             }
+
+            if (_fieldVisual == null)
+            {
+                return;
+            }
+
+            if (!IsFiniteNonNegative(_fieldMargin))
+            {
+                GameLog.Error(
+                    LogCategory.Grid,
+                    $"{nameof(GridFloorView)}: invalid {nameof(_fieldMargin)} {_fieldMargin}; field scale and opacity left untouched.");
+                return;
+            }
+
+            _fieldVisual.localScale = new Vector3(
+                worldWidth + 2f * _fieldMargin * cellSize,
+                worldHeight + 2f * _fieldMargin * cellSize,
+                1f);
+
+            if (_fieldVisual.TryGetComponent(out Renderer fieldRenderer))
+            {
+                _propertyBlock ??= new MaterialPropertyBlock();
+                fieldRenderer.GetPropertyBlock(_propertyBlock);
+                _propertyBlock.SetFloat(GridLineOpacityId, 0f);
+                fieldRenderer.SetPropertyBlock(_propertyBlock);
+            }
+            else
+            {
+                GameLog.Error(
+                    LogCategory.Grid,
+                    $"{nameof(GridFloorView)}: {nameof(_fieldVisual)} is missing a Renderer; field scale applied but opacity skipped.");
+            }
         }
 
         private static bool IsFinitePositive(float value)
         {
             return value > 0f && !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        private static bool IsFiniteNonNegative(float value)
+        {
+            return value >= 0f && !float.IsNaN(value) && !float.IsInfinity(value);
         }
     }
 }
