@@ -1,6 +1,6 @@
 # Buildings Guide — Краткий гид по постройкам и стенам
 
-> **Статус:** Stage 1–3, ворота, экономика и HUD реализованы и проверены (компиляция 0/0, 793/793 EditMode-тестов зелёные после влития ветки Максима; в сцене 224 wall-сегмента на 3D FBX-моделях, 8 ворот на кольцах, автоспавн ратуши). Play-смоук нового этапа не входил в приёмку (решение Алексея, 2026-12-13). Контракты (`IDamageable`, `IGate`, `IWalkabilityGrid`) — `Docs/CONTRACTS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-026).
+> **Статус:** Stage 1–3, ворота, экономика и HUD реализованы и проверены (компиляция 0/0, 1008/1008 EditMode-тестов зелёные; в сцене 224 wall-сегмента на 3D FBX-моделях, 8 ворот на кольцах, автоспавн ратуши). Play-смоук 2026-12-13: категории палитры, «Назад», `1/2/3`, `B` и снос проверены. Контракты (`IDamageable`, `IGate`, `IWalkabilityGrid`) — `Docs/CONTRACTS_GUIDE.md`, сетка — `Docs/GRID_GUIDE.md`, экономика — `Docs/ECONOMY_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`. Решения — `Docs/local/decisions.md` (D-017…D-026).
 
 Краткая памятка для команды и агентов о том, как устроены постройки (`Hackathon.Buildings`) и как с ними работать из других модулей.
 
@@ -56,9 +56,18 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `HouseConfig` | `Wood`: 15, `Food`: 5 | пусто |
 | `MillConfig` | `Wood`: 20, `Iron`: 5 | пусто |
 | `ChurchConfig` | `Wood`: 25, `Iron`: 10 | пусто |
-| `BarracksConfig` | `Wood`: 30, `Iron`: 15, `People`: 5 | пусто |
-| `WatchtowerConfig` | `Wood`: 20, `Iron`: 20 | пусто |
+| `MineConfig` | `Wood`: 20, `Food`: 10 | пусто |
+| `LumberCampConfig` | `Wood`: 10, `Food`: 10 | пусто |
+| `SawmillConfig` | `Wood`: 25, `Iron`: 5 | пусто |
+| `SmithyConfig` | `Wood`: 20, `Iron`: 10 | пусто |
+| `BarracksConfig` | `Wood`: 30, `Iron`: 15 | пусто |
+| `RangedBarracksConfig` | `Wood`: 35, `Iron`: 20 | пусто |
+| `StableConfig` | `Wood`: 40, `Iron`: 25, `Food`: 10 | пусто |
+| `WatchtowerConfig` | `Wood`: 20, `Iron`: 20, `Trophies`: 5 | пусто |
+| `TrebuchetConfig` | `Wood`: 30, `Iron`: 30, `Trophies`: 15 | пусто |
+| `BarricadeConfig` | `Wood`: 10, `Trophies`: 2 | пусто |
 | `TownHallConfig` | пусто | пусто |
+- Трофеи для Defense-зданий начисляет `TrophySystem` (`Runtime/Combat/`): +1 за каждого убитого врага; союзники трофеев не дают, а убийца не важен (меч, башня или AoE).
 - `CreateBuilding(Vector2Int originCell)` — единственная фабрика: каждый конфиг создаёт свой подкласс здания.
 - `TryPlace` разрешает только `Footprint == 1×1`; единственное многоклеточное здание (ратуша 3×3) создаётся автоспавном на инициализации, а не игроком.
 
@@ -71,8 +80,9 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | Attack | `AttackBuildingConfig` → `AttackBuilding` | `_damage`/`_range`/`_attackInterval` конечные `> 0`; `_aoeRadius` конечное `>= 0` | только данные; `IsAoe => AoeRadius > 0` |
 
 - `CanBoost(target)` сравнивает **ассет** (ссылку на конфиг), а не класс: бустер с целью `FarmConfig` не действует на другой `ResourceBuildingConfig`.
+- Стрельбу Attack-зданий ведёт `TowerDefenseSystem` (Combat): раз в `AttackInterval` оно бьёт ближайшего врага в `Range`, при `IsAoe` — ещё и врагов в `AoeRadius`. Требушет бросает шар `Assets/_Project/Prefabs/Combat/TrebuchetProjectile.prefab` по дуге вверх; сторожевая башня стреляет тем же снарядом, что и лучник (`_projectilePrefab`, по умолчанию кубик-трассер). Урон при этом наносится мгновенно.
 - Единицы измерения те же, что в контракте урона и Combat: `Damage` — `float` за удар, `Range`/`AoeRadius` — мировые единицы, `AttackInterval` — секунды.
-- Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости (`_maxQueueSize` пока только ограничивает размер отряда). В каталоге две записи: `melee` → `AllyConfig` и `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
+- Id юнитов в `RecruitBuildingConfig` — свободные строки: `Hackathon.Buildings` не зависит от `Hackathon.Combat`. Связь «id → конфиг юнита» держит каталог `UnitCatalog` боёвки (`Runtime/Combat/Configs/UnitCatalog.cs`, ассет `Configs/Combat/UnitCatalog.asset`): клик по казарме открывает панель найма; отряд выходит из казармы в соседнюю свободную клетку и идёт к выбранной точке армии, без очереди и стоимости; отряд всегда полного состава — воинов 5, лучников 4, число не выбирается (`_maxQueueSize` сейчас ни на что не влияет). В каталоге две записи: `melee` → `AllyConfig` и `archer` → `ArcherConfig` (лучник: его точка армии ставится только на клетку стены). Id казармы, которого нет в каталоге, боёвка пишет в лог как предупреждение.
 
 ## 4. `BuildingSystem`: как пользоваться
 `BuildingSystem` — pure C#, создаётся и тикается из `GridBootstrapper` (в будущем — `GameBootstrapper`), очищается через `Dispose()`.
@@ -99,13 +109,15 @@ Assets/_Project/Scripts/Runtime/Buildings/
 ## 5. View и управление в тестовой сцене
 - `BuildingViewManager` (`BuildingsRoot`) при `Initialize` сначала создаёт view для уже существующих `BuildingSystem.Buildings` (включая автоспавненную ратушу), затем подписывается на C# события; `Instantiate` префаба идёт в `GridSystem.CellToWorldCenter(building.OriginCell)`, prefab pivot — центр footprint. Удаление здания уничтожает view.
 - `BuildingPlacementView` (`BuildingsRoot`) получает в `GridBootstrapper.Awake()` вызов `Initialize(_grid, _selection, _buildingSystem, _buildingPalette)` и тикается из `GridBootstrapper.Update()` **после** `GridSelectionView.Tick()`.
-- Публичное API режима: свойства `SelectedIndex` и `IsDemolishMode`, событие `ModeChanged`, методы `Initialize(GridSystem grid, GridSelectionService selection, BuildingSystem buildingSystem, BuildingConfigBase[] palette)`, `Tick()`, `SelectPaletteIndex(int)`, `StepPalette(int)`, `ToggleDemolishMode()`, `ExitMode()`, `DemolishAtTarget()` и `Dispose()`.
+- Публичное API режима: свойства `SelectedIndex`, `ActiveCategory` и `IsDemolishMode`, событие `ModeChanged`, методы `Initialize(GridSystem grid, GridSelectionService selection, BuildingSystem buildingSystem, BuildingConfigBase[] palette)`, `Tick()`, `SelectPaletteIndex(int)`, `SelectCategoryEntry(int)`, `SetActiveCategory(BuildingCategory)`, `StepCategory(int)`, `StepPalette(int)`, `ToggleDemolishMode()`, `ExitMode()`, `DemolishAtTarget()` и `Dispose()`. Горячие клавиши палитры (`1`–`8`, `Tab`, `B`) обрабатывает `BuildPaletteHudView.Tick()`, а `BuildingPlacementView.Tick()` отвечает за `Esc`, `X` и мышь.
 - Управление:
 
   | Ввод | Действие |
   | :--- | :--- |
-  | `1`–`9`, `0` | Выбрать соответствующий слот палитры; повторный выбор текущего слота выключает build mode. |
-  | `Tab` / `Shift+Tab` | Перейти по палитре вперёд/назад с зацикливанием; из выключенного режима начать с первого/последнего слота. |
+  | `1`–`3` в меню HUD | Открыть категорию: «Экономика», «Военные» или «Оборона». |
+  | `1`–`8` в списке зданий | Выбрать соответствующий слот активной категории; повторный выбор текущего слота выключает build mode. |
+  | `B` | Включить/выключить режим сноса; кнопка «Снос [B]» видна и в меню, и в списке зданий. |
+  | `Tab` / `Shift+Tab` | В меню — листать категории; в списке — листать здания активной категории с зацикливанием. |
   | `X` | Снести здание в `SelectedCell`, если там есть здание; иначе — в `HoveredCell`. |
   | ЛКМ | Поставить выбранное здание или, в режиме сноса, снести здание в наведённой клетке. |
   | `Esc` | Выйти из режима. |
@@ -144,13 +156,21 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `ScriptableObjects/Events/BuildingRemoved.asset` | `BuildingRemovedEvent` | SO-канал удаления |
 | `ScriptableObjects/Events/BuildingBonusChanged.asset` | `BuildingEvent` | SO-канал изменения adjacency-множителя |
 | `ScriptableObjects/Events/TownHallDestroyed.asset` | `GameEvent` | SO-канал гибели ратуши |
-| `ScriptableObjects/Configs/Buildings/TownHallConfig.asset` | `TownHallBuildingConfig` | ратуша: футпринт 3×3, `_maxHp` 1000, radius 1, +25 % → `HouseConfig`; автоспавн |
-| `ScriptableObjects/Configs/Buildings/FarmConfig.asset` | `ResourceBuildingConfig` | `Food`, выход 8; клавиша `1` |
-| `ScriptableObjects/Configs/Buildings/HouseConfig.asset` | `ResourceBuildingConfig` | `People`, выход 5; клавиша `2` |
-| `ScriptableObjects/Configs/Buildings/MillConfig.asset` | `BoosterBuildingConfig` | radius 1, +25 % → `FarmConfig`; клавиша `3` |
-| `ScriptableObjects/Configs/Buildings/ChurchConfig.asset` | `BoosterBuildingConfig` | radius 1, +20 % → `HouseConfig`; клавиша `4` |
-| `ScriptableObjects/Configs/Buildings/BarracksConfig.asset` | `RecruitBuildingConfig` | id `melee`, очередь 5; клавиша `5` |
-| `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | урон 8, радиус 6, интервал 1.0, AoE 0; клавиша `6` |
+| `ScriptableObjects/Configs/Buildings/TownHallConfig.asset` | `TownHallBuildingConfig` | «Ратуша»: футпринт 3×3, `_maxHp` 1000, radius 1, +25 % → `HouseConfig`; автоспавн, категория Economy |
+| `ScriptableObjects/Configs/Buildings/FarmConfig.asset` | `ResourceBuildingConfig` | «Ферма»: `Food`, выход 8; Economy, клавиша `1` |
+| `ScriptableObjects/Configs/Buildings/HouseConfig.asset` | `ResourceBuildingConfig` | «Дом»: `People`, выход 5; Economy, клавиша `2` |
+| `ScriptableObjects/Configs/Buildings/MillConfig.asset` | `BoosterBuildingConfig` | «Мельница»: radius 1, +25 % → `FarmConfig`; Economy, клавиша `3` |
+| `ScriptableObjects/Configs/Buildings/ChurchConfig.asset` | `BoosterBuildingConfig` | «Церковь»: radius 1, +20 % → `HouseConfig`; Economy, клавиша `4` |
+| `ScriptableObjects/Configs/Buildings/MineConfig.asset` | `ResourceBuildingConfig` | «Шахта»: `Iron`; Economy, клавиша `5` |
+| `ScriptableObjects/Configs/Buildings/LumberCampConfig.asset` | `ResourceBuildingConfig` | «Лесопилка»: `Wood`; Economy, клавиша `6` |
+| `ScriptableObjects/Configs/Buildings/SawmillConfig.asset` | `BoosterBuildingConfig` | «Пилорама»: буст лесопилки; Economy, клавиша `7` |
+| `ScriptableObjects/Configs/Buildings/SmithyConfig.asset` | `BoosterBuildingConfig` | «Кузница»: буст шахты; Economy, клавиша `8` |
+| `ScriptableObjects/Configs/Buildings/BarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма»: id `melee`, очередь 5; Military, клавиша `1` |
+| `ScriptableObjects/Configs/Buildings/RangedBarracksConfig.asset` | `RecruitBuildingConfig` | «Казарма лучников»: id `archer`, очередь 5; Military, клавиша `2` |
+| `ScriptableObjects/Configs/Buildings/StableConfig.asset` | `RecruitBuildingConfig` | «Конюшня»: id `knight`, очередь 5; Military, клавиша `3` |
+| `ScriptableObjects/Configs/Buildings/WatchtowerConfig.asset` | `AttackBuildingConfig` | «Сторожевая башня»: урон 8, радиус 6, интервал 1.0, AoE 0; Defense, клавиша `1` |
+| `ScriptableObjects/Configs/Buildings/TrebuchetConfig.asset` | `AttackBuildingConfig` | «Требушет»: урон 25, радиус 10, интервал 3, AoE 1.5; Defense, клавиша `2` |
+| `ScriptableObjects/Configs/Buildings/BarricadeConfig.asset` | `BarrierBuildingConfig` | «Баррикада»: `_maxHp` 300, блокирует клетку; Defense, клавиша `3` |
 | `Art/Materials/Building_<Name>_Placeholder.mat` (7 шт.) | URP Lit | цвет по роли: ратуша белая, resource зелёный, booster жёлтый, recruit синий, attack красный |
 | `Prefabs/Buildings/<Name>_Placeholder.prefab` (7 шт.) | prefab | 1×1 cube без коллайдеров; ратуша — 3×3, pivot в центре футпринта |
 | `ScriptableObjects/Configs/Walls/InnerWallConfig.asset` | `WallConfig` | inner ring (`InnerWall` + `InnerCorner`); `_gatePrefab` = `InnerGate.prefab`; `_gateMaxHp = 200`; `_gateSides = WallGateSides.All` |
@@ -175,11 +195,11 @@ Assets/_Project/Scripts/Runtime/Buildings/
 | `GateContractTests` | 4 |
 | `DamageableContractTests` | 11 |
 | `EconomySystemTests` | 56 |
-| `ResourceHudViewTests` | 10 |
-| `BuildPaletteHudViewTests` | 17 |
+| `ResourceHudViewTests` | 18 |
+| `BuildPaletteHudViewTests` | 31 |
 
-- Весь набор `Hackathon.Tests.EditMode` — 793/793 (базовая линия до Stage 3 — 218; после влития ветки Максима добавлены боевые наборы — армия, лучники, ворота, найм).
-- **Отложено:** остальные 7 зданий ДизДока (`Mine`, `Smithy`, `LumberCamp`, `Sawmill`, `RangedBarracks`, `Stable`, `Trebuchet` — чисто данные, без правок кода); стрельба башен (нужны `ICombatTarget`/`ICombatTargetQuery`); очередь найма — время и стоимость (сам найм делает `Hackathon.Combat`); победа/поражение по `TownHallDestroyed`; хостинг юнитов в `WallSystem` (лучников на стенах ставит Combat), wall pushing, repair cost.
+- Весь набор `Hackathon.Tests.EditMode` — 1010/1010 (базовая линия до Stage 3 — 218; после влития ветки Максима добавлены боевые наборы — армия, лучники, ворота, найм; Plan A/B — жители, категории и новые здания).
+- **Отложено:** очередь найма — время и стоимость (сам найм делает `Hackathon.Combat`); победа/поражение по `TownHallDestroyed`; хостинг юнитов в `WallSystem` (лучников на стенах ставит Combat), wall pushing, repair cost.
 
 ## 9. Ратуша и adjacency (Stage 3)
 - **Автоспавн.** Если `BuildingSystem` получил `townHallConfig`, он создаёт ровно одну ратушу в конструкторе: валидирует конфиг, требует `Footprint == размер Layout.TownHallRect` (источник истины — сетка) и проверяет, что все клетки всё ещё держат `CellOccupantType.TownHall`. Иначе конструктор бросает `ArgumentException` с `ParamName == "townHallConfig"` (невалидный конфиг, не тот футпринт, `null` от фабрики) или `InvalidOperationException` (грид не в стартовом состоянии). Клетки уже заняты сеткой, поэтому нет `TryOccupy`, cost, `BuildingPlaced` и adjacency-прохода.

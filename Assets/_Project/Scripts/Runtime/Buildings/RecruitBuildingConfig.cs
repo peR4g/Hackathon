@@ -12,11 +12,12 @@ namespace Hackathon.Buildings
     public sealed class RecruitBuildingConfig : BuildingConfigBase
     {
         [SerializeField] private string[] _unlockedUnitIds;
-        [SerializeField] private int _maxQueueSize = 5;
+        [UnityEngine.Serialization.FormerlySerializedAs("_maxQueueSize")]
+        [SerializeField] private int _maxUnits = 5;
 
         public IReadOnlyList<string> UnlockedUnitIds => _unlockedUnitIds ?? Array.Empty<string>();
 
-        public int MaxQueueSize => _maxQueueSize;
+        public int MaxUnits => _maxUnits;
 
         public override BuildingBase CreateBuilding(Vector2Int originCell)
         {
@@ -54,9 +55,9 @@ namespace Hackathon.Buildings
                 }
             }
 
-            if (_maxQueueSize <= 0)
+            if (_maxUnits <= 0)
             {
-                error = $"{nameof(_maxQueueSize)} must be positive (got {_maxQueueSize}).";
+                error = $"{nameof(_maxUnits)} must be positive (got {_maxUnits}).";
                 return false;
             }
 

@@ -230,6 +230,18 @@ namespace Hackathon.Tests.EditMode
             Assert.That(error, Does.Contain("_gateSides"));
         }
 
+        [Test]
+        public void TryValidate_EverythingGateSides_IsTreatedAsAll()
+        {
+            WallConfig config = CreateWallConfig(WallLayer.Inner);
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_gateSides").intValue = -1; // «Everything» из flags-дропдауна Unity
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            Assert.That(config.GateSides, Is.EqualTo(WallGateSides.All));
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+        }
+
         // ---------- Damage & breach ----------
         // The IDamageable rules themselves (invalid amounts, fractional damage, death) are checked once for
         // every implementation in DamageableContractTests; here stays only what WallSystem does on breach.

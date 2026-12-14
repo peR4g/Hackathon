@@ -1,13 +1,19 @@
+using System.Collections.Generic;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Hackathon.Buildings;
 using Hackathon.Core;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Hackathon.Tests.EditMode
 {
     public sealed class BuildingPlacementViewTests
     {
+        private static readonly Regex AnyErrorMessage = new Regex(".", RegexOptions.Compiled);
+
         private BuildingTestWorld _world;
         private BuildingSystem _buildings;
         private BuildingPlacementView _view;
@@ -259,6 +265,219 @@ namespace Hackathon.Tests.EditMode
                 BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.That(modeChangedField, Is.Not.Null);
             Assert.That(modeChangedField.GetValue(_view), Is.Null);
+        }
+
+        // ---------- Categories ----------
+
+        [Test]
+        public void SetActiveCategory_NewCategory_StoresAndRaisesModeChangedOnce()
+        {
+            CreateCategorizedView();
+            int modeChangedCount = 0;
+            _view.ModeChanged += () => modeChangedCount++;
+
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Military));
+            Assert.That(modeChangedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SetActiveCategory_SameCategory_DoesNotRaise()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+            int modeChangedCount = 0;
+            _view.ModeChanged += () => modeChangedCount++;
+
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Military));
+            Assert.That(modeChangedCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void SetActiveCategory_WhileBuilding_ExitsBuildMode()
+        {
+            CreateCategorizedView();
+            _view.SelectPaletteIndex(0);
+            int modeChangedCount = 0;
+            _view.ModeChanged += () => modeChangedCount++;
+
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(_view.IsDemolishMode, Is.False);
+            Assert.That(modeChangedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SetActiveCategory_Undefined_LogsErrorAndKeepsCategory()
+        {
+            CreateCategorizedView();
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+
+            _view.SetActiveCategory((BuildingCategory)99);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Economy));
+        }
+
+        [Test]
+        public void Digit1_SelectsFirstEntryOfActiveCategory()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            _view.SelectCategoryEntry(0);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Digit2_SelectsSecondEntryOfActiveCategory()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            _view.SelectCategoryEntry(1);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void Digit_OutOfActiveCategoryRange_IsIgnored()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Defense);
+            int modeChangedCount = 0;
+            _view.ModeChanged += () => modeChangedCount++;
+
+            _view.SelectCategoryEntry(1);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(modeChangedCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Tab_FromEconomy_GoesToMilitary()
+        {
+            CreateCategorizedView();
+
+            _view.StepCategory(1);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Military));
+        }
+
+        [Test]
+        public void Tab_FromDefense_WrapsToEconomy()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Defense);
+
+            _view.StepCategory(1);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Economy));
+        }
+
+        [Test]
+        public void ShiftTab_FromEconomy_WrapsToDefense()
+        {
+            CreateCategorizedView();
+
+            _view.StepCategory(-1);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Defense));
+        }
+
+        [Test]
+        public void Tab_SkipsEmptyCategories()
+        {
+            CreateCategorizedView(includeMilitary: false);
+
+            _view.StepCategory(1);
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Defense));
+        }
+
+        [Test]
+        public void StepPalette_Forward_SelectsFirstOfActiveCategory()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            _view.StepPalette(1);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void StepPalette_Backward_SelectsLastOfActiveCategory()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            _view.StepPalette(-1);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void SelectPaletteIndex_GlobalIndex_StillSelectsAcrossCategories()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            _view.SelectPaletteIndex(0);
+
+            Assert.That(_view.SelectedIndex, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Dispose_ResetsActiveCategoryToEconomy()
+        {
+            CreateCategorizedView();
+            _view.SetActiveCategory(BuildingCategory.Military);
+
+            _view.Dispose();
+
+            Assert.That(_view.ActiveCategory, Is.EqualTo(BuildingCategory.Economy));
+        }
+
+        // ---------- Category helpers ----------
+
+        private void CreateCategorizedView(bool includeMilitary = true)
+        {
+            if (_view != null)
+            {
+                _view.Dispose();
+            }
+
+            var palette = new List<BuildingConfigBase>
+            {
+                CreateCategorizedConfig("farm", "Farm", BuildingCategory.Economy),
+                CreateCategorizedConfig("house", "House", BuildingCategory.Economy)
+            };
+
+            if (includeMilitary)
+            {
+                palette.Add(CreateCategorizedConfig("barracks", "Barracks", BuildingCategory.Military));
+                palette.Add(CreateCategorizedConfig("ranged_barracks", "RangedBarracks", BuildingCategory.Military));
+            }
+
+            palette.Add(CreateCategorizedConfig("watchtower", "Watchtower", BuildingCategory.Defense));
+
+            GameObject host = _world.Track(new GameObject("CategorizedPlacementViewHost"));
+            _view = host.AddComponent<BuildingPlacementView>();
+            _view.Initialize(_world.Grid, _world.Selection, _buildings, palette.ToArray());
+        }
+
+        private BuildingConfigBase CreateCategorizedConfig(string id, string displayName, BuildingCategory category)
+        {
+            ResourceBuildingConfig config = _world.CreateResourceConfig(id, displayName, ResourceType.Food, 8);
+            SerializedObject serialized = new SerializedObject(config);
+            serialized.FindProperty("_category").intValue = (int)category;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return config;
         }
     }
 }

@@ -214,11 +214,14 @@ namespace Hackathon.Tests.EditMode
 
             List<Vector3> detour = pathfinding.FindPath(start, end);
             Assert.That(detour, Is.Not.Null);
-            Assert.That(detour, Has.Count.EqualTo(8), "The search goes around through the next exterior column.");
+            Assert.That(detour, Has.Count.EqualTo(6), "The diagonal search goes around via the next exterior column.");
             foreach (Vector3 waypoint in detour)
             {
                 Assert.That(grid.IsWalkable(pathfinding.WorldToCell(waypoint)), Is.True);
             }
+
+            Assert.That(detour[0].x, Is.LessThan(start.x), "The detour leaves the walled column before the wall.");
+            Assert.That(detour[detour.Count - 2].x, Is.LessThan(end.x), "And is still aside one step before it rejoins the target column.");
         }
 
         [Test]
@@ -674,13 +677,22 @@ namespace Hackathon.Tests.EditMode
             Assert.That(deployment.IsWallCell(InnerZoneCell), Is.True);
         }
 
-        [TestCase(4, 5)] // внутреннее кольцо
-        [TestCase(2, 5)] // внешнее кольцо
-        public void IsWallCell_OnWallRings_IsTrue(int x, int y)
+        [Test]
+        public void IsWallCell_OnInnerRing_IsTrue()
         {
             CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
 
-            Assert.That(deployment.IsWallCell(new Vector2Int(x, y)), Is.True);
+            Assert.That(deployment.IsWallCell(InnerWallCell), Is.True);
+        }
+
+        // внешнее кольцо — барикада: лучники за ней стоят на земле и стреляют сквозь неё
+        [Test]
+        public void IsWallCell_OnOuterRing_IsFalse()
+        {
+            CombatDeployment deployment = Track(new CombatDeployment(CreateGrid()));
+
+            Assert.That(deployment.IsWallCell(OuterWallCell), Is.False, "The outer ring is a barricade, not an archer post.");
+            Assert.That(deployment.CanHostOnWall(OuterWallCell), Is.False);
         }
 
         [TestCase(5, 5)] // земля внутри базы

@@ -478,6 +478,8 @@ MonoBehaviour:
   _selectionView: {fileID: 1079848666}
   _economyConfig: {fileID: 11400000, guid: cb2b9ece520a81c4d81b899d5dbd90ab, type: 2}
   _economyChangedEvent: {fileID: 11400000, guid: 7b8a9a4fefbab2f4ebff59f64af77266, type: 2}
+  _populationConfig: {fileID: 11400000, guid: 83ec579fa538bf844b23357b04620a5e, type: 2}
+  _populationChangedEvent: {fileID: 11400000, guid: 45ea7c2c0ef9b1e4f88cb1ed12d4d778, type: 2}
   _resourceHudView: {fileID: 661445661}
   _buildPaletteHudView: {fileID: 661445660}
   _buildingPalette:
@@ -485,8 +487,16 @@ MonoBehaviour:
   - {fileID: 11400000, guid: a4a923a967998ff40a0f597b04c67021, type: 2}
   - {fileID: 11400000, guid: c221be1379f47ad4cb23da5323eebf63, type: 2}
   - {fileID: 11400000, guid: c3bc916d2653c0c44afc2a7a14fea1c1, type: 2}
+  - {fileID: 11400000, guid: 6ca9927158d0b6142bcc8cbdd1459099, type: 2}
+  - {fileID: 11400000, guid: 3a18195545e7e8c47a33783fb493cda4, type: 2}
+  - {fileID: 11400000, guid: df525d33085d50645a9d53e4885158b9, type: 2}
+  - {fileID: 11400000, guid: adec89b5ae099e5499b1ddcbe65525c0, type: 2}
   - {fileID: 11400000, guid: 5544288cc047b9145b2c57623f42e57d, type: 2}
+  - {fileID: 11400000, guid: 6da7ad69e643f4e4d849b188924cb8b9, type: 2}
+  - {fileID: 11400000, guid: 140a20cde769f084f84fcce37974ae7e, type: 2}
   - {fileID: 11400000, guid: 57fa87b5533dbe24194a43fca3db64dc, type: 2}
+  - {fileID: 11400000, guid: 021977c6b289a854aaa45997fd44c104, type: 2}
+  - {fileID: 11400000, guid: bf55bbd3fa2aaec47b358d0fc0612cf1, type: 2}
   _buildingPlacedEvent: {fileID: 11400000, guid: 4f38cbd8708cca24398d378bf6bbb661, type: 2}
   _buildingRemovedEvent: {fileID: 11400000, guid: b42254326929c87428ae1134899b4198, type: 2}
   _townHallConfig: {fileID: 11400000, guid: f0b61acc5d8a54f4f8303520012bb625, type: 2}

@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: WatchtowerConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.AttackBuildingConfig
   _id: watchtower
-  _displayName: Watchtower
+  _displayName: "\u0421\u0442\u043E\u0440\u043E\u0436\u0435\u0432\u0430\u044F \u0431\u0430\u0448\u043D\u044F"
   _prefab: {fileID: 21569235799270121, guid: cd679e720fd901f4c87b77eb5d41e634, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}
@@ -22,7 +22,11 @@ MonoBehaviour:
     _amount: 20
   - _type: 2
     _amount: 20
+  - _type: 4
+    _amount: 5
   _demolishCost: []
+  _category: 2
+  _housingCapacity: 0
   _damage: 8
   _range: 6
   _attackInterval: 1

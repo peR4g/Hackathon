@@ -1,16 +1,24 @@
+using Hackathon.UI;
 using UnityEngine;
 
 namespace Hackathon.Core
 {
+    // Единственный владелец состояния игры и Time.timeScale: применяет запросы UI через GameStateController,
+    // останавливает время в Paused/Won/Lost и сбрасывает его при старте и уничтожении, чтобы выход из Play
+    // Mode на паузе не оставлял Editor с timeScale = 0.
     public sealed class GameBootstrapper : MonoBehaviour
     {
         [SerializeField] private DebugLogConfig _logConfig;
         [SerializeField] private GameStateEvent _gameStateChangedEvent;
+        [SerializeField] private GameStateRequestEvent _gameStateRequestEvent;
+        [SerializeField] private EndScreenView _endScreen;
 
         private GameStateController _gameState;
 
         private void Awake()
         {
+            Time.timeScale = 1f;
+
             if (_logConfig == null || _gameStateChangedEvent == null)
             {
                 if (_logConfig == null)
@@ -29,19 +37,48 @@ namespace Hackathon.Core
 
             GameLog.Configure(_logConfig);
             _gameState = new GameStateController(_gameStateChangedEvent);
+            _gameStateChangedEvent.Raised += OnGameStateChanged;
+
+            if (_gameStateRequestEvent != null)
+            {
+                _gameStateRequestEvent.Raised += OnGameStateRequested;
+            }
+
+            if (_endScreen != null)
+            {
+                _endScreen.Bind(_gameStateChangedEvent);
+            }
         }
 
-        private void Update()
+        private void OnGameStateRequested(GameState state)
         {
-            if (_gameState == null || !_gameState.IsGameplayActive)
-            {
-                return;
-            }
+            _gameState?.TrySetState(state);
+        }
+
+        private void OnGameStateChanged(GameState state)
+        {
+            Time.timeScale = state == GameState.Playing ? 1f : 0f;
         }
 
         private void OnDestroy()
         {
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised -= OnGameStateChanged;
+            }
+
+            if (_gameStateRequestEvent != null)
+            {
+                _gameStateRequestEvent.Raised -= OnGameStateRequested;
+            }
+
+            if (_endScreen != null)
+            {
+                _endScreen.Dispose();
+            }
+
             _gameState = null;
+            Time.timeScale = 1f;
             GameLog.Configure(null);
         }
     }

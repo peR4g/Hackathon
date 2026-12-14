@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MillConfig
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.Buildings.BoosterBuildingConfig
   _id: mill
-  _displayName: Mill
+  _displayName: "\u041C\u0435\u043B\u044C\u043D\u0438\u0446\u0430"
   _prefab: {fileID: 760590812781928380, guid: 963d2aa64c481d147947d9db49545398, type: 3}
   _maxHp: 100
   _footprint: {x: 1, y: 1}
@@ -23,6 +23,8 @@ MonoBehaviour:
   - _type: 2
     _amount: 5
   _demolishCost: []
+  _category: 0
+  _housingCapacity: 0
   _radius: 1
   _bonusPercent: 25
   _targetConfigs:

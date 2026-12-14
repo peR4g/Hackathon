@@ -26,10 +26,25 @@ namespace Hackathon.Combat
         // остаток от вычитания дробных тиков не должен продлевать паузу: 0,5 − 5 × 0,1 даёт не ноль, а ~10⁻⁸
         private const float PathRetryTolerance = 0.0001f;
 
+        // меньше скольких тел у точки маршрута юнит считается уже дошедшим до неё и её пропускает
+        private const float BodyClearance = 0.05f;
+
+        // насколько по высоте можно недобрать до станции: подъём на стену считается по высоте,
+        // игроку разница в сантиметры не видна, а касание на полу не должно засчитываться
+        private const float WallHeightTolerance = 0.02f;
+
         public UnitTeam Team { get; }
         public Vector3 Position { get; private set; }
         public float Health { get; private set; }
         public bool IsDead { get; private set; }
+
+        // Радиус тела в мире — половина размера юнита, столько же у его коллайдера.
+        public float Radius => _config.ViewScale * 0.5f;
+
+        // Юнит сдвинулся в этом кадре сам (шёл). Расталкивание трогает только идущих: стоящие
+        // держат своё место, поэтому стоящие рядом не дрожат, а идущий обходит стоящего.
+        // Ставит CombatSystem перед тиком; сам юнит выставляет его при движении, переносе и сдвиге.
+        public bool MovedThisTick { get; set; }
 
         // Точка для атаки есть только у врагов; у союзников её нет.
         public PointTarget PointTarget { get; }
@@ -197,6 +212,18 @@ namespace Hackathon.Combat
             IsMarching = true;
         }
 
+        // Юнит больше не идёт: вышел из казармы и дошёл до станции или враг дошёл до цели.
+        // Маршрут сбрасывается — дальше поведение задаёт действие.
+        public void StopMarch()
+        {
+            if (!IsMarching)
+            {
+                return;
+            }
+
+            FinishMarch();
+        }
+
         // Шаг марша на станцию: по маршруту, а на стену — с соседней клетки напрямую. true — ещё идёт.
         // Вызывается действием юнита; CombatSystem идущему целей не даёт.
         public bool MarchToStation(float deltaTime)
@@ -242,7 +269,9 @@ namespace Hackathon.Combat
                     return true;
                 }
 
-                if (ArrivedAtStation())
+                // маршрут к стене кончается у подножия: наверх идём прямо, поэтому приход
+                // по пути засчитываем только для пола — иначе лучник бросит подъём на полпути
+                if (!_wallStation && ArrivedAtStation())
                 {
                     FinishMarch(); // маршрут довёл точно до слота станции
                     return false;
@@ -266,7 +295,23 @@ namespace Hackathon.Combat
 
         private bool ArrivedAtStation()
         {
-            return SqrDistanceXZ(Position, StationPoint) <= ArrivalTolerance * ArrivalTolerance;
+            if (SqrDistanceXZ(Position, StationPoint) <= ArrivalTolerance * ArrivalTolerance)
+            {
+                return true;
+            }
+
+            // станцию занял сосед (слот в клетке общий на всю армию): до своей точки не встать,
+            // поэтому приход считается по касанию — иначе юнит шагал бы в соседа и его отбрасывало.
+            // Высоту проверяем отдельно и строже: подходя по горизонтали, юнит ещё на полу, и
+            // касание соседа по горизонтали засчитало бы приход раньше, чем он поднялся на стену.
+            float reach = Radius + Radius + CombatSystem.SeparationPad;
+            if (Mathf.Abs(Position.y - StationPoint.y) > WallHeightTolerance)
+            {
+                return false;
+            }
+
+            return _system.IsBodyOn(StationPoint, this)
+                && (Position - StationPoint).sqrMagnitude <= reach * reach;
         }
 
         private void FinishMarch()
@@ -332,6 +377,7 @@ namespace Hackathon.Combat
             }
 
             Position = position;
+            MovedThisTick = true;
 
             if (FightTarget != null)
             {
@@ -513,6 +559,7 @@ namespace Hackathon.Combat
         // Движение по маршруту со своей скоростью.
         public void MoveAlongPath(float deltaTime)
         {
+            Vector3 before = Position;
             float step = _config.MoveSpeed * deltaTime;
             while (Path.Count > 0 && step > 0f)
             {
@@ -536,6 +583,26 @@ namespace Hackathon.Combat
                     return;
                 }
 
+                // точку маршрута занял сосед: дальше не толкаемся в него, а сразу берём следующую.
+                // Дойти до занятой точки нельзя — расталкивание возвращает юнита назад, — поэтому
+                // проверка стоит до шага, а не после.
+                if (Path.Count > 1 && _system.IsBodyNear(waypoint, BodyClearance, this))
+                {
+                    Path.RemoveAt(0);
+                    continue;
+                }
+
+                // последняя точка тоже бывает занята (несколько армий в одну клетку): тогда юнит,
+                // который уже стоит от неё на касание, до неё дошёл. Без этого он вечно ходил бы
+                // в занятую точку, а расталкивание отыгрывало бы шаг назад — то самое дёргание
+                float lastReach = Radius + Radius + CombatSystem.SeparationPad;
+                if (Path.Count == 1 && _system.IsBodyNear(waypoint, Radius, this)
+                    && SqrDistanceXZ(Position, waypoint) <= lastReach * lastReach)
+                {
+                    Path.RemoveAt(0);
+                    continue;
+                }
+
                 float distance = Vector3.Distance(Position, waypoint);
                 if (distance <= step)
                 {
@@ -549,6 +616,36 @@ namespace Hackathon.Combat
                     step = 0f;
                 }
             }
+
+            MovedThisTick = SqrDistanceXZ(before, Position) > 0f;
+        }
+
+        // Куда юнит идёт сейчас: к первому шагу маршрута или к своей станции, если маршрута нет.
+        // Нулевой вектор — юнит стоит. По нему расталкивание решает, куда сдвигать идущего.
+        public Vector3 Heading
+        {
+            get
+            {
+                Vector3 target = Path.Count > 0 ? Path[0] : StationPoint;
+                Vector3 delta = new Vector3(target.x - Position.x, 0f, target.z - Position.z);
+                float length = delta.magnitude;
+                return length > 0.0001f ? delta / length : Vector3.zero;
+            }
+        }
+
+        // Сдвиг расталкивания: юнита отодвигают от того, в кого он встал. Высота не меняется,
+        // маршрут не сбрасывается — тела разъезжаются в стороны, а цели остаются.
+        // MovedThisTick не трогаем: сдвиг — не свой шаг юнита. Иначе толкнутый один раз юнит
+        // навсегда считался бы идущим, и его толкали бы каждый кадр — пара качалась бы без конца.
+        public void PushBy(Vector3 shift)
+        {
+            if (shift.x == 0f && shift.z == 0f)
+            {
+                return;
+            }
+
+            Position = new Vector3(Position.x + shift.x, Position.y, Position.z + shift.z);
+            MovedThisTick = true;
         }
     }
 }

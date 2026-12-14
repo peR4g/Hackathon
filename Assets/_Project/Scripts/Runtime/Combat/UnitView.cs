@@ -19,8 +19,43 @@ namespace Hackathon.Combat
             _unit = unit;
             transform.localScale = Vector3.one * viewScale;
             _lastSyncedPosition = transform.position;
+            CreateBody();
             CreateLabel();
             Sync();
+        }
+
+        // Тело юнита: сфера-триггер по его размеру. Триггер — потому что ход и расталкивание считает
+        // логика, физика не должна двигать юнита и отвечать на клики по сетке. Радиус коллайдера
+        // совпадает с CombatUnit.Radius: по нему можно наводиться мышью, а модель ставится на шар.
+        private void CreateBody()
+        {
+            // у куба-плейсхолдера уже есть BoxCollider — тело всё равно должно быть круглым,
+            // иначе углы цепляют соседей раньше, чем сёстры
+            foreach (Collider existing in GetComponents<Collider>())
+            {
+                if (existing is SphereCollider)
+                {
+                    continue;
+                }
+
+                if (Application.isPlaying)
+                {
+                    Destroy(existing);
+                }
+                else
+                {
+                    DestroyImmediate(existing);
+                }
+            }
+
+            SphereCollider body = gameObject.GetComponent<SphereCollider>();
+            if (body == null)
+            {
+                body = gameObject.AddComponent<SphereCollider>();
+            }
+
+            body.isTrigger = true;
+            body.radius = 0.5f; // localScale = viewScale, поэтому в мире радиус равен половине размера юнита
         }
 
         public void Sync()

@@ -15,10 +15,10 @@ MonoBehaviour:
   _incomeCycleSeconds: 5
   _startingResources:
   - _type: 0
-    _amount: 50
+    _amount: 200
   - _type: 1
     _amount: 200
   - _type: 2
     _amount: 100
-  - _type: 3
-    _amount: 20
+  - _type: 4
+    _amount: 10

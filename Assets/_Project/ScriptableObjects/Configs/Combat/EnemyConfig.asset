@@ -18,6 +18,7 @@ MonoBehaviour:
   _damage: 5
   _attackInterval: 1
   _moveSpeed: 2
-  _contactDistance: 1.25
+  _attackRadius: 1
   _detectionRadius: 6
-  _attackRadius: 2
+  _isRanged: 0
+  _wallOnly: 0

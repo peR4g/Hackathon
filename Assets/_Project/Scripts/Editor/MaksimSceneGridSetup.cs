@@ -50,6 +50,9 @@ namespace Hackathon.Editor
         private const string RecruitPanelPrefabPath = "Assets/_Project/UI/Prefabs/RecruitPanel.prefab";
         private const string RecruitPanelRootName = "RecruitPanel";
         private const string AlignMenuPath = "Hackathon/Scenes/Maksim Scene - Align Combat With Alexey 2";
+        private const string KingMenuPath = "Hackathon/Scenes/Maksim Scene - Add King";
+        private const string KingPrefabPath = "Assets/_Project/UI/Prefabs/King.prefab";
+        private const string KingRootName = "King";
 
         // папки маркёров под CombatBootstrapper — в них лежат маркёры для полей боёвки
         private const string ForbiddenZoneGroup = "Запретные зоны";
@@ -73,6 +76,12 @@ namespace Hackathon.Editor
         private const string DebugLogConfigPath = "Assets/_Project/ScriptableObjects/Configs/DebugLogConfig.asset";
         private const string GameStateChangedPath = "Assets/_Project/ScriptableObjects/Events/GameStateChanged.asset";
 
+        // волны врагов: ассет конфига и стартовые значения — три волны с ростом, первая через 20 с
+        private const string WaveConfigPath = "Assets/_Project/ScriptableObjects/Configs/Combat/EnemyWavesConfig.asset";
+        private const float FirstWaveDelay = 20f;
+        private const float WaveInterval = 45f;
+        private static readonly int[] WaveSizes = { 8, 14, 20 };
+
         // лучники: конфиги юнитов и действие ставятся рядом с остальной боёвкой
         private const string CombatConfigFolder = "Assets/_Project/ScriptableObjects/Configs/Combat";
         private const string ArcherConfigName = "ArcherConfig";
@@ -82,7 +91,7 @@ namespace Hackathon.Editor
         private const string EnemyArcherTag = "EnemyArcher";
         private const string ArcherRecruitUnitId = "archer";
         private const string ArcherRecruitUnitName = "Лучник";
-        private const string BarracksConfigPath = "Assets/_Project/ScriptableObjects/Configs/Buildings/BarracksConfig.asset";
+        private const string RangedBarracksConfigPath = "Assets/_Project/ScriptableObjects/Configs/Buildings/RangedBarracksConfig.asset";
 
         // стартовые характеристики лучников; дальше правятся в конфигах
         private const float ArcherMaxHealth = 40f;
@@ -237,6 +246,38 @@ namespace Hackathon.Editor
             {
                 report.Add("EventSystem уже стоит в сцене.");
             }
+
+            EnsureKing(target, gridBootstrapper, report);
+        }
+
+        // Король в правом нижнем углу: префаб King в сцене, привязан к GridBootstrapper.
+        private static void EnsureKing(Scene target, GridBootstrapper gridBootstrapper, List<string> report)
+        {
+            GameObject king = FindRoot(target, KingRootName);
+            if (king == null)
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(KingPrefabPath);
+                if (prefab == null)
+                {
+                    throw new InvalidOperationException($"Missing prefab {KingPrefabPath} (run {nameof(KingPrefabBuilder)}).");
+                }
+
+                king = (GameObject)PrefabUtility.InstantiatePrefab(prefab, target);
+                report.Add("King добавлен из префаба.");
+            }
+            else
+            {
+                report.Add("King уже стоит в сцене.");
+            }
+
+            KingView view = king.GetComponent<KingView>();
+            if (view == null)
+            {
+                throw new InvalidOperationException($"'{KingRootName}' has no {nameof(KingView)}.");
+            }
+
+            SetReference(gridBootstrapper, "_kingView", view);
+            report.Add("King привязан к GridBootstrapper.");
         }
 
         // Шестой пункт: ставит в сцену префаб RecruitPanel и привязывает его к CombatBootstrapper.
@@ -303,15 +344,16 @@ namespace Hackathon.Editor
             RemoveGroup(combatRoot, ForbiddenZoneGroup, report);
             RemoveGroup(combatRoot, GateGroup, report);
 
+            // точки врагов заменяются волнами: спавн идёт с краёв карты
+            RemoveGroup(combatRoot, EnemySpawnGroup, report);
+
             EnsureGameBootstrapper(target, report);
 
-            // раскладка Alexey2 (AlexeyCombatSceneSetup.EnemyPoints/AllyPoints/AllyStations): между кольцами
-            // стен и внешним краем, чтобы врагам приходилось ломать кольцевые ворота
-            Transform enemyGroup = FindOrCreateGroup(combatRoot.transform, EnemySpawnGroup);
+            // точки союзников и станции — раскладка Alexey2 (AlexeyCombatSceneSetup.AllyPoints/AllyStations):
+            // между кольцами стен и внешним краем, чтобы врагам приходилось ломать кольцевые ворота
             Transform allyGroup = FindOrCreateGroup(combatRoot.transform, AllySpawnGroup);
             Transform stationGroup = FindOrCreateGroup(combatRoot.transform, AllyStationGroup);
 
-            ArmyPoint[] enemies = PlaceArmyPoints(enemyGroup, CreateAlexey2EnemyPoints(), report);
             ArmyPoint[] allies = PlaceArmyPoints(allyGroup, CreateAlexey2AllyPoints(), report);
             Transform[] stations = PlaceMarkers(stationGroup, CreateAlexey2Stations());
 
@@ -323,16 +365,54 @@ namespace Hackathon.Editor
                 throw new InvalidOperationException($"The scene needs '{GridViewName}' with a GridBootstrapper.");
             }
 
-            ValidateAlexey2Markers(LoadGridConfig(gridBootstrapper), enemies, allies, stations, report);
+            ValidateAlexey2Markers(LoadGridConfig(gridBootstrapper), allies, stations, report);
 
             SetReference(bootstrapper, "_gridBootstrapper", gridBootstrapper);
+            SetReference(bootstrapper, "_waveConfig", EnsureWaveConfig(report));
             SetArray(bootstrapper, "_forbiddenZones", Array.Empty<UnityEngine.Object>());
             SetArray(bootstrapper, "_gateMarkers", Array.Empty<UnityEngine.Object>());
-            SetArray(bootstrapper, "_enemySpawnPoints", enemies);
+            SetArray(bootstrapper, "_enemySpawnPoints", Array.Empty<UnityEngine.Object>());
             SetArray(bootstrapper, "_allySpawnPoints", allies);
             SetArray(bootstrapper, "_allyStationPoints", stations);
-            report.Add("Боевая часть приведена к Alexey2: маркёры периметра и ворот убраны, точки и станции снаружи колец стен.");
+            report.Add("Боевая часть приведена к Alexey2: маркёры периметра и ворот и точки врагов убраны, враги приходят волнами с краёв карты.");
             report.Add("Пункт «Enclose Base With Gates» снова добавит маркёры периметра — после него повторите этот пункт.");
+        }
+
+        // Конфиг волн врагов. Существующий не меняется: времена и состав правятся в инспекторе.
+        private static CombatWaveConfig EnsureWaveConfig(List<string> report)
+        {
+            CombatWaveConfig config = AssetDatabase.LoadAssetAtPath<CombatWaveConfig>(WaveConfigPath);
+            if (config != null)
+            {
+                report.Add("Конфиг волн «" + config.name + "» уже есть: правьте времена и состав в инспекторе.");
+                return config;
+            }
+
+            CombatUnitConfig enemy = LoadAsset<CombatUnitConfig>(EnemyConfigPath);
+            config = ScriptableObject.CreateInstance<CombatWaveConfig>();
+            AssetDatabase.CreateAsset(config, WaveConfigPath);
+
+            SerializedObject serialized = new SerializedObject(config);
+            SetNumber(serialized, "_timeToFirstWave", FirstWaveDelay);
+            SetNumber(serialized, "_intervalBetweenWaves", WaveInterval);
+
+            SerializedProperty waves = serialized.FindProperty("_waves");
+            waves.arraySize = WaveSizes.Length;
+            for (int i = 0; i < WaveSizes.Length; i++)
+            {
+                SerializedProperty enemies = waves.GetArrayElementAtIndex(i).FindPropertyRelative("_enemies");
+                enemies.arraySize = 1;
+                SerializedProperty enemyEntry = enemies.GetArrayElementAtIndex(0);
+                enemyEntry.FindPropertyRelative("_unitConfig").objectReferenceValue = enemy;
+                enemyEntry.FindPropertyRelative("_count").intValue = WaveSizes[i];
+            }
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssetIfDirty(config); // только этот ассет
+
+            report.Add("Создан конфиг волн «" + config.name + "»: первая через " + FirstWaveDelay + " с, далее каждые "
+                + WaveInterval + " с, врагов по волнам " + string.Join("/", WaveSizes) + " («" + enemy.name + "»).");
+            return config;
         }
 
         // Удаляет папку маркёров целиком: у раскладки Alexey2 этих маркеров нет.
@@ -375,17 +455,6 @@ namespace Hackathon.Editor
             SetReference(bootstrapper, "_logConfig", LoadAsset<DebugLogConfig>(DebugLogConfigPath));
             SetReference(bootstrapper, "_gameStateChangedEvent", LoadAsset<GameStateEvent>(GameStateChangedPath));
             report.Add("GameBootstrapper привязан к конфигу лога и каналу состояния игры.");
-        }
-
-        private static MarkerLayout[] CreateAlexey2EnemyPoints()
-        {
-            return new[]
-            {
-                new MarkerLayout("Точка врага 1", EnemySpawnGroup, new Vector3(0f, 0.5f, 22f), Vector3.one),
-                new MarkerLayout("Точка врага 2", EnemySpawnGroup, new Vector3(22f, 0.5f, 0f), Vector3.one),
-                new MarkerLayout("Точка врага 3", EnemySpawnGroup, new Vector3(0f, 0.5f, -22f), Vector3.one),
-                new MarkerLayout("Точка врага 4", EnemySpawnGroup, new Vector3(8f, 0.5f, 26f), Vector3.one),
-            };
         }
 
         private static MarkerLayout[] CreateAlexey2AllyPoints()
@@ -440,11 +509,9 @@ namespace Hackathon.Editor
             return markers;
         }
 
-        // Точки армии: маркер + ArmyPoint. Конфиг у «Точки врага 4» — вражеский лучник, у остальных — из группы.
+        // Точки армии: маркер + ArmyPoint с конфигом союзника. Все союзные точки одинаковые, число — максимум.
         private static ArmyPoint[] PlaceArmyPoints(Transform group, MarkerLayout[] layouts, List<string> report)
         {
-            CombatUnitConfig enemyConfig = LoadAsset<CombatUnitConfig>(EnemyConfigPath);
-            CombatUnitConfig enemyArcherConfig = LoadAsset<CombatUnitConfig>(EnemyArcherConfigPath);
             CombatUnitConfig allyConfig = LoadAsset<CombatUnitConfig>(AllyConfigPath);
 
             var points = new ArmyPoint[layouts.Length];
@@ -457,34 +524,26 @@ namespace Hackathon.Editor
                     point = Undo.AddComponent<ArmyPoint>(marker.gameObject);
                 }
 
-                CombatUnitConfig config = group.name == EnemySpawnGroup
-                    ? (layouts[i].Name == EnemyArcherPointName ? enemyArcherConfig : enemyConfig)
-                    : allyConfig;
-                SetReference(point, "_unitConfig", config);
-                SetInteger(point, "_unitCount", EnemyArcherCount);
+                SetReference(point, "_unitConfig", allyConfig);
+                SetInteger(point, "_unitCount", ArmyFormation.MaxUnits);
                 points[i] = point;
             }
 
-            UnitTagSync.EnsureTagsExist(new[] { enemyConfig.UnitTag, enemyArcherConfig.UnitTag, allyConfig.UnitTag });
-            report.Add("Точки армии расставлены: " + layouts.Length + ".");
+            UnitTagSync.EnsureTagsExist(new[] { allyConfig.UnitTag });
+            report.Add("Точки армии союзников расставлены: " + layouts.Length + ".");
             return points;
         }
 
         // Проверка маркеров той же временной сеткой, что GridBootstrapper создаст в Play: клетки спавна
         // проходимы, клетки станций разрешают юнитов и не совпадают. Иначе сцена не сохраняется.
         private static void ValidateAlexey2Markers(
-            GridConfig config, ArmyPoint[] enemies, ArmyPoint[] allies, Transform[] stations, List<string> report)
+            GridConfig config, ArmyPoint[] allies, Transform[] stations, List<string> report)
         {
             using (GridSystem grid = new GridSystem(config))
             {
                 CombatDeployment deployment = new CombatDeployment(grid);
                 try
                 {
-                    for (int i = 0; i < enemies.Length; i++)
-                    {
-                        ValidateSpawnCell(deployment, enemies[i].transform, "Точка врага", report);
-                    }
-
                     for (int i = 0; i < allies.Length; i++)
                     {
                         ValidateSpawnCell(deployment, allies[i].transform, "Точка союзника", report);
@@ -937,33 +996,33 @@ namespace Hackathon.Editor
             report.Add("Каталог юнитов: добавлена запись " + ArcherRecruitUnitId + " («" + ArcherRecruitUnitName + "») → " + archer.name + ".");
         }
 
-        // Казарма открывает лучника: id дописывается в список юнитов казармы.
+        // Казарма лучников открывает лучника: id дописывается в список юнитов RangedBarracksConfig.
         private static void EnsureBarracksUnlocks(string unitId, List<string> report)
         {
-            BuildingConfigBase barracks = AssetDatabase.LoadAssetAtPath<BuildingConfigBase>(BarracksConfigPath);
+            BuildingConfigBase barracks = AssetDatabase.LoadAssetAtPath<BuildingConfigBase>(RangedBarracksConfigPath);
             if (barracks == null)
             {
-                throw new InvalidOperationException($"Building config '{BarracksConfigPath}' is missing.");
+                throw new InvalidOperationException($"Building config '{RangedBarracksConfigPath}' is missing.");
             }
 
             if (EditorUtility.IsDirty(barracks))
             {
                 // сохраняли бы и чужие несохранённые правки конфига
-                throw new InvalidOperationException($"'{BarracksConfigPath}' has unsaved changes in the editor. Save or revert them first.");
+                throw new InvalidOperationException($"'{RangedBarracksConfigPath}' has unsaved changes in the editor. Save or revert them first.");
             }
 
             SerializedObject serialized = new SerializedObject(barracks);
             SerializedProperty ids = serialized.FindProperty("_unlockedUnitIds");
             if (ids == null)
             {
-                throw new InvalidOperationException($"'{BarracksConfigPath}' has no serialized field '_unlockedUnitIds'.");
+                throw new InvalidOperationException($"'{RangedBarracksConfigPath}' has no serialized field '_unlockedUnitIds'.");
             }
 
             for (int i = 0; i < ids.arraySize; i++)
             {
                 if (ids.GetArrayElementAtIndex(i).stringValue == unitId)
                 {
-                    report.Add("Казарма уже открывает юнита «" + unitId + "».");
+                    report.Add("Казарма лучников уже открывает юнита «" + unitId + "».");
                     return;
                 }
             }
@@ -971,9 +1030,9 @@ namespace Hackathon.Editor
             ids.arraySize++;
             ids.GetArrayElementAtIndex(ids.arraySize - 1).stringValue = unitId;
             serialized.ApplyModifiedPropertiesWithoutUndo();
-            AssetDatabase.SaveAssetIfDirty(barracks); // только конфиг казармы
+            AssetDatabase.SaveAssetIfDirty(barracks); // только конфиг казармы лучников
 
-            report.Add("Казарма: добавлен юнит «" + unitId + "».");
+            report.Add("Казарма лучников: добавлен юнит «" + unitId + "».");
         }
 
         // Точка армии вражеских лучников — маркёр с ArmyPoint в папке «Точки врагов», как «Точка врага 1–3».

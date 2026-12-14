@@ -3,6 +3,7 @@ using Hackathon.Buildings;
 using Hackathon.CameraControl;
 using Hackathon.Core;
 using Hackathon.Economy;
+using Hackathon.Population;
 using Hackathon.UI;
 using Hackathon.Walls;
 using UnityEngine;
@@ -21,8 +22,11 @@ namespace Hackathon.Grid
         [SerializeField] private GridSelectionView _selectionView;
         [SerializeField] private EconomyConfig _economyConfig;
         [SerializeField] private GameEvent _economyChangedEvent;
+        [SerializeField] private PopulationConfig _populationConfig;
+        [SerializeField] private GameEvent _populationChangedEvent;
         [SerializeField] private ResourceHudView _resourceHudView;
         [SerializeField] private BuildPaletteHudView _buildPaletteHudView;
+        [SerializeField] private KingView _kingView;
         [SerializeField] private BuildingConfigBase[] _buildingPalette;
         [SerializeField] private BuildingEvent _buildingPlacedEvent;
         [SerializeField] private BuildingRemovedEvent _buildingRemovedEvent;
@@ -34,12 +38,16 @@ namespace Hackathon.Grid
         [SerializeField] private WallConfig _innerWallConfig;
         [SerializeField] private WallConfig _outerWallConfig;
         [SerializeField] private WallViewManager _wallViewManager;
+        [SerializeField] private GameStateEvent _gameStateChangedEvent;
 
         private GridSystem _grid;
         private GridSelectionService _selection;
         private EconomySystem _economySystem;
         private BuildingSystem _buildingSystem;
+        private PopulationSystem _populationSystem;
         private WallSystem _wallSystem;
+        private GameState _gameState = GameState.Playing;
+        private KingMood _kingMood;
 
         /// <summary>Read-only access to the wall system for other scene-local bootstrappers; null until Awake succeeds.</summary>
         public WallSystem Walls => _wallSystem;
@@ -49,6 +57,18 @@ namespace Hackathon.Grid
 
         /// <summary>Placed buildings lookup (<c>TryGetBuilding</c>); null before <c>Awake</c>. Read-only access for other scene-local bootstrappers.</summary>
         public BuildingSystem Buildings => _buildingSystem;
+
+        /// <summary>Economy created in <c>Awake</c>; null until then or when validation failed. Read-only access for other scene-local bootstrappers.</summary>
+        public EconomySystem Economy => _economySystem;
+
+        /// <summary>Population created in <c>Awake</c>; null until then or when validation failed. Read-only access for other scene-local bootstrappers.</summary>
+        public PopulationSystem Population => _populationSystem;
+
+        /// <summary>Hover/selection service of the grid view; null before <c>Awake</c>. Other modules set placement rules on it.</summary>
+        public GridSelectionService Selection => _selection;
+
+        /// <summary>Build/demolish mode input view; null before <c>Awake</c>. Other modules cancel the mode through it.</summary>
+        public BuildingPlacementView Placement => _buildingPlacementView;
 
         private void Awake()
         {
@@ -106,6 +126,18 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (_populationConfig == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_populationConfig)} is not assigned.");
+                return;
+            }
+
+            if (_populationChangedEvent == null)
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: {nameof(_populationChangedEvent)} is not assigned.");
+                return;
+            }
+
             if (_resourceHudView == null)
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_resourceHudView)} is not assigned.");
@@ -116,6 +148,13 @@ namespace Hackathon.Grid
             {
                 FailValidation($"{nameof(GridBootstrapper)}: {nameof(_buildPaletteHudView)} is not assigned.");
                 return;
+            }
+
+            if (_kingView == null)
+            {
+                GameLog.Info(
+                    LogCategory.Grid,
+                    $"{nameof(GridBootstrapper)}: {nameof(_kingView)} is not assigned; the King portrait is optional and stays hidden.");
             }
 
             if (_buildingPlacedEvent == null)
@@ -248,6 +287,12 @@ namespace Hackathon.Grid
                 return;
             }
 
+            if (!_populationConfig.TryValidate(out string populationError))
+            {
+                FailValidation($"{nameof(GridBootstrapper)}: invalid {nameof(PopulationConfig)}. {populationError}");
+                return;
+            }
+
             _grid = new GridSystem(_config);
             _floorView.Initialize(_grid.WorldWidth, _grid.WorldHeight, _grid.CellSize);
             _debugView.Initialize(_grid);
@@ -267,12 +312,32 @@ namespace Hackathon.Grid
                 _townHallDestroyedEvent,
                 _buildingBonusChangedEvent);
             _economySystem.BindBuildings(_buildingSystem);
+            _populationSystem = new PopulationSystem(
+                _buildingSystem,
+                _economySystem,
+                _populationConfig,
+                _populationChangedEvent);
             _buildingViewManager.Initialize(_grid, _buildingSystem);
             _buildingPlacementView.Initialize(_grid, _selection, _buildingSystem, _buildingPalette);
             _wallSystem = new WallSystem(_grid, _innerWallConfig, _outerWallConfig);
             _wallViewManager.Initialize(_grid, _wallSystem);
-            _resourceHudView.Initialize(_economySystem);
+            _resourceHudView.Initialize(_economySystem, _populationSystem);
             _buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView);
+
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised += OnGameStateChanged;
+            }
+
+            // король в углу: необязательный HUD-портрет (MaksimScene); в остальных сценах его нет
+            if (_kingView != null)
+            {
+                _kingMood = new KingMood();
+                _kingView.Bind(_kingMood);
+                _buildingPlacedEvent.Raised += HandleKingBuildingPlaced;
+                _townHallDestroyedEvent.Raised += HandleKingTownHallDestroyed;
+            }
+
             GameLog.Info(
                 LogCategory.Grid,
                 $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s), {_wallSystem.Gates.Count} gate(s).");
@@ -280,6 +345,11 @@ namespace Hackathon.Grid
 
         private void Update()
         {
+            if (_gameState != GameState.Playing)
+            {
+                return;
+            }
+
             if (_cameraController != null)
             {
                 _cameraController.Tick();
@@ -288,6 +358,11 @@ namespace Hackathon.Grid
             if (_selectionView != null)
             {
                 _selectionView.Tick();
+            }
+
+            if (_buildPaletteHudView != null)
+            {
+                _buildPaletteHudView.Tick();
             }
 
             if (_buildingPlacementView != null)
@@ -299,10 +374,53 @@ namespace Hackathon.Grid
             {
                 _economySystem.Tick(Time.deltaTime);
             }
+
+            if (_kingView != null)
+            {
+                _kingView.Tick(Time.deltaTime);
+            }
+        }
+
+        // отряд вышел из казармы — король реагирует (боёвка вызывает это напрямую: своего канала у найма нет)
+        public void ReactToArmySent()
+        {
+            _kingView?.React(KingMood.State.ArmySent);
+        }
+
+        private void HandleKingBuildingPlaced(BuildingBase building)
+        {
+            _kingView?.React(KingMood.State.BuildingPlaced);
+        }
+
+        private void HandleKingTownHallDestroyed()
+        {
+            _kingView?.React(KingMood.State.TownHallDestroyed);
         }
 
         private void OnDestroy()
         {
+            if (_gameStateChangedEvent != null)
+            {
+                _gameStateChangedEvent.Raised -= OnGameStateChanged;
+            }
+
+            if (_buildingPlacedEvent != null)
+            {
+                _buildingPlacedEvent.Raised -= HandleKingBuildingPlaced;
+            }
+
+            if (_townHallDestroyedEvent != null)
+            {
+                _townHallDestroyedEvent.Raised -= HandleKingTownHallDestroyed;
+            }
+
+            if (_kingView != null)
+            {
+                _kingView.Dispose();
+            }
+
+            _kingMood = null;
+
             if (_buildPaletteHudView != null)
             {
                 _buildPaletteHudView.Dispose();
@@ -311,6 +429,12 @@ namespace Hackathon.Grid
             if (_resourceHudView != null)
             {
                 _resourceHudView.Dispose();
+            }
+
+            if (_populationSystem != null)
+            {
+                _populationSystem.Dispose();
+                _populationSystem = null;
             }
 
             if (_buildingPlacementView != null)
@@ -367,6 +491,11 @@ namespace Hackathon.Grid
                 _grid.Dispose();
                 _grid = null;
             }
+        }
+
+        private void OnGameStateChanged(GameState state)
+        {
+            _gameState = state;
         }
 
         private bool TryValidateBuildingPalette(out string error)

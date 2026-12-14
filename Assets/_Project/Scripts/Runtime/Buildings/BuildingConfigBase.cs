@@ -15,6 +15,8 @@ namespace Hackathon.Buildings
         [SerializeField] private Vector2Int _footprint = Vector2Int.one;
         [SerializeField] private ResourceAmount[] _buildCost;
         [SerializeField] private ResourceAmount[] _demolishCost;
+        [SerializeField] private BuildingCategory _category = BuildingCategory.Economy;
+        [SerializeField] private int _housingCapacity;
 
         public string Id => _id;
 
@@ -29,6 +31,10 @@ namespace Hackathon.Buildings
         public IReadOnlyList<ResourceAmount> BuildCost => _buildCost ?? Array.Empty<ResourceAmount>();
 
         public IReadOnlyList<ResourceAmount> DemolishCost => _demolishCost ?? Array.Empty<ResourceAmount>();
+
+        public BuildingCategory Category => _category;
+
+        public int HousingCapacity => _housingCapacity;
 
         public abstract BuildingBase CreateBuilding(Vector2Int originCell);
 
@@ -56,6 +62,18 @@ namespace Hackathon.Buildings
             if (footprint.x < 1 || footprint.y < 1 || footprint.x % 2 == 0 || footprint.y % 2 == 0)
             {
                 error = $"{nameof(Footprint)} must be positive and odd on both axes (got {footprint}).";
+                return false;
+            }
+
+            if (_housingCapacity < 0)
+            {
+                error = $"{nameof(_housingCapacity)} must be non-negative (got {_housingCapacity}).";
+                return false;
+            }
+
+            if (!Enum.IsDefined(typeof(BuildingCategory), _category))
+            {
+                error = $"{nameof(_category)} has undefined {nameof(BuildingCategory)} value {(int)_category}.";
                 return false;
             }
 

@@ -343,11 +343,11 @@ namespace Hackathon.Tests.EditMode
         [Test]
         public void TryValidate_ValidRecruitConfig_ReturnsTrue()
         {
-            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxQueueSize: 3);
+            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxUnits: 3);
 
             Assert.That(config.TryValidate(out string error), Is.True, error);
             Assert.That(config.UnlockedUnitIds, Is.EqualTo(new[] { "melee", "ranged" }));
-            Assert.That(config.MaxQueueSize, Is.EqualTo(3));
+            Assert.That(config.MaxUnits, Is.EqualTo(3));
         }
 
         [Test]
@@ -382,12 +382,12 @@ namespace Hackathon.Tests.EditMode
 
         [TestCase(0)]
         [TestCase(-1)]
-        public void TryValidate_RecruitNonPositiveQueue_Fails(int maxQueueSize)
+        public void TryValidate_RecruitNonPositiveQueue_Fails(int maxUnits)
         {
-            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee" }, maxQueueSize: maxQueueSize);
+            RecruitBuildingConfig config = CreateRecruitConfig(unitIds: new[] { "melee" }, maxUnits: maxUnits);
 
             Assert.That(config.TryValidate(out string error), Is.False);
-            Assert.That(error, Does.Contain("_maxQueueSize"));
+            Assert.That(error, Does.Contain("_maxUnits"));
         }
 
         [Test]
@@ -535,13 +535,100 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void CreateBuilding_RecruitConfig_ReturnsRecruitBuildingExposingIdsAndQueue()
+        public void CreateBuilding_RecruitConfig_ReturnsRecruitBuildingExposingIdsAndCapacity()
         {
             RecruitBuilding building = CreateBuildingAs<RecruitBuilding>(
-                CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxQueueSize: 3));
+                CreateRecruitConfig(unitIds: new[] { "melee", "ranged" }, maxUnits: 3));
 
             Assert.That(building.UnlockedUnitIds, Is.EqualTo(new[] { "melee", "ranged" }));
-            Assert.That(building.MaxQueueSize, Is.EqualTo(3));
+            Assert.That(building.MaxUnits, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void RecruitBuilding_MaxUnits_FromConfig()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 4);
+
+            Assert.That(building.MaxUnits, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void RecruitBuilding_AvailableUnits_StartsAtMax()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+
+            Assert.That(building.AvailableUnits, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void TryRegisterRecruited_WithinMax_IncrementsAndReturnsTrue()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+
+            Assert.That(building.TryRegisterRecruited(2), Is.True);
+
+            Assert.That(building.AliveRecruited, Is.EqualTo(2));
+            Assert.That(building.AvailableUnits, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void TryRegisterRecruited_OverMax_ReturnsFalseWithoutChange()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+            Assert.That(building.TryRegisterRecruited(4), Is.True);
+
+            Assert.That(building.TryRegisterRecruited(2), Is.False);
+
+            Assert.That(building.AliveRecruited, Is.EqualTo(4));
+            Assert.That(building.AvailableUnits, Is.EqualTo(1));
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void TryRegisterRecruited_NonPositive_ReturnsFalse(int count)
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+
+            Assert.That(building.TryRegisterRecruited(count), Is.False);
+
+            Assert.That(building.AliveRecruited, Is.Zero);
+            Assert.That(building.AvailableUnits, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void UnregisterRecruited_Decrements()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+            Assert.That(building.TryRegisterRecruited(3), Is.True);
+
+            building.UnregisterRecruited(2);
+
+            Assert.That(building.AliveRecruited, Is.EqualTo(1));
+            Assert.That(building.AvailableUnits, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void UnregisterRecruited_BelowZero_Clamps()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+            Assert.That(building.TryRegisterRecruited(2), Is.True);
+
+            building.UnregisterRecruited(5);
+
+            Assert.That(building.AliveRecruited, Is.Zero);
+            Assert.That(building.AvailableUnits, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void UnregisterRecruited_NonPositive_DoesNothing()
+        {
+            RecruitBuilding building = CreateRecruitBuilding(maxUnits: 5);
+            Assert.That(building.TryRegisterRecruited(2), Is.True);
+
+            building.UnregisterRecruited(0);
+            building.UnregisterRecruited(-1);
+
+            Assert.That(building.AliveRecruited, Is.EqualTo(2));
         }
 
         [Test]
@@ -552,6 +639,61 @@ namespace Hackathon.Tests.EditMode
 
             Assert.That(building.Config, Is.SameAs(config));
             Assert.That(config.IsAoe, Is.True);
+        }
+
+        // ---------- Barrier role ----------
+
+        [Test]
+        public void CreateBuilding_BarrierConfig_ReturnsBarrierBuilding()
+        {
+            BarrierBuildingConfig config = CreateBarrierConfig();
+            BarrierBuilding building = CreateBuildingAs<BarrierBuilding>(config);
+
+            Assert.That(building.Config, Is.SameAs(config));
+            Assert.That(building.CanDemolish, Is.True);
+            Assert.That(building.OccupiedCells.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void BarrierConfig_ValidatesWithBaseData()
+        {
+            BarrierBuildingConfig config = CreateBarrierConfig();
+            Assert.That(config.TryValidate(out string error), Is.True, error);
+
+            BarrierBuildingConfig invalid = CreateBarrierConfig(id: "");
+            Assert.That(invalid.TryValidate(out string invalidError), Is.False);
+            Assert.That(invalidError, Does.Contain("_id"));
+        }
+
+        [Test]
+        public void TryPlace_Barrier_OccupiesCellAndBlocksWalkability()
+        {
+            GridSystem grid = CreateGrid();
+            BuildingSystem system = CreateSystem(grid);
+            BarrierBuildingConfig config = CreateBarrierConfig();
+
+            Assert.That(system.TryPlace(config, BuildableCell, out BuildingBase building), Is.True);
+
+            Assert.That(building, Is.InstanceOf<BarrierBuilding>());
+            Assert.That(system.Buildings, Does.Contain(building));
+            Assert.That(system.TryGetBuilding(BuildableCell, out BuildingBase found), Is.True);
+            Assert.That(found, Is.SameAs(building));
+            Assert.That(grid.IsWalkable(BuildableCell), Is.False, "The occupied building cell blocks walking.");
+        }
+
+        [Test]
+        public void TryDemolish_Barrier_ReleasesCell()
+        {
+            GridSystem grid = CreateGrid();
+            BuildingSystem system = CreateSystem(grid);
+            BarrierBuildingConfig config = CreateBarrierConfig();
+            Assert.That(system.TryPlace(config, BuildableCell, out _), Is.True);
+
+            Assert.That(system.TryDemolish(BuildableCell), Is.True);
+
+            Assert.That(system.TryGetBuilding(BuildableCell, out _), Is.False);
+            Assert.That(grid.IsWalkable(BuildableCell), Is.True);
+            Assert.That(grid.CanBuildAt(BuildableCell), Is.True);
         }
 
         // ---------- Placement ----------
@@ -992,7 +1134,7 @@ namespace Hackathon.Tests.EditMode
             return config;
         }
 
-        private RecruitBuildingConfig CreateRecruitConfig(string[] unitIds = null, int maxQueueSize = 5)
+        private RecruitBuildingConfig CreateRecruitConfig(string[] unitIds = null, int maxUnits = 5)
         {
             RecruitBuildingConfig config = CreateConfig<RecruitBuildingConfig>(id: "barracks");
             Modify(config, serialized =>
@@ -1011,9 +1153,18 @@ namespace Hackathon.Tests.EditMode
                     }
                 }
 
-                serialized.FindProperty("_maxQueueSize").intValue = maxQueueSize;
+                serialized.FindProperty("_maxUnits").intValue = maxUnits;
             });
             return config;
+        }
+
+        private RecruitBuilding CreateRecruitBuilding(int maxUnits = 5)
+        {
+            RecruitBuilding building = new RecruitBuilding(
+                CreateRecruitConfig(unitIds: new[] { "melee" }, maxUnits: maxUnits),
+                BuildableCell);
+            _disposables.Add(building);
+            return building;
         }
 
         private AttackBuildingConfig CreateAttackConfig(
@@ -1031,6 +1182,11 @@ namespace Hackathon.Tests.EditMode
                 serialized.FindProperty("_aoeRadius").floatValue = aoeRadius;
             });
             return config;
+        }
+
+        private BarrierBuildingConfig CreateBarrierConfig(string id = "barricade")
+        {
+            return CreateConfig<BarrierBuildingConfig>(id: id);
         }
 
         private static void SetBoosterData(

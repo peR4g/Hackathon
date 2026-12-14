@@ -1,12 +1,12 @@
 # Economy Guide — Краткий гид по экономике
 
-> **Статус:** Реализовано; компиляция 0/0, EditMode 806/806, из них 61 — экономика (`EconomySystemTests`), включая возврат 50% стоимости при сносе. Экономика подключена в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук не входил в приёмку (решение Алексея, 2026-12-13). Решение: `Docs/local/decisions.md` (D-025). Сетка — `Docs/GRID_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
+> **Статус:** Реализовано; компиляция 0/0, EditMode 1021/1021, включая `TrophySystemTests` (10 тестов) и возврат 50% стоимости при сносе. Экономика подключена в `TestScenes/Alexey.unity`, `TestScenes/MaksimScene.unity` и `TestScenes/Alexey2.unity`; Play-смоук трофеев пройден 2026-12-13. Решения: `Docs/local/decisions.md` (D-025, D-031). Сетка — `Docs/GRID_GUIDE.md`, HUD — `Docs/UI_GUIDE.md`.
 
 Краткая памятка для команды и агентов о чистом сервисе экономики (`Hackathon.Economy`), контракте стоимости и конфигурации.
 
 ## 1. За что отвечает экономика (и за что нет)
-- **Отвечает за:** начальные балансы ресурсов, периодический тик дохода с дробным переносом, проверку и списание стоимости (`CanAfford`, `TrySpend`), пересчёт дохода построек через `BuildingSystem`, реализацию `IResourceCostHandler` и событие `Changed`.
-- **Не отвечает за:** производство Wood/Iron, People как лимит, горячую клавишу сноса, траты на найм, стоимость стен/ворот, `Trophies`, паузу, проводку в `SampleScene.unity` и сценах участников, HUD (см. `Docs/UI_GUIDE.md`). Возврат 50% стоимости строительства при сносе — её: игрок разбирает своё здание, ресурсы возвращаются в тот же снос.
+- **Отвечает за:** начальные балансы ресурсов, периодический тик дохода с дробным переносом, проверку и списание стоимости (`CanAfford`, `TrySpend`), пересчёт дохода построек через `BuildingSystem`, реализацию `IResourceCostHandler`, событие `Changed` и начисление трофеев через `Grant` (его вызывает `TrophySystem` за убитых врагов).
+- **Не отвечает за:** производство Wood/Iron, People как лимит, горячую клавишу сноса, траты на найм, стоимость стен/ворот, паузу, проводку в `SampleScene.unity` и сценах участников, HUD (см. `Docs/UI_GUIDE.md`). Возврат 50% стоимости строительства при сносе — её: игрок разбирает своё здание, ресурсы возвращаются в тот же снос.
 
 ## 2. Файлы и слои
 ```text
@@ -34,10 +34,10 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка э
 
 | Ресурс | Количество |
 | :--- | ---: |
-| Food | 50 |
+| Food | 200 |
 | Wood | 200 |
 | Iron | 100 |
-| People | 20 |
+| Trophies | 10 |
 
 - **`BuildingConfigBase`:** `_buildCost` и `_demolishCost` — массивы `ResourceAmount[]`; свойства `BuildCost` и `DemolishCost` возвращают пустой список, если массив равен `null`. Проверка `TryValidateCosts` отклоняет записи с неположительным количеством и повторяющиеся типы ресурсов; `null` допустим.
 
@@ -47,8 +47,10 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка э
 | House | Wood 15, Food 5 | Пусто |
 | Mill | Wood 20, Iron 5 | Пусто |
 | Church | Wood 25, Iron 10 | Пусто |
-| Barracks | Wood 30, Iron 15, People 5 | Пусто |
-| Watchtower | Wood 20, Iron 20 | Пусто |
+| Barracks | Wood 30, Iron 15 | Пусто |
+| Watchtower | Wood 20, Iron 20, Trophies 5 | Пусто |
+| Trebuchet | Wood 30, Iron 30, Trophies 15 | Пусто |
+| Barricade | Wood 10, Trophies 2 | Пусто |
 
 У ратуши обе стоимости пусты: она автоспавнится в конструкторе `BuildingSystem` без затрат (см. `Docs/BUILDINGS_GUIDE.md`).
 
@@ -66,9 +68,9 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка э
 - **Очистка (`Dispose`):** отписывается от трёх событий `BuildingSystem`, обнуляет `Changed` и помечает сервис освобождённым. Повторный вызов безопасно завершается без действий. Переданный `GameEvent` не отписывается: сервис вызывает его `Raise()`, но не подписывается на канал.
 
 ## 5. Сцена и проводка
-Экономика подключена только в `Assets/_Project/Scenes/TestScenes/Alexey.unity`. В `GridBootstrapper` за неё и HUD отвечают поля:
+Экономика подключена в `TestScenes/Alexey.unity`, `TestScenes/Alexey2.unity` и `TestScenes/MaksimScene.unity`. В `GridBootstrapper` за неё и HUD отвечают поля:
 - `_economyConfig` ссылается на `DefaultEconomyConfig.asset`, а `_economyChangedEvent` — на SO-канал `EconomyChanged`.
-- `_resourceHudView` и `_buildPaletteHudView` задают HUD-вью; `_buildingPalette` содержит 6 конфигов построек.
+- `_resourceHudView` и `_buildPaletteHudView` задают HUD-вью; `_buildingPalette` содержит 15 конфигов построек.
 
 В `Awake` `GridBootstrapper` проверяет назначения полей и содержимое палитры через `FailValidation`; `EconomyConfig.TryValidate` также выполняется до создания сервиса. После валидации создаётся `_economySystem = new EconomySystem(_economyConfig, _economyChangedEvent)`. Затем создаётся `_buildingSystem`, выполняется `_economySystem.BindBuildings(_buildingSystem)`, а вью инициализируются вызовами `_resourceHudView.Initialize(_economySystem)` и `_buildPaletteHudView.Initialize(_buildingPalette, _economySystem, _buildingPlacementView)`.
 
@@ -78,12 +80,12 @@ Assets/_Project/Scripts/Runtime/Grid/GridBootstrapper.cs — проводка э
 
 | Набор тестов | Количество |
 | :--- | ---: |
-| `EconomySystemTests` | 61 |
-| `BuildingPlacementViewTests` | 17 |
-| `ResourceHudViewTests` | 10 |
-| `BuildPaletteHudViewTests` | 17 |
-| `TryValidate_ResourceUndefinedProducedResource_Fails` в `BuildingSystemTests` | 1 |
-| **Всего** | **106** |
+| `EconomySystemTests` | 73 |
+| `TrophySystemTests` | 10 |
+| `BuildingPlacementViewTests` | 32 |
+| `ResourceHudViewTests` | 18 |
+| `BuildPaletteHudViewTests` | 31 |
+| Полный прогон EditMode | **1021/1021** |
 
 ## 6. Отложено на потом
-За пределами экономики: производство Wood/Iron, People как лимит, траты на найм, стоимость стен и ворот, `Trophies`, пауза, проводка в `SampleScene.unity` и сцены участников.
+За пределами экономики: производство Wood/Iron, People как лимит, траты на найм, стоимость стен и ворот, пауза, проводка в `SampleScene.unity` и сцены участников. Трофеи начисляются `TrophySystem` за убитых врагов и тратятся на Defense-здания; магазина трофеев и других трат пока нет.

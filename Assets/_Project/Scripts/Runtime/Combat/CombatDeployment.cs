@@ -305,11 +305,17 @@ namespace Hackathon.Combat
             return _grid.CanPlaceUnitAt(cell);
         }
 
-        // Клетка, на которую можно поставить лучника: стена (запретная зона, внутреннее или внешнее кольцо),
-        // не ворота, и рядом есть клетка, с которой на неё можно подняться.
+        // Клетка, на которую можно поставить лучника: стена внутреннего кольца, не ворота, и рядом есть
+        // клетка, с которой на неё можно подняться. Внешнее кольцо — барикада: с неё не видно базу, и лучники
+        // стоят за ней, стреляя сквозь неё.
         public bool IsWallCell(Vector2Int cell)
         {
             if (!_grid.TryGetCell(cell, out GridCell value) || !IsWallOccupant(value.Occupant))
+            {
+                return false;
+            }
+
+            if (value.Occupant == CellOccupantType.OuterWall)
             {
                 return false;
             }

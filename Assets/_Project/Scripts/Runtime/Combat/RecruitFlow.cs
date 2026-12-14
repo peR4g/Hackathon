@@ -6,7 +6,7 @@ namespace Hackathon.Combat
 {
     // Найм отряда из казармы: выбор юнита и числа → постановка точки армии. Чистый C#: панель только
     // показывает состояние и вызывает методы, а армию по ArmyRequested спавнит CombatBootstrapper.
-    // Отряд — один тип юнитов; юниты появляются сразу, без очереди и стоимости.
+    // Отряд — один тип юнитов; юниты появляются сразу, без очереди и времени обучения.
     public sealed class RecruitFlow
     {
         public enum Phase
@@ -18,14 +18,36 @@ namespace Hackathon.Combat
 
         private readonly UnitCatalog _catalog;
         private readonly Func<UnitCatalog.Unit, Vector2Int, bool> _canPlace;
+        private readonly Func<UnitCatalog.Unit, int, bool> _canAfford;
+        private readonly Func<int, bool> _canAddPopulation;
+        private readonly Func<int, bool> _canFitInBarracks;
         private readonly List<UnitCatalog.Unit> _options = new List<UnitCatalog.Unit>();
 
+        // размер отряда по типу юнита: воины идут полной пятёркой, лучники — четвёркой
+        public const int WarriorSquadSize = ArmyFormation.MaxUnits;
+        public const int ArcherSquadSize = 4;
+
         // canPlace — можно ли поставить точку армии этого юнита в клетку: правило зависит от типа юнита
-        // (лучник — только на стену).
-        public RecruitFlow(UnitCatalog catalog, Func<UnitCatalog.Unit, Vector2Int, bool> canPlace)
+        // (лучник — только на стену). canAfford, canAddPopulation и canFitInBarracks — необязательные гейты
+        // покупки: null означает «без ограничения».
+        public RecruitFlow(
+            UnitCatalog catalog,
+            Func<UnitCatalog.Unit, Vector2Int, bool> canPlace,
+            Func<UnitCatalog.Unit, int, bool> canAfford = null,
+            Func<int, bool> canAddPopulation = null,
+            Func<int, bool> canFitInBarracks = null)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _canPlace = canPlace ?? throw new ArgumentNullException(nameof(canPlace));
+            _canAfford = canAfford;
+            _canAddPopulation = canAddPopulation;
+            _canFitInBarracks = canFitInBarracks;
+        }
+
+        // Сколько юнитов в отряде: мечники и прочие идут по пятеро, лучники — по четыре.
+        public static int SquadSizeFor(UnitCatalog.Unit unit)
+        {
+            return unit.Config != null && unit.Config.IsRanged ? ArcherSquadSize : WarriorSquadSize;
         }
 
         public Phase CurrentPhase { get; private set; }
@@ -40,10 +62,27 @@ namespace Hackathon.Combat
 
         public UnitCatalog.Unit? Selected => SelectedIndex >= 0 ? _options[SelectedIndex] : (UnitCatalog.Unit?)null;
 
-        public int Count { get; private set; } = 1;
+        // Отряд всегда полного состава за раз, число не выбирается: воинов 5, лучников 4.
+        // Оба значения укладываются в клетку (ArmyFormation.MaxUnits).
+        public int Count { get; private set; }
 
-        // Предел отряда: сколько юнитов помещается в точку армии, но не больше, чем открыла казарма.
-        public int MaxCount { get; private set; } = 1;
+        public bool CanAffordSelected
+        {
+            get
+            {
+                if (!Selected.HasValue)
+                {
+                    return false;
+                }
+
+                return _canAfford == null || _canAfford(Selected.Value, Count);
+            }
+        }
+
+        public bool CanAddPopulation => _canAddPopulation == null || _canAddPopulation(Count);
+
+        // Хватает ли в казарме свободных мест на отряд полного состава.
+        public bool CanFitInBarracks => _canFitInBarracks == null || _canFitInBarracks(Count);
 
         public event Action Changed;
 
@@ -52,9 +91,12 @@ namespace Hackathon.Combat
         // Клик по клетке, где точке армии стоять нельзя; найм остаётся в режиме постановки.
         public event Action PlacementRejected;
 
+        // Причина, по которой покупка невозможна: нет ресурсов или свободных мест населения.
+        public event Action<string> PurchaseRejected;
+
         // Открывает найм. skippedIds — через запятую id казармы, которых нет в каталоге (пусто, если все нашлись).
         // false — казарма не открывает ни одного юнита из каталога; найм остаётся закрытым.
-        public bool TryOpen(string sourceName, IReadOnlyList<string> unlockedUnitIds, int maxBatchSize, out string skippedIds)
+        public bool TryOpen(string sourceName, IReadOnlyList<string> unlockedUnitIds, out string skippedIds)
         {
             if (string.IsNullOrWhiteSpace(sourceName))
             {
@@ -64,11 +106,6 @@ namespace Hackathon.Combat
             if (unlockedUnitIds == null)
             {
                 throw new ArgumentNullException(nameof(unlockedUnitIds));
-            }
-
-            if (maxBatchSize < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(maxBatchSize));
             }
 
             _options.Clear();
@@ -94,12 +131,18 @@ namespace Hackathon.Combat
             }
 
             SourceName = sourceName;
-            MaxCount = Mathf.Min(maxBatchSize, ArmyFormation.MaxUnits);
             SelectedIndex = 0;
-            Count = 1;
+            Count = 1; // отряд полного состава — выставится по выбору юнита
             CurrentPhase = Phase.Choosing;
+            ApplySquadSize();
             Changed?.Invoke();
             return true;
+        }
+
+        // Отряд полного состава для выбранного юнита: воинов 5, лучников 4.
+        private void ApplySquadSize()
+        {
+            Count = Selected.HasValue ? SquadSizeFor(Selected.Value) : 1;
         }
 
         public bool TrySelect(int optionIndex)
@@ -115,21 +158,9 @@ namespace Hackathon.Combat
             }
 
             SelectedIndex = optionIndex;
+            ApplySquadSize(); // сменился тип — сменился и размер отряда
             Changed?.Invoke();
             return true;
-        }
-
-        // Число юнитов отряда; за пределы 1..MaxCount не выходит.
-        public void ChangeCount(int delta)
-        {
-            int next = Mathf.Clamp(Count + delta, 1, MaxCount);
-            if (next == Count)
-            {
-                return;
-            }
-
-            Count = next;
-            Changed?.Invoke();
         }
 
         // Отряд выбран — дальше казарма ждёт клетку точки армии.
@@ -140,17 +171,54 @@ namespace Hackathon.Combat
                 return false;
             }
 
+            if (!CanAffordSelected)
+            {
+                PurchaseRejected?.Invoke("Не хватает ресурсов.");
+                return false;
+            }
+
+            if (!CanAddPopulation)
+            {
+                PurchaseRejected?.Invoke("Нет свободных мест населения.");
+                return false;
+            }
+
+            if (!CanFitInBarracks)
+            {
+                PurchaseRejected?.Invoke("В казарме нет свободных мест.");
+                return false;
+            }
+
             CurrentPhase = Phase.Placing;
             Changed?.Invoke();
             return true;
         }
 
         // Ставит точку армии в клетку. false — клетка не подошла выбранному юниту (canPlace): найм остаётся
-        // в режиме постановки.
+        // в режиме постановки. Перед клеткой повторно проверяются оплата и население: они могли измениться
+        // после подтверждения.
         public bool TryPlace(Vector2Int cell)
         {
             if (CurrentPhase != Phase.Placing)
             {
+                return false;
+            }
+
+            if (!CanAffordSelected)
+            {
+                PurchaseRejected?.Invoke("Не хватает ресурсов.");
+                return false;
+            }
+
+            if (!CanAddPopulation)
+            {
+                PurchaseRejected?.Invoke("Нет свободных мест населения.");
+                return false;
+            }
+
+            if (!CanFitInBarracks)
+            {
+                PurchaseRejected?.Invoke("В казарме нет свободных мест.");
                 return false;
             }
 
@@ -200,7 +268,6 @@ namespace Hackathon.Combat
             _options.Clear();
             SelectedIndex = -1;
             Count = 1;
-            MaxCount = 1;
         }
     }
 }
