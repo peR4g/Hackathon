@@ -10,10 +10,10 @@ namespace Hackathon.Editor
     {
         public const string Folder = "Assets/_Project/Art/Anastasia";
 
-        // Пока файлов нет, состояния берут заглушки: покой — Anastasia, реакции — Anastasia2, чтобы
-        // смена позы была видна. Отдельный файл состояния (по соглашению King<State>.png) перекрывает заглушку.
-        public const string IdleFallback = "Anastasia.png";
-        public const string ReactionFallback = "Anastasia2.png";
+        // Готовый арт Анастасии: покой — Anastacia1, реакции — Anastacia2, чтобы смена позы была
+        // видна. Отдельный файл состояния (по соглашению King<State>.png) перекрывает заглушку.
+        public const string IdleFallback = "Anastacia1.png";
+        public const string ReactionFallback = "Anastacia2.png";
 
         [MenuItem("Hackathon/Art - Reimport King Sprites")]
         public static void Reimport()

@@ -101,10 +101,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.UI.KingView
   _frame: {fileID: 8666606295064829551}
   _portrait: {fileID: 3378661272876135318}
-  _idle: {fileID: 21300000, guid: 69f90682682452d4c935b006f8105be9, type: 3}
-  _buildingPlaced: {fileID: 21300000, guid: 995092a7f69dc3044858799204c558bf, type: 3}
-  _armySent: {fileID: 21300000, guid: 995092a7f69dc3044858799204c558bf, type: 3}
-  _townHallDestroyed: {fileID: 21300000, guid: 995092a7f69dc3044858799204c558bf, type: 3}
+  _idle: {fileID: -4440332605141872122, guid: 36e3f57310909624386d37580462858d, type: 3}
+  _buildingPlaced: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+  _armySent: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+  _townHallDestroyed: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
   _frameSize: 480
   _cornerInset: 0
   _frameColor: {r: 0.09, g: 0.09, b: 0.12, a: 1}
