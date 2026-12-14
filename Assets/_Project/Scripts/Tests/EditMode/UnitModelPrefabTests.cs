@@ -146,7 +146,7 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void PlayersSwordman_UsesBorrowedIdle_BecauseItHasNoIdleClip()
+        public void PlayersSwordman_UsesItsOwnIdleClip()
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsFolder + "/PlayersSwordman.prefab");
             GameObject instance = Object.Instantiate(prefab);
@@ -159,8 +159,8 @@ namespace Hackathon.Tests.EditMode
                 AnimationClip walk = overrides["Walk"];
                 Assert.That(idle, Is.Not.Null);
                 Assert.That(idle.name, Is.EqualTo("Idle"));
-                Assert.That(AssetDatabase.GetAssetPath(idle), Does.EndWith("EnemySwordman.fbx"),
-                    "PlayersSwordman imports no Idle take: the Idle state borrows one from the matching skeleton.");
+                Assert.That(AssetDatabase.GetAssetPath(idle), Does.EndWith("PlayersSwordman.fbx"),
+                    "PlayersSwordman imports its own Idle take; no borrowed clip is needed.");
                 Assert.That(walk.name, Is.EqualTo("Walk"));
             }
             finally
