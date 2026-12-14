@@ -69,22 +69,34 @@ namespace Hackathon.Buildings
 
         public bool TryPlace(BuildingConfigBase config, Vector2Int cell, out BuildingBase building)
         {
+            return TryPlaceInternal(config, cell, chargeCost: true, out building);
+        }
+
+        /// <summary>Places a scene-initialization building for free; validation, occupancy and events match <see cref="TryPlace"/>.</summary>
+        public bool TryPlacePreplaced(BuildingConfigBase config, Vector2Int cell, out BuildingBase building)
+        {
+            return TryPlaceInternal(config, cell, chargeCost: false, out building);
+        }
+
+        private bool TryPlaceInternal(BuildingConfigBase config, Vector2Int cell, bool chargeCost, out BuildingBase building)
+        {
             ThrowIfDisposed();
             building = null;
+            string operation = chargeCost ? nameof(TryPlace) : nameof(TryPlacePreplaced);
 
             if (config == null)
             {
-                return Reject($"{nameof(TryPlace)}: building config is null.");
+                return Reject($"{operation}: building config is null.");
             }
 
             if (!config.TryValidate(out string validationError))
             {
-                return Reject($"{nameof(TryPlace)}: invalid building config '{config.name}': {validationError}");
+                return Reject($"{operation}: invalid building config '{config.name}': {validationError}");
             }
 
             if (config.Footprint != Vector2Int.one)
             {
-                return Reject($"{nameof(TryPlace)}: config '{config.name}' has footprint {config.Footprint}; multi-cell buildings are initialization-only.");
+                return Reject($"{operation}: config '{config.name}' has footprint {config.Footprint}; multi-cell buildings are initialization-only.");
             }
 
             if (!_grid.CanBuildAt(cell))
@@ -92,7 +104,7 @@ namespace Hackathon.Buildings
                 return false;
             }
 
-            if (!_costHandler.CanAfford(config.BuildCost))
+            if (chargeCost && !_costHandler.CanAfford(config.BuildCost))
             {
                 return false;
             }
@@ -102,13 +114,13 @@ namespace Hackathon.Buildings
                 return false;
             }
 
-            if (!_costHandler.TrySpend(config.BuildCost))
+            if (chargeCost && !_costHandler.TrySpend(config.BuildCost))
             {
                 bool rolledBack = _grid.TryRelease(cell);
                 return Reject(
                     rolledBack
-                        ? $"{nameof(TryPlace)}: cost handler returned false from {nameof(IResourceCostHandler.TrySpend)} after {nameof(IResourceCostHandler.CanAfford)} was true; grid occupancy rolled back."
-                        : $"{nameof(TryPlace)}: cost handler returned false from {nameof(IResourceCostHandler.TrySpend)} and grid rollback failed.");
+                        ? $"{operation}: cost handler returned false from {nameof(IResourceCostHandler.TrySpend)} after {nameof(IResourceCostHandler.CanAfford)} was true; grid occupancy rolled back."
+                        : $"{operation}: cost handler returned false from {nameof(IResourceCostHandler.TrySpend)} and grid rollback failed.");
             }
 
             BuildingBase created = config.CreateBuilding(cell);
@@ -117,8 +129,8 @@ namespace Hackathon.Buildings
                 bool rolledBack = _grid.TryRelease(cell);
                 return Reject(
                     rolledBack
-                        ? $"{nameof(TryPlace)}: config '{config.name}' returned a null building; grid occupancy rolled back."
-                        : $"{nameof(TryPlace)}: config '{config.name}' returned a null building and grid rollback failed.");
+                        ? $"{operation}: config '{config.name}' returned a null building; grid occupancy rolled back."
+                        : $"{operation}: config '{config.name}' returned a null building and grid rollback failed.");
             }
 
             Register(created);

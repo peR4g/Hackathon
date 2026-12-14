@@ -39,17 +39,17 @@ namespace Hackathon.Editor
             Debug.Log("[BattleUiPrefabBuilder] Saved " + WaveHudPath + ", " + PauseMenuPath + ", " + EndScreenPath);
         }
 
-        // Полоса волн: верхний центр под строкой ресурсов (TopResourceBar занимает y -20..-60).
+        // Полоса волн: верхний левый угол под строкой ресурсов (TopResourceBar занимает y -20..-60).
         private static void BuildWaveHud(TMP_FontAsset font)
         {
             GameObject root = CreateCanvas("WaveHud", 5);
 
             RectTransform panel = CreateRect("Panel", root.transform);
-            panel.anchorMin = new Vector2(0.5f, 1f);
-            panel.anchorMax = new Vector2(0.5f, 1f);
-            panel.pivot = new Vector2(0.5f, 1f);
-            panel.anchoredPosition = new Vector2(0f, -70f);
-            panel.sizeDelta = new Vector2(380f, 0f);
+            panel.anchorMin = new Vector2(0f, 1f);
+            panel.anchorMax = new Vector2(0f, 1f);
+            panel.pivot = new Vector2(0f, 1f);
+            panel.anchoredPosition = new Vector2(16f, -70f);
+            panel.sizeDelta = new Vector2(340f, 0f);
 
             Image background = panel.gameObject.AddComponent<Image>();
             background.color = PanelColor;
@@ -61,13 +61,13 @@ namespace Hackathon.Editor
             ContentSizeFitter fitter = panel.gameObject.AddComponent<ContentSizeFitter>();
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            TMP_Text waveText = CreateText(panel, "Wave", font, 20f, FontStyles.Bold, TextAlignmentOptions.Center);
+            TMP_Text waveText = CreateText(panel, "Wave", font, 20f, FontStyles.Bold, TextAlignmentOptions.Left);
             waveText.text = "Волна 1/3";
-            TMP_Text enemiesText = CreateText(panel, "Enemies", font, 16f, FontStyles.Normal, TextAlignmentOptions.Center);
+            TMP_Text enemiesText = CreateText(panel, "Enemies", font, 16f, FontStyles.Normal, TextAlignmentOptions.Left);
             enemiesText.text = "В волне: 0";
-            TMP_Text aliveText = CreateText(panel, "Alive", font, 16f, FontStyles.Normal, TextAlignmentOptions.Center);
+            TMP_Text aliveText = CreateText(panel, "Alive", font, 16f, FontStyles.Normal, TextAlignmentOptions.Left);
             aliveText.text = "Живых: 0";
-            TMP_Text countdownText = CreateText(panel, "Countdown", font, 15f, FontStyles.Normal, TextAlignmentOptions.Center);
+            TMP_Text countdownText = CreateText(panel, "Countdown", font, 15f, FontStyles.Normal, TextAlignmentOptions.Left);
             countdownText.text = "До следующей: 20 с";
             Button skipButton = CreateButton(panel, "Пропустить", font, 30f);
 

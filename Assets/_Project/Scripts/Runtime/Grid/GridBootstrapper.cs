@@ -39,6 +39,8 @@ namespace Hackathon.Grid
         [SerializeField] private WallConfig _outerWallConfig;
         [SerializeField] private WallViewManager _wallViewManager;
         [SerializeField] private GameStateEvent _gameStateChangedEvent;
+        [Tooltip("Стартовые постройки сцены: ставятся бесплатно до привязки экономики и населения")]
+        [SerializeField] private StartingBuilding[] _startingBuildings = System.Array.Empty<StartingBuilding>();
 
         private GridSystem _grid;
         private GridSelectionService _selection;
@@ -312,6 +314,7 @@ namespace Hackathon.Grid
                 _townHallConfig,
                 _townHallDestroyedEvent,
                 _buildingBonusChangedEvent);
+            PlaceStartingBuildings();
             _economySystem.BindBuildings(_buildingSystem);
             _populationSystem = new PopulationSystem(
                 _buildingSystem,
@@ -342,6 +345,31 @@ namespace Hackathon.Grid
             GameLog.Info(
                 LogCategory.Grid,
                 $"{nameof(GridBootstrapper)}: initialized {_grid.Width}x{_grid.Height} grid, town hall '{_townHallConfig.Id}', {_buildingPalette.Length} building config(s), {_wallSystem.Segments.Count} wall segment(s), {_wallSystem.Gates.Count} gate(s).");
+        }
+
+        // Стартовые постройки главной сцены: те же проверки и события, что у TryPlace, но без списания
+        // ресурсов. Ставятся до BindBuildings и создания населения, чтобы доход, жильё и HUD сразу их видели.
+        private void PlaceStartingBuildings()
+        {
+            for (int i = 0; i < _startingBuildings.Length; i++)
+            {
+                StartingBuilding start = _startingBuildings[i];
+                if (start.Config == null)
+                {
+                    GameLog.Error(LogCategory.Gameplay, $"{nameof(GridBootstrapper)}: starting building {i + 1} has no config.");
+                    continue;
+                }
+
+                if (!_buildingSystem.TryPlacePreplaced(start.Config, start.Cell, out BuildingBase placed))
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"{nameof(GridBootstrapper)}: starting building '{start.Config.Id}' at {start.Cell} was rejected.");
+                    continue;
+                }
+
+                GameLog.Info(LogCategory.Gameplay,
+                    $"{nameof(GridBootstrapper)}: placed starting building '{placed.Config.Id}' at {placed.OriginCell}.");
+            }
         }
 
         private void Update()

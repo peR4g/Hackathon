@@ -652,11 +652,18 @@ namespace Hackathon.Combat
                 }
 
                 Transform marker = GetStationMarker(i);
+                bool wallStation = _allySpawnPoints[i].UnitConfig != null && _allySpawnPoints[i].UnitConfig.WallOnly;
                 if (!TryGetCell(marker, "Ally station point", out Vector2Int cell))
                 {
                     valid = false;
                 }
-                else if (!_deployment.CanPlaceStation(cell))
+                else if (wallStation && !_deployment.CanHostOnWall(cell))
+                {
+                    GameLog.Error(LogCategory.Gameplay,
+                        $"Ally wall station {marker.name} {marker.position} is on cell {cell} that cannot host an archer station (not a free wall cell).");
+                    valid = false;
+                }
+                else if (!wallStation && !_deployment.CanPlaceStation(cell))
                 {
                     GameLog.Error(LogCategory.Gameplay,
                         $"Ally station point {marker.name} {marker.position} is on cell {cell} where the grid does not allow units (wall, building, forbidden zone or outside the base).");
@@ -747,7 +754,9 @@ namespace Hackathon.Combat
                 // клетки точек проверены в ArePointsOnGrid — здесь они точно на карте
                 _deployment.TryGetCellPosition(point.transform.position, out Vector2Int spawnCell, out _);
                 _deployment.TryGetCellPosition(GetStationMarker(i).position, out Vector2Int stationCell, out _);
-                spawned += SpawnAllyArmy(point.UnitConfig, point.UnitCount, spawnCell, stationCell, i, (i + 1) + ".");
+                // стена — станция лучника: он появляется сразу на стене, а не идёт к ней с пола
+                spawned += SpawnAllyArmy(point.UnitConfig, point.UnitCount, spawnCell, stationCell, i, (i + 1) + ".",
+                    onWall: point.UnitConfig.WallOnly);
             }
 
             return spawned;
@@ -767,6 +776,12 @@ namespace Hackathon.Combat
             if (onWall)
             {
                 stationCenter.y += _deployment.GetWallTop(stationCell); // на стену лучник поднимается с пола
+                if (!march)
+                {
+                    // стартовая армия уже стоит на посту: MarchToStation не сработает (IsMarching == false),
+                    // поэтому на стену её ставим сразу, а не оставляем на полу навсегда
+                    spawnCenter = stationCenter;
+                }
             }
 
             int stationIndex = armyIndex;
@@ -1098,6 +1113,13 @@ namespace Hackathon.Combat
             int count = Mathf.Min(_allyStationPoints.Length, _allySpawnPoints.Length);
             for (int i = 0; i < count; i++)
             {
+                // стена — не пол: под лучником на стене куба-плейсхолдера быть не должно
+                if (_allySpawnPoints[i] == null || _allySpawnPoints[i].UnitConfig == null
+                    || _allySpawnPoints[i].UnitConfig.WallOnly)
+                {
+                    continue;
+                }
+
                 Transform marker = _allyStationPoints[i];
                 if (marker == null || !_deployment.TryGetCellPosition(marker.position, out Vector2Int cell, out _))
                 {

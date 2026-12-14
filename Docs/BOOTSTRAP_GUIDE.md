@@ -86,5 +86,7 @@ GameBootstrapper.OnDestroy()
 
 Личные тестовые сцены: **не наследуйтесь от `GameBootstrapper`**. Когда в него начнут вписывать фичевые системы, добавьте в свою сцену отдельный минимальный бустрап, иначе потащите в тест чужие зависимости.
 
+Главная сцена `Scenes/Main.unity` собирается из `Alexey2` пунктом `Hackathon/Scenes/Main - Build Main Scene` (`Editor/MainSceneSetup.cs`): он копирует сцену, применяет `MainGridConfig` к `GridBootstrapper` и `GridDebugView`, заполняет `_startingBuildings`, маркеры армии и `MainWavesConfig` и ставит сцену индексом 0 в Build Settings. Повторный запуск идемпотентен.
+
 ## 6. Отложено на потом
 Геймплейные тики внутри бустрапа (их ведут scene-local бустрапперы), `InputReader` и action maps, загрузка сцен и `MainMenu`, главное меню и настройки, звук, сетка (`Grid/` — отдельный план). Пауза, HUD волн и экран победы/поражения реализованы: см. `Docs/UI_GUIDE.md`.

@@ -42,7 +42,7 @@ namespace Hackathon.Editor
             panel.anchorMin = new Vector2(0f, 1f);
             panel.anchorMax = new Vector2(0f, 1f);
             panel.pivot = new Vector2(0f, 1f);
-            panel.anchoredPosition = new Vector2(16f, -16f);
+            panel.anchoredPosition = new Vector2(16f, -240f);
             panel.sizeDelta = new Vector2(340f, 0f);
 
             Image panelImage = panel.gameObject.AddComponent<Image>();

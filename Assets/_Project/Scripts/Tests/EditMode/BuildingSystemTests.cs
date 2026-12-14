@@ -846,6 +846,122 @@ namespace Hackathon.Tests.EditMode
             Assert.That(system.Buildings, Is.Empty);
         }
 
+        // ---------- Preplaced placement ----------
+
+        [Test]
+        public void TryPlacePreplaced_PlacesBuildingWithoutSpending()
+        {
+            GridSystem grid = CreateGrid();
+            FakeCostHandler handler = new FakeCostHandler();
+            BuildingEvent placedEvent = ScriptableObject.CreateInstance<BuildingEvent>();
+            _createdObjects.Add(placedEvent);
+            int soPlacedCount = 0;
+            placedEvent.Raised += _ => soPlacedCount++;
+            BuildingSystem system = CreateSystem(grid, handler, placedEvent);
+            int csharpPlacedCount = 0;
+            system.BuildingPlaced += _ => csharpPlacedCount++;
+            BasicBuildingConfig config = CreateConfig<BasicBuildingConfig>(
+                buildCost: new[] { new ResourceAmount(ResourceType.Wood, 10) });
+
+            bool result = system.TryPlacePreplaced(config, BuildableCell, out BuildingBase building);
+
+            Assert.That(result, Is.True);
+            Assert.That(building, Is.Not.Null);
+            Assert.That(building, Is.InstanceOf<BasicBuilding>());
+            Assert.That(building.OriginCell, Is.EqualTo(BuildableCell));
+            Assert.That(grid.CanBuildAt(BuildableCell), Is.False);
+            Assert.That(handler.CanAffordCalls, Is.EqualTo(0));
+            Assert.That(handler.TrySpendCalls, Is.EqualTo(0));
+            Assert.That(handler.LastSpentCosts, Is.Null);
+            Assert.That(csharpPlacedCount, Is.EqualTo(1));
+            Assert.That(soPlacedCount, Is.EqualTo(1));
+            Assert.That(system.TryGetBuilding(BuildableCell, out BuildingBase found), Is.True);
+            Assert.That(found, Is.SameAs(building));
+            Assert.That(system.Buildings, Does.Contain(building));
+        }
+
+        [Test]
+        public void TryPlacePreplaced_OnOccupiedCell_FailsWithoutSecondEvent()
+        {
+            GridSystem grid = CreateGrid();
+            FakeCostHandler handler = new FakeCostHandler();
+            BuildingSystem system = CreateSystem(grid, handler);
+            BasicBuildingConfig config = CreateConfig<BasicBuildingConfig>();
+            int placedCount = 0;
+            system.BuildingPlaced += _ => placedCount++;
+
+            Assert.That(system.TryPlacePreplaced(config, BuildableCell, out _), Is.True);
+            Assert.That(system.TryPlacePreplaced(config, BuildableCell, out BuildingBase second), Is.False);
+
+            Assert.That(second, Is.Null);
+            Assert.That(placedCount, Is.EqualTo(1));
+            Assert.That(system.Buildings.Count, Is.EqualTo(1));
+            Assert.That(handler.CanAffordCalls, Is.EqualTo(0));
+            Assert.That(handler.TrySpendCalls, Is.EqualTo(0));
+        }
+
+        [TestCase(6, 6)] // town hall
+        [TestCase(4, 5)] // inner wall
+        [TestCase(3, 5)] // unit corridor
+        [TestCase(2, 5)] // outer wall
+        [TestCase(1, 5)] // exterior
+        [TestCase(0, 0)] // enemy spawn border
+        [TestCase(-1, 5)] // out of bounds
+        public void TryPlacePreplaced_OnUnbuildableCell_FailsSilently(int x, int y)
+        {
+            GridSystem grid = CreateGrid();
+            BuildingSystem system = CreateSystem(grid);
+            BasicBuildingConfig config = CreateConfig<BasicBuildingConfig>();
+
+            bool result = system.TryPlacePreplaced(config, new Vector2Int(x, y), out BuildingBase building);
+
+            Assert.That(result, Is.False);
+            Assert.That(building, Is.Null);
+            Assert.That(system.Buildings, Is.Empty);
+        }
+
+        [Test]
+        public void TryPlacePreplaced_NullConfig_LogsAndFails()
+        {
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            BuildingSystem system = CreateSystem(CreateGrid());
+
+            bool result = system.TryPlacePreplaced(null, BuildableCell, out BuildingBase building);
+
+            Assert.That(result, Is.False);
+            Assert.That(building, Is.Null);
+            Assert.That(system.Buildings, Is.Empty);
+        }
+
+        [Test]
+        public void TryPlacePreplaced_InvalidConfig_LogsAndFails()
+        {
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            BuildingSystem system = CreateSystem(CreateGrid());
+            BasicBuildingConfig config = CreateConfig<BasicBuildingConfig>(id: "");
+
+            bool result = system.TryPlacePreplaced(config, BuildableCell, out BuildingBase building);
+
+            Assert.That(result, Is.False);
+            Assert.That(building, Is.Null);
+            Assert.That(system.Buildings, Is.Empty);
+        }
+
+        [Test]
+        public void TryPlacePreplaced_MultiCellConfig_LogsAndFails()
+        {
+            LogAssert.Expect(LogType.Error, AnyErrorMessage);
+            GridSystem grid = CreateGrid();
+            BuildingSystem system = CreateSystem(grid);
+            BasicBuildingConfig config = CreateConfig<BasicBuildingConfig>(footprint: new Vector2Int(3, 3));
+
+            bool result = system.TryPlacePreplaced(config, BuildableCell, out BuildingBase building);
+
+            Assert.That(result, Is.False);
+            Assert.That(building, Is.Null);
+            Assert.That(grid.CanBuildAt(BuildableCell), Is.True);
+        }
+
         // ---------- Demolition ----------
 
         [Test]
