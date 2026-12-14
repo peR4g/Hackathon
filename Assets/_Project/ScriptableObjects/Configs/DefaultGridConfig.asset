@@ -16,6 +16,6 @@ MonoBehaviour:
   _height: 111
   _cellSize: 3
   _townHallSize: {x: 3, y: 3}
-  _innerZoneSize: {x: 25, y: 25}
+  _innerZoneSize: {x: 7, y: 7}
   _unitCorridorWidth: 1
   _enemySpawnBorderWidth: 3
