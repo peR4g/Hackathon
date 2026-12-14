@@ -17,12 +17,18 @@ namespace Hackathon.Combat
         // корень вьюхи стоит в центре коллайдера, поэтому модель опускается ступнями на пол
         private const float ModelFootOffset = -0.5f;
 
+        // полоса здоровья: 0.5 — макушка модели, 0.12 — зазор, 0.19 / 2 — половина высоты полосы.
+        // Размер полосы задан в единицах модели и наследует масштаб корня.
+        private const float HealthBarLocalY = 0.715f;
+        private static readonly Vector3 HealthBarLocalScale = new Vector3(1.5f, 0.19f, 1f);
+
         private static readonly int SpeedParameter = Animator.StringToHash("Speed");
         private static readonly int AttackParameter = Animator.StringToHash("Attack");
         private static readonly int DeadParameter = Animator.StringToHash("Dead");
 
         private CombatUnit _unit;
-        private TextMesh _label;
+        private UnitHealthBarView _healthBar;
+        private Camera _camera;
         private Transform _model;
         private Animator _animator;
         private Vector3 _lastSyncedPosition; // куда мы сами выставили transform в прошлый Sync
@@ -39,19 +45,25 @@ namespace Hackathon.Combat
         public bool IsDying => _dying;
 
         // Привязывает вьюху к юниту. viewScale — размер юнита из конфига (CombatUnitConfig.ViewScale).
-        public void Bind(CombatUnit unit, float viewScale)
+        // camera и healthBarPrefab необязательны: без них юнит остаётся без полосы здоровья (тесты, headless).
+        public void Bind(CombatUnit unit, float viewScale, Camera camera = null, UnitHealthBarView healthBarPrefab = null)
         {
             if (_unit != null)
             {
                 _unit.Attacked -= HandleAttacked;
+                _unit.HealthChanged -= HandleHealthChanged;
             }
 
+            DestroyHealthBar();
+
             _unit = unit;
+            _camera = camera;
             transform.localScale = Vector3.one * viewScale;
             _lastSyncedPosition = transform.position;
             CreateBody();
-            CreateLabel();
+            CreateHealthBar(healthBarPrefab);
             _unit.Attacked += HandleAttacked;
+            _unit.HealthChanged += HandleHealthChanged;
             Sync();
         }
 
@@ -60,6 +72,50 @@ namespace Hackathon.Combat
             if (_unit != null)
             {
                 _unit.Attacked -= HandleAttacked;
+                _unit.HealthChanged -= HandleHealthChanged;
+            }
+        }
+
+        // Полоса здоровья — дочерний объект корня: корень не вращается, поэтому полоса остаётся
+        // вертикальной и наследует размер юнита. Начальное значение ставится сразу, дальше — по событию.
+        private void CreateHealthBar(UnitHealthBarView prefab)
+        {
+            if (prefab == null)
+            {
+                return;
+            }
+
+            _healthBar = Instantiate(prefab, transform);
+            _healthBar.transform.localPosition = new Vector3(0f, HealthBarLocalY, 0f);
+            _healthBar.transform.localRotation = Quaternion.identity;
+            _healthBar.transform.localScale = HealthBarLocalScale;
+            _healthBar.SetHealth(_unit.Health, _unit.MaxHealth);
+        }
+
+        private void DestroyHealthBar()
+        {
+            if (_healthBar == null)
+            {
+                return;
+            }
+
+            if (Application.isPlaying)
+            {
+                Destroy(_healthBar.gameObject);
+            }
+            else
+            {
+                DestroyImmediate(_healthBar.gameObject);
+            }
+
+            _healthBar = null;
+        }
+
+        private void HandleHealthChanged(float current, float max)
+        {
+            if (_healthBar != null)
+            {
+                _healthBar.SetHealth(current, max);
             }
         }
 
@@ -98,7 +154,7 @@ namespace Hackathon.Combat
         }
 
         // Навешивает префаб модели (Art/Models/Units) дочерним «Model». Корень вьюхи остаётся
-        // примитивом с коллайдером и подписью, но его меш выключается; модель откалибрована
+        // примитивом с коллайдером и полосой здоровья, но его меш выключается; модель откалибрована
         // до высоты 1 со ступнями в pivot, поэтому просто опускается на пол.
         public void AttachModel(GameObject modelPrefab)
         {
@@ -150,10 +206,9 @@ namespace Hackathon.Combat
             transform.position = _unit.Position;
             _lastSyncedPosition = _unit.Position;
 
-            if (_label != null)
+            if (_healthBar != null && _camera != null)
             {
-                _label.text = (_unit.Team == UnitTeam.Enemy ? "Враг " : "Союзник ")
-                    + _unit.Tag + " " + _unit.Health.ToString("0") + " HP";
+                _healthBar.FaceCamera(_camera);
             }
 
             FaceDirection();
@@ -172,9 +227,9 @@ namespace Hackathon.Combat
 
             _dying = true;
             _deathLeft = DeathPoseSeconds;
-            if (_label != null)
+            if (_healthBar != null)
             {
-                _label.gameObject.SetActive(false);
+                _healthBar.SetVisible(false);
             }
 
             if (_animator != null && _animator.runtimeAnimatorController != null)
@@ -306,27 +361,6 @@ namespace Hackathon.Combat
 
             _deadParameter = dead;
             _animator.SetBool(DeadParameter, dead);
-        }
-
-        // маленькая подпись над юнитом, чтобы в Scene было видно, кто перед вами
-        private void CreateLabel()
-        {
-            GameObject labelObject = new GameObject("Label");
-            labelObject.transform.SetParent(transform, false);
-            labelObject.transform.localPosition = new Vector3(0f, 1.2f, 0f);
-
-            _label = labelObject.AddComponent<TextMesh>();
-            _label.fontSize = 48;
-            _label.characterSize = 0.1f;
-            _label.anchor = TextAnchor.MiddleCenter;
-            _label.alignment = TextAlignment.Center;
-            _label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _label.color = _unit.Team == UnitTeam.Enemy
-                ? new Color(1f, 0.45f, 0.45f)
-                : new Color(0.55f, 1f, 0.55f);
-
-            // без назначения материала шрифта текст не отрисуется
-            labelObject.GetComponent<MeshRenderer>().sharedMaterial = _label.font.material;
         }
     }
 }

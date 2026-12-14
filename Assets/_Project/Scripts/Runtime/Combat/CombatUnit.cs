@@ -37,6 +37,10 @@ namespace Hackathon.Combat
         // Поднимается в TryAttack — общий ритм и для боя, и для атаки построек.
         public event Action Attacked;
 
+        // Здоровье изменилось (текущее, максимум). Поднимается в TakeDamage ровно один раз
+        // за прошедший урон — после того, как обновлены Health и IsDead.
+        public event Action<float, float> HealthChanged;
+
         public UnitTeam Team { get; }
         public Vector3 Position { get; private set; }
         public float Health { get; private set; }
@@ -420,6 +424,7 @@ namespace Hackathon.Combat
                 IsDead = true;
             }
 
+            HealthChanged?.Invoke(Health, MaxHealth);
             return true;
         }
 

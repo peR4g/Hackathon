@@ -575,9 +575,8 @@ namespace Hackathon.Tests.EditMode
                 Assert.That(model.localPosition, Is.EqualTo(new Vector3(0f, -0.5f, 0f)),
                     "The prefab pivot is at the feet, so the model is lowered to the collider bottom.");
                 Assert.That(viewGo.GetComponent<MeshRenderer>().enabled, Is.False,
-                    "The primitive body is hidden, but its collider and label stay.");
+                    "The primitive body is hidden, but its collider stays.");
                 Assert.That(viewGo.GetComponent<SphereCollider>(), Is.Not.Null);
-                Assert.That(viewGo.transform.Find("Label"), Is.Not.Null);
             }
             finally
             {
@@ -611,7 +610,7 @@ namespace Hackathon.Tests.EditMode
                 Assert.That(Vector3.Dot(model.forward, Vector3.right), Is.GreaterThan(0.99f),
                     "The model turns towards the direction the unit is heading.");
                 Assert.That(Vector3.Dot(viewGo.transform.forward, Vector3.forward), Is.EqualTo(1f).Within(0.001f),
-                    "The view root never rotates: the label stays upright and the collider stays round.");
+                    "The view root never rotates: the health bar stays upright and the collider stays round.");
             }
             finally
             {
@@ -689,7 +688,7 @@ namespace Hackathon.Tests.EditMode
         }
 
         [Test]
-        public void UnitView_BeginDeath_HidesTheLabel_AndHoldsTheBodyUntilThePoseEnds()
+        public void UnitView_BeginDeath_HidesTheHealthBar_AndHoldsTheBodyUntilThePoseEnds()
         {
             PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
             CombatSystem system = CreateSystem();
@@ -700,17 +699,22 @@ namespace Hackathon.Tests.EditMode
             GameObject viewGo = new GameObject("AllyView");
             GameObject modelPrefab = new GameObject("ModelPrefab");
             modelPrefab.AddComponent<Animator>();
+            GameObject barPrefabGo = new GameObject("HealthBarPrefab");
+            barPrefabGo.AddComponent<MeshRenderer>();
+            UnitHealthBarView barPrefab = barPrefabGo.AddComponent<UnitHealthBarView>();
             try
             {
                 UnitView view = viewGo.AddComponent<UnitView>();
-                view.Bind(unit, config.ViewScale);
+                view.Bind(unit, config.ViewScale, null, barPrefab);
                 view.AttachModel(modelPrefab);
                 Vector3 restingSpot = viewGo.transform.position;
+                UnitHealthBarView bar = viewGo.GetComponentInChildren<UnitHealthBarView>(true);
+                Assert.That(bar.gameObject.activeSelf, Is.True, "A living unit shows its bar.");
 
                 view.BeginDeath();
 
-                Assert.That(viewGo.transform.Find("Label").gameObject.activeSelf, Is.False,
-                    "The label disappears at once.");
+                Assert.That(bar.gameObject.activeSelf, Is.False,
+                    "The bar disappears at once; only the body plays the death pose.");
                 Assert.That(view.IsDying, Is.True);
 
                 unit.TeleportTo(new Vector3(5.5f, 0f, 0.5f)); // логика юнита уже не должна двигать тело
@@ -725,6 +729,145 @@ namespace Hackathon.Tests.EditMode
             {
                 UnityEngine.Object.DestroyImmediate(viewGo);
                 UnityEngine.Object.DestroyImmediate(modelPrefab);
+                UnityEngine.Object.DestroyImmediate(barPrefabGo);
+            }
+        }
+
+        [Test]
+        public void UnitView_Bind_CreatesNoTextMesh_AndAddsTheHealthBar()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject barPrefabGo = new GameObject("HealthBarPrefab");
+            barPrefabGo.AddComponent<MeshRenderer>();
+            UnitHealthBarView barPrefab = barPrefabGo.AddComponent<UnitHealthBarView>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(unit, config.ViewScale, null, barPrefab);
+
+                Assert.That(viewGo.GetComponentsInChildren<TextMesh>(true), Is.Empty,
+                    "Units show a bar, never text.");
+                UnitHealthBarView bar = viewGo.GetComponentInChildren<UnitHealthBarView>(true);
+                Assert.That(bar, Is.Not.Null, "The bar is instantiated under the view root.");
+                Assert.That(bar.transform.localPosition, Is.EqualTo(new Vector3(0f, 0.715f, 0f)));
+                Assert.That(bar.transform.localScale, Is.EqualTo(new Vector3(1.5f, 0.19f, 1f)));
+                Assert.That(bar.transform.lossyScale.x, Is.EqualTo(1.5f * config.ViewScale).Within(1e-4f),
+                    "The bar inherits the unit scale, so its world size stays proportional.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(barPrefabGo);
+            }
+        }
+
+        [Test]
+        public void UnitView_Bind_HealthBarWorldSizeScalesWithTheBindScale()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject barPrefabGo = new GameObject("HealthBarPrefab");
+            barPrefabGo.AddComponent<MeshRenderer>();
+            UnitHealthBarView barPrefab = barPrefabGo.AddComponent<UnitHealthBarView>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(unit, 0.38f, null, barPrefab);
+                UnitHealthBarView bar = viewGo.GetComponentInChildren<UnitHealthBarView>(true);
+                Assert.That(bar.transform.lossyScale.x, Is.EqualTo(1.5f * 0.38f).Within(1e-4f));
+                Assert.That(bar.transform.lossyScale.y, Is.EqualTo(0.19f * 0.38f).Within(1e-4f));
+
+                view.Bind(unit, 1f, null, barPrefab);
+                bar = viewGo.GetComponentInChildren<UnitHealthBarView>(true);
+                Assert.That(bar.transform.lossyScale.x, Is.EqualTo(1.5f).Within(1e-4f),
+                    "Rebinding at a different scale replaces the bar instead of stacking another one.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(barPrefabGo);
+            }
+        }
+
+        [Test]
+        public void UnitView_HealthChanged_UpdatesTheBarImmediately()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject barPrefabGo = new GameObject("HealthBarPrefab");
+            barPrefabGo.AddComponent<MeshRenderer>();
+            UnitHealthBarView barPrefab = barPrefabGo.AddComponent<UnitHealthBarView>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(unit, config.ViewScale, null, barPrefab);
+
+                unit.TakeDamage(10f);
+
+                UnitHealthBarView bar = viewGo.GetComponentInChildren<UnitHealthBarView>(true);
+                MaterialPropertyBlock block = new MaterialPropertyBlock();
+                bar.GetComponent<MeshRenderer>().GetPropertyBlock(block);
+                Assert.That(block.GetFloat("_Fill"), Is.EqualTo(0.8f).Within(1e-4f),
+                    "The event updates the bar in the same frame as the hit.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(barPrefabGo);
+            }
+        }
+
+        [Test]
+        public void UnitView_OnDestroy_UnsubscribesFromHealthChanged()
+        {
+            PathfindingGrid grid = new PathfindingGrid(new FakeWalkabilityGrid(8, 8));
+            CombatSystem system = CreateSystem();
+            CombatUnitConfig config = MakeConfig(50f, 5f, 1f);
+            CombatUnit unit = system.Spawn(config, UnitTeam.Ally, new Vector3(0.5f, 0f, 0.5f), grid,
+                MakeAsset<GuardStationActionSO>());
+
+            GameObject viewGo = new GameObject("AllyView");
+            GameObject barPrefabGo = new GameObject("HealthBarPrefab");
+            barPrefabGo.AddComponent<MeshRenderer>();
+            UnitHealthBarView barPrefab = barPrefabGo.AddComponent<UnitHealthBarView>();
+            try
+            {
+                UnitView view = viewGo.AddComponent<UnitView>();
+                view.Bind(unit, config.ViewScale, null, barPrefab);
+
+                System.Reflection.FieldInfo field = typeof(CombatUnit).GetField(
+                    "HealthChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.That(field, Is.Not.Null);
+                Assert.That(field.GetValue(unit), Is.Not.Null, "The view subscribes while it is alive.");
+
+                // в EditMode Unity не вызывает OnDestroy у обычного MonoBehaviour — вызываем сами,
+                // как StructureViewTests/GameBootstrapperTests
+                typeof(UnitView).GetMethod("OnDestroy", System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.NonPublic).Invoke(view, null);
+
+                Assert.That(field.GetValue(unit), Is.Null,
+                    "The view unsubscribes in OnDestroy, so a dead view is never called.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewGo);
+                UnityEngine.Object.DestroyImmediate(barPrefabGo);
             }
         }
 

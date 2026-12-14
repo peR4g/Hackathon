@@ -2868,6 +2868,7 @@ MonoBehaviour:
   _recruitPanel: {fileID: 197999655}
   _projectilePrefab: {fileID: 382433561749061665, guid: a5010ca2d55d28f498234950592a4182, type: 3}
   _towerProjectilePrefab: {fileID: 6033440066557652407, guid: 034e8f7b1143b824fa43e466967273bc, type: 3}
+  _healthBarPrefab: {fileID: 4320925726107104401, guid: e1ba085f11f913848a5ab1f08e551d4b, type: 3}
   _gridBootstrapper: {fileID: 1079848664}
   _forbiddenZones: []
   _waveConfig: {fileID: 11400000, guid: 8fc490aef6032ca40a5a84ac2a49ae1c, type: 2}

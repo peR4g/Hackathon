@@ -58,6 +58,8 @@ namespace Hackathon.Combat
         [SerializeField] private GameObject _projectilePrefab;
         [Tooltip("Префаб снаряда башен (шар требушета). Пусто — снаряд башни рисуется кубиком-трассером")]
         [SerializeField] private GameObject _towerProjectilePrefab;
+        [Tooltip("Префаб полосы здоровья юнита. Пусто — юниты остаются без полосы (headless-тесты)")]
+        [SerializeField] private UnitHealthBarView _healthBarPrefab;
 
         [Header("Сетка карты")]
         [Tooltip("Бустраппер грида сцены: создаёт GridSystem в своём Awake. Оттуда боёвка берёт карту, стены и постройки")]
@@ -1075,7 +1077,7 @@ namespace Hackathon.Combat
             placeholder.tag = config.UnitTag; // тег проверен до спавна (AreArmyPointsValid, ValidateUnitCatalog)
 
             UnitView view = placeholder.AddComponent<UnitView>();
-            view.Bind(unit, config.ViewScale * _grid.CellSize);
+            view.Bind(unit, config.ViewScale * _grid.CellSize, _camera, _healthBarPrefab);
             view.AttachModel(config.ModelPrefab); // пусто в конфиге — юнит остаётся примитивом
             _views.Add(view);
             return unit;
