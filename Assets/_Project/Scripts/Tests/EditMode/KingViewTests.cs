@@ -104,10 +104,21 @@ namespace Hackathon.Tests.EditMode
         public void ApplyLayout_WithInset_MovesTheFrameOffTheCorner()
         {
             SetField("_cornerInset", 12f);
+            SetField("_bottomInset", 12f);
 
             _view.ApplyLayout();
 
             Assert.That(_frame.anchoredPosition, Is.EqualTo(new Vector2(-12f, 12f)));
+        }
+
+        [Test]
+        public void ApplyLayout_WithBottomInset_LiftsTheFrameAboveTheBuildBar()
+        {
+            SetField("_bottomInset", 140f);
+
+            _view.ApplyLayout();
+
+            Assert.That(_frame.anchoredPosition, Is.EqualTo(new Vector2(0f, 140f)));
         }
 
         [Test]

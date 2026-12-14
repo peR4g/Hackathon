@@ -39,8 +39,11 @@ namespace Hackathon.UI
         [Tooltip("Сторона квадрата в пикселях при 1080p")]
         [SerializeField] private float _frameSize = PortraitBaseHeight * 1.5f;
 
-        [Tooltip("Отступ квадрата от правого нижнего угла; 0 — вплотную к углу")]
+        [Tooltip("Отступ квадрата от правого края; 0 — вплотную к краю")]
         [SerializeField] private float _cornerInset;
+
+        [Tooltip("Отступ снизу: поднимает короля над нижней панелью постройки")]
+        [SerializeField] private float _bottomInset;
 
         [Tooltip("Цвет квадрата; альфа 1 — непрозрачный, ниже 1 — видно игру сквозь него")]
         [SerializeField] private Color _frameColor = new Color(0.09f, 0.09f, 0.12f, 1f);
@@ -70,7 +73,7 @@ namespace Hackathon.UI
             if (_frame != null)
             {
                 Write(_frame, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                    new Vector2(-_cornerInset, _cornerInset), new Vector2(_frameSize, _frameSize));
+                    new Vector2(-_cornerInset, _bottomInset), new Vector2(_frameSize, _frameSize));
 
                 Image frameImage = _frame.GetComponent<Image>();
                 if (frameImage != null && frameImage.color != _frameColor)

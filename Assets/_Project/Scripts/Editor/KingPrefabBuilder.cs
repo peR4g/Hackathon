@@ -52,6 +52,11 @@ namespace Hackathon.Editor
             serialized.FindProperty("_buildingPlaced").objectReferenceValue = KingArtImporter.LoadReaction("KingBuilding.png");
             serialized.FindProperty("_armySent").objectReferenceValue = KingArtImporter.LoadReaction("KingArmy.png");
             serialized.FindProperty("_townHallDestroyed").objectReferenceValue = KingArtImporter.LoadReaction("KingTownHallDestroyed.png");
+            // Фон не рисуем: портрет висит над игрой, а не в тёмном квадрате; снизу отступ под панель билда.
+            serialized.FindProperty("_frameSize").floatValue = 320f;
+            serialized.FindProperty("_cornerInset").floatValue = 8f;
+            serialized.FindProperty("_bottomInset").floatValue = 140f;
+            serialized.FindProperty("_frameColor").colorValue = new Color(0.09f, 0.09f, 0.12f, 0f);
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
             view.ApplyLayout();

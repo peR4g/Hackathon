@@ -101,13 +101,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Hackathon.Runtime::Hackathon.UI.KingView
   _frame: {fileID: 8666606295064829551}
   _portrait: {fileID: 3378661272876135318}
-  _idle: {fileID: -4440332605141872122, guid: 36e3f57310909624386d37580462858d, type: 3}
-  _buildingPlaced: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
-  _armySent: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
-  _townHallDestroyed: {fileID: 6830192015527259106, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
-  _frameSize: 480
-  _cornerInset: 0
-  _frameColor: {r: 0.09, g: 0.09, b: 0.12, a: 1}
+  _idle: {fileID: 21300000, guid: 36e3f57310909624386d37580462858d, type: 3}
+  _buildingPlaced: {fileID: 21300000, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+  _armySent: {fileID: 21300000, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+  _townHallDestroyed: {fileID: 21300000, guid: 1fc2131c8ffff4242ac96a21ded2f4ad, type: 3}
+  _frameSize: 320
+  _cornerInset: 8
+  _bottomInset: 140
+  _frameColor: {r: 0.09, g: 0.09, b: 0.12, a: 0}
   _portraitScale: 1
   _reactionSeconds: 2.5
 --- !u!1 &3495838577266986252
@@ -171,7 +172,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.09, g: 0.09, b: 0.12, a: 1}
+  m_Color: {r: 0.09, g: 0.09, b: 0.12, a: 0}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1

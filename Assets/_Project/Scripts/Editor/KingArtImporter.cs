@@ -24,18 +24,54 @@ namespace Hackathon.Editor
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (importer == null || importer.textureType == TextureImporterType.Sprite)
+                if (importer == null)
                 {
                     continue;
                 }
 
-                importer.textureType = TextureImporterType.Sprite;
-                importer.spriteImportMode = SpriteImportMode.Single;
-                importer.alphaIsTransparency = true;
-                importer.mipmapEnabled = false;
-                importer.spritePixelsPerUnit = 100f;
-                importer.SaveAndReimport();
-                changed++;
+                // Спрайт — всегда один на файл: обрезанные PNG не должны тащить старый Multiple-набор.
+                bool dirty = false;
+                if (importer.textureType != TextureImporterType.Sprite)
+                {
+                    importer.textureType = TextureImporterType.Sprite;
+                    dirty = true;
+                }
+
+                if (importer.spriteImportMode != SpriteImportMode.Single)
+                {
+                    importer.spriteImportMode = SpriteImportMode.Single;
+                    dirty = true;
+                }
+
+                if (!importer.alphaIsTransparency)
+                {
+                    importer.alphaIsTransparency = true;
+                    dirty = true;
+                }
+
+                if (importer.mipmapEnabled)
+                {
+                    importer.mipmapEnabled = false;
+                    dirty = true;
+                }
+
+                if (importer.filterMode != FilterMode.Point)
+                {
+                    importer.filterMode = FilterMode.Point;
+                    dirty = true;
+                }
+
+                if (importer.spritePixelsPerUnit != 100f)
+                {
+                    importer.spritePixelsPerUnit = 100f;
+                    dirty = true;
+                }
+
+                if (dirty)
+                {
+                    importer.SaveAndReimport();
+                    changed++;
+                }
             }
 
             Debug.Log($"[KingArtImporter] Sprites ready in {Folder}: reimported {changed}.");
